@@ -24,6 +24,7 @@ import online.ta13.lintel.ui.fibre.gl.FibreSurface
 /**
  * The fibres under everything (blueprint §3.2).
  * - While the app is in front, a frame at the display's own pace, up to 120 a second.
+ *   When strands only drift and nobody touches the screen, the display is asked for 60.
  * - Not one frame otherwise: the loop ends with `ON_PAUSE`, so also with the screen off.
  * - With animations off or in battery saver the strands are there, but still.
  * - The GPU draws them on a surface and a thread of its own. Without OpenGL ES 3
@@ -60,6 +61,8 @@ internal class Screen(private val view: View, private val window: Window?) {
         private set
     var wish = 0f
         private set
+    var calmWish = 0f
+        private set
     private var asked = 0f
 
     fun read() {
@@ -70,7 +73,9 @@ internal class Screen(private val view: View, private val window: Window?) {
         val same = display.supportedModes.filter {
             it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
         }
-        wish = FramePace.wish(same.map { it.refreshRate })
+        val rates = same.map { it.refreshRate }
+        wish = FramePace.wish(rates)
+        calmWish = FramePace.calmWish(rates)
     }
 
     /**

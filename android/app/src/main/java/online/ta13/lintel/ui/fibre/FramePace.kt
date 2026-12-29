@@ -16,6 +16,12 @@ internal object FramePace {
     /** The best even rate among the display's modes: 120 rather than half of 144. */
     fun wish(modes: List<Float>): Float = modes.maxOfOrNull { it / refreshesPerFrame(it) } ?: 0f
 
+    /**
+     * The rate while strands only drift: the display's slowest from about 60 up. The
+     * display itself slows down; leaving out frames at 120 comes out uneven on a CPH2585.
+     */
+    fun calmWish(modes: List<Float>): Float = modes.filter { it >= 59f }.minOrNull()?.coerceAtMost(wish(modes)) ?: wish(modes)
+
     /** Whether a display frame at [now] is one to draw, [refreshes] after [last]. Half a refresh of slack. */
     fun due(now: Long, last: Long, hz: Float, refreshes: Int): Boolean =
         now - last >= (refreshes - 0.5) * 1e9 / hz

@@ -49,6 +49,9 @@ class FibreState {
     var gpuFailed by mutableStateOf(false)
     private var nodesMoving = false
 
+    /** The screen was touched: what follows should be smooth. */
+    @JvmField internal var stirred = false
+
     /** Called with every new cause: a frame loop at rest starts again. */
     internal var onWake: (() -> Unit)? = null
 

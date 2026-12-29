@@ -31,6 +31,15 @@ class FramePaceTest {
     fun aDisplayThatSlowsDownUnaskedLosesNoFrame() = assertEquals(60, fps(60f, believed = 120f))
 
     @Test
+    fun aCalmDisplayGoesDownTo60AndNoLower() {
+        assertEquals(60f, FramePace.calmWish(listOf(48f, 60f, 90f, 120f)), 0f)
+        assertEquals("some call it 59.94", 59.94f, FramePace.calmWish(listOf(59.94f, 119.88f)), 0f)
+        assertEquals(120f, FramePace.calmWish(listOf(120f)), 0f)
+        assertEquals("never more than when it moves", 72f, FramePace.calmWish(listOf(144f)), 0f)
+        assertEquals(0f, FramePace.calmWish(emptyList()), 0f)
+    }
+
+    @Test
     fun theCanvasStaysAt60() {
         assertEquals(listOf(60, 45, 60), listOf(60f, 90f, 120f).map { fps(it, most = FramePace.MOST_CANVAS) })
     }

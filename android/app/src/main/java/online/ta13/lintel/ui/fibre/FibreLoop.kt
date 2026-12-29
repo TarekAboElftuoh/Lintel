@@ -19,6 +19,7 @@ internal class FibreLoop(
     private var pending = false
     private var last = 0L
     private var read = 0L
+    private var stirredAt = 0L
 
     fun start() {
         state.load.rest()
@@ -61,13 +62,15 @@ internal class FibreLoop(
             screen.read()
             state.reducedMotion = screen.isStill()
             state.load.heat(screen.heat())
-            if (gl != null) ask(screen.wish)
         }
         val refreshes = FramePace.refreshesPerFrame(screen.hz, most) * state.load.every
         if (last != 0L && !FramePace.due(now, last, screen.hz, refreshes)) return
         val placed = state.nodeFrame
-        state.step(if (last == 0L) FIRST_STEP else (now - last) / 1_000_000_000f)
+        val moves = state.step(if (last == 0L) FIRST_STEP else (now - last) / 1_000_000_000f)
         last = now
+        if (moves || state.stirred) stirredAt = now
+        state.stirred = false
+        if (gl != null) ask(if (now - stirredAt < CALM_NS) screen.wish else screen.calmWish)
         if (gl != null) state.load.note(late = !gl.show(state), now) else state.frame = now
         // Outside Compose's own frame: tell it now, so a moving device is placed in this one.
         if (gl == null || placed != state.nodeFrame) Snapshot.sendApplyNotifications()
@@ -82,5 +85,7 @@ internal class FibreLoop(
         const val FIRST_STEP = 0.016f
         /** How often the display, the heat and the motion setting are asked again. */
         const val READ_NS = 1_000_000_000L
+        /** The display slows down only after a while, or it would go up and down all the time. */
+        const val CALM_NS = 2_000_000_000L
     }
 }
