@@ -8,6 +8,7 @@ use std::collections::BinaryHeap;
 
 use super::*;
 use crate::pacer::RecvCredit;
+use crate::session::Ranges;
 pub use parts::{Link, Report};
 
 pub const MS: u64 = 1_000_000;
@@ -198,7 +199,8 @@ impl Sim {
                 };
                 let s = &mut self.states[id as usize];
                 let start = s.free_at.max(now);
-                let done = s.link.moves(start).and_then(|t| {
+                let sends = s.link.moves(start).filter(|_| start < s.link.mute);
+                let done = sends.and_then(|t| {
                     let sent = t + span.len * 1_000 * MS / s.link.rate;
                     s.free_at = sent;
                     s.link.moves(sent + s.link.delay)

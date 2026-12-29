@@ -82,7 +82,9 @@ impl Ranges {
         let end = start.saturating_add(len);
         let mut at = start;
         let mut out = Vec::new();
-        for (&s, &e) in self.0.range(..end) {
+        // Nothing before the range that covers `start` can matter.
+        let from = self.0.range(..=start).next_back();
+        for (&s, &e) in self.0.range(from.map_or(start, |r| *r.0)..end) {
             if e <= at {
                 continue;
             }

@@ -14,15 +14,17 @@ impl Actor {
             return;
         };
         port.taken();
-        // While every link was silent there was nowhere to repeat what waits on
-        // the others.
-        if self.sched.heard(link, self.now()) && self.sched.any_suspect() {
-            self.resend();
-        }
+        let was_suspect = self.sched.is_suspect(link);
+        self.sched.heard(link, self.now());
         for message in messages {
             if self.dispatch(link, message).is_err() {
                 return self.down(link, true);
             }
+        }
+        // While every link was silent there was nowhere to repeat what waits on
+        // the others. A stalled link is back only once an `ACK` says so.
+        if was_suspect && !self.sched.is_suspect(link) && self.sched.any_suspect() {
+            self.resend_soon();
         }
     }
 

@@ -15,11 +15,14 @@ pub struct Link {
     /// `(from, to)`, in order.
     pub stalls: Vec<(u64, u64)>,
     pub ends: u64,
+    /// From here on our data is swallowed while the peer's keepalives still
+    /// arrive: a radio that receives but cannot send, or a peer that only pings.
+    pub mute: u64,
 }
 
 impl Link {
     pub fn new(kind: TransportChannel, rate: u64, delay: u64) -> Self {
-        let (joins, stalls, ends) = (0, Vec::new(), u64::MAX);
+        let (joins, stalls, ends, mute) = (0, Vec::new(), u64::MAX, u64::MAX);
         Self {
             kind,
             rate,
@@ -27,6 +30,7 @@ impl Link {
             joins,
             stalls,
             ends,
+            mute,
         }
     }
 

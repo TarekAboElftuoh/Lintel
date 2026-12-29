@@ -1,6 +1,5 @@
 //! The two tasks of a link.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
@@ -10,6 +9,7 @@ use lintel_proto::TransportChannel;
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use super::backlog::Backlog;
 use crate::pacer::RecvCredit;
 use crate::session::LinkId;
 use crate::transport::{LinkReader, LinkWriter, SecureLink};
@@ -19,9 +19,6 @@ use crate::wire::{Body, Message};
 const DATA_QUEUE: usize = 4;
 /// Control frames handed to the writer at once.
 const CONTROL_QUEUE: usize = 4096;
-/// Frames waiting behind those before a link counts as wedged. Bursts of a
-/// resume or a large skipped manifest stay far below this.
-const BACKLOG: usize = 1 << 17;
 /// Time a violating peer gets to take `ERROR(12)`.
 const CLOSE_DEADLINE: Duration = Duration::from_secs(1);
 
@@ -35,7 +32,7 @@ pub(super) struct Port {
     pub kind: TransportChannel,
     pub peer_caps: u32,
     control: mpsc::Sender<Message>,
-    backlog: VecDeque<Message>,
+    backlog: Backlog,
     pub data: mpsc::Sender<Message>,
     pub credit: RecvCredit,
     pub meter: super::report::Meter,
@@ -79,7 +76,7 @@ impl Port {
             kind,
             peer_caps,
             control,
-            backlog: VecDeque::new(),
+            backlog: Backlog::default(),
             data,
             credit: RecvCredit::new(kind),
             meter: super::report::Meter::default(),
@@ -94,9 +91,9 @@ impl Port {
 
     /// Queues a control frame. `false` means the link is wedged.
     pub fn push(&mut self, message: Message) -> bool {
-        self.backlog.push_back(message);
+        self.backlog.push(message);
         self.drain();
-        self.backlog.len() <= BACKLOG
+        self.backlog.within_bounds()
     }
 
     /// Hands queued frames to the writer, in order, while it has room.
@@ -105,7 +102,7 @@ impl Port {
             let Ok(permit) = self.control.try_reserve() else {
                 return;
             };
-            if let Some(message) = self.backlog.pop_front() {
+            if let Some(message) = self.backlog.pop() {
                 permit.send(message);
             }
         }

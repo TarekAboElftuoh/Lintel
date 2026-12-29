@@ -175,3 +175,36 @@ fn offered_to_sink(rx: &mut Receiver) -> (Events, mpsc::Receiver<Event>) {
         .unwrap();
     (events, seen)
 }
+
+/// A link that was silent delivers after many other transfers have ended.
+#[test]
+fn late_frames_of_old_transfers_stay_harmless() {
+    let leases = Arc::default();
+    let (mut rx, dir) = receiver("tombs", &leases);
+    let (mut events, mut seen) = Events::new();
+    let offer = || Body::Offer {
+        entries: 0,
+        bytes: 0,
+        title: "t".into(),
+    };
+    let mut out = Outbox::new();
+    for n in 0..200 {
+        for body in [offer(), Body::Abort { code: 1 }] {
+            let msg = Message::new(ID + n, 0, 0, body);
+            rx.on_message(1, msg, &mut out, &mut events).unwrap();
+        }
+    }
+    while seen.try_recv().is_ok() {}
+    for body in [Body::Range(vec![0]), offer()] {
+        let msg = Message::new(ID, 0, 0, body);
+        let mut out = Outbox::new();
+        rx.on_message(1, msg, &mut out, &mut events)
+            .expect("no ERROR(12)");
+        assert!(matches!(out[0].1.body, Body::Abort { code: 1 }));
+    }
+    assert!(
+        !rx.is_active(ID) && seen.try_recv().is_err(),
+        "offered again"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

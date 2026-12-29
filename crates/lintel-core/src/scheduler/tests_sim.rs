@@ -33,6 +33,20 @@ fn bluetooth_takes_over_from_silent_wifi_within_450_ms() {
 }
 
 #[test]
+fn bluetooth_takes_over_from_wifi_that_only_pings_within_450_ms() {
+    let mut worst = 0;
+    for phase in 0..100 {
+        let mute = SECOND + phase * MS;
+        let report = Sim::run(48 * MIB, &[Link { mute, ..wifi() }, bluetooth()]);
+        worst = worst.max(report.gap(mute));
+        // Pings keep it open only until the longest timeout.
+        assert_eq!(report.closed, [0]);
+    }
+    println!("longest gap {} ms", worst / MS);
+    assert!(worst <= 450 * MS, "{} ms", worst / MS);
+}
+
+#[test]
 fn usb_goes_on_at_once_and_the_end_does_not_wait_for_a_silent_link() {
     let ends = SECOND;
     let lost = Link { ends, ..wifi() };

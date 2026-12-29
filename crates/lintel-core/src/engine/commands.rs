@@ -17,6 +17,9 @@ use crate::transport::SecureLink;
 use crate::wire::{Body, Message};
 
 const MAX_ABORTED: usize = 64;
+/// Shortest time between repeats asked for by a link going or coming back,
+/// which a weak radio can do many times a second.
+const RESEND_GAP_NS: u64 = 250_000_000;
 
 impl Actor {
     pub(super) fn command(&mut self, command: Command, inbound: &mpsc::Sender<Inbound>) {
@@ -158,8 +161,22 @@ impl Actor {
         }
     }
 
-    /// Unanswered control frames go out again.
+    /// [`Self::resend`], at most once per gap. One asked for too early waits for
+    /// a tick; none is lost.
+    pub(super) fn resend_soon(&mut self) {
+        let due = |at: u64| self.now().saturating_sub(at) >= RESEND_GAP_NS;
+        if self.resent_at.is_none_or(due) {
+            self.resend();
+        } else {
+            self.resend_due = true;
+        }
+    }
+
+    /// Unanswered control frames go out again. At once where frames were lost:
+    /// a link that closed or joined.
     pub(super) fn resend(&mut self) {
+        self.resent_at = Some(self.now());
+        self.resend_due = false;
         let code = Code::Cancelled as u16;
         for &id in &self.aborted {
             self.out

@@ -6,6 +6,7 @@ use lintel_proto::TransportChannel;
 
 use super::Scheduler;
 use super::lane::{Lane, SECOND};
+use crate::pacer::UNIT;
 use crate::session::LinkId;
 
 const MS: u64 = 1_000_000;
@@ -19,6 +20,13 @@ const SILENT_RFCOMM: u64 = 2_500 * MS;
 /// Shortest silence that closes a link. TCP needs up to three seconds to go on
 /// after a radio was away for half of that.
 const DEAD: u64 = 5 * SECOND;
+/// Longest a measured fast link may go without confirming a whole span.
+const STALL_MAX: u64 = 2 * SECOND;
+/// Longest any timeout grows, whatever a peer makes us measure. A link that
+/// confirms nothing for this long is closed even though it still talks.
+const MAX_TIMEOUT: u64 = 30 * SECOND;
+/// Longest silence ceiling a peer's `CADENCE` may ask for.
+const MAX_CADENCE_MS: u32 = 5_000;
 /// Round trips closer together than this do not decide where control goes.
 const RTT_STEP: u64 = 50 * MS;
 
@@ -35,25 +43,50 @@ impl Lane {
         if self.is_rfcomm() {
             return quiet > SILENT_RFCOMM.max(cadence.saturating_mul(2).saturating_add(500 * MS));
         }
-        let rtt = if self.min_rtt == u64::MAX {
-            0
-        } else {
-            self.min_rtt
-        };
+        let rtt = self.best_rtt();
         let idle_limit = SILENT_IDLE
-            .max(3 * rtt)
+            .max(rtt.saturating_mul(3))
             .max(cadence.saturating_mul(2).saturating_add(100 * MS));
         let busy = now.saturating_sub(self.last_rx.max(self.busy_from));
-        (!self.inflight.is_empty() && busy > SILENT_BUSY.max(2 * rtt)) || quiet > idle_limit
+        let silent_busy = SILENT_BUSY.max(rtt.saturating_mul(2));
+        (!self.inflight.is_empty() && busy > silent_busy) || quiet > idle_limit
     }
 
-    /// `max(5 s, 4 x RTT, 4 x one record, 4 x peer cadence)`.
+    /// Zero until there is one.
+    fn best_rtt(&self) -> u64 {
+        if self.min_rtt == u64::MAX {
+            0
+        } else {
+            self.min_rtt.min(SECOND)
+        }
+    }
+
+    /// Bytes are in flight and none has been confirmed for too long, however
+    /// much else arrives. Unlike silence this survives a peer that only pings,
+    /// and a radio that receives but cannot send.
+    fn stalled(&self, now: u64) -> bool {
+        let limit = if self.is_rfcomm() {
+            SILENT_RFCOMM
+        } else if !self.measured {
+            // The prior rate says nothing about a weak link.
+            SECOND.max(self.best_rtt().saturating_mul(2))
+        } else {
+            let units = (4 * UNIT) as f64 / self.rate.max(1.0);
+            let needs = self.best_rtt().saturating_mul(2);
+            let needs = needs.saturating_add((units * SECOND as f64) as u64);
+            SILENT_BUSY.max(needs).min(STALL_MAX)
+        };
+        !self.inflight.is_empty() && now.saturating_sub(self.progress_at) > limit
+    }
+
+    /// `max(5 s, 4 x RTT, 4 x one record, 4 x peer cadence)`, at most 30 s.
     fn timeout_ns(&self) -> u64 {
         let record = self.kind.max_plaintext() as f64 / self.rate.max(1.0);
         let cadence = self.peer_cadence_ns.unwrap_or(0).saturating_mul(4);
-        DEAD.max(4 * self.srtt)
+        DEAD.max(self.srtt.saturating_mul(4))
             .max((4.0 * record * SECOND as f64) as u64)
             .max(cadence)
+            .min(MAX_TIMEOUT)
     }
 }
 
@@ -61,35 +94,30 @@ impl Scheduler {
     /// Records the peer's declared `CADENCE` silence ceiling for `link`.
     pub fn set_cadence(&mut self, link: LinkId, max_silence_ms: u32) {
         if let Some(lane) = self.lanes.get_mut(&link) {
-            lane.peer_cadence_ns = Some(u64::from(max_silence_ms) * MS);
+            let ms = max_silence_ms.min(MAX_CADENCE_MS);
+            lane.peer_cadence_ns = Some(u64::from(ms) * MS);
         }
     }
-    /// An authenticated record arrived: the link is alive. True if it had been
-    /// silent.
+    /// An authenticated record arrived: the link is alive. True if that ended a
+    /// SUSPECT spell; a stalled link stays one until it confirms bytes.
     pub fn heard(&mut self, link: LinkId, now: u64) -> bool {
         let Some(lane) = self.lanes.get_mut(&link) else {
             return false;
         };
         lane.last_rx = now;
-        let back = std::mem::take(&mut lane.suspect);
+        let back = lane.suspect && !lane.stalled(now);
         if back {
-            // A stall costs half the window, once. An idle link that was late
-            // to say so (a phone asleep) keeps it.
-            if !lane.inflight.is_empty() {
-                lane.congestion.back_off();
-            }
-            lane.trust_from = now;
-            lane.restart_window(now);
+            lane.recover(now);
         }
         back
     }
 
-    /// Marks links that went silent; true if there are new ones. `unread`
+    /// Marks links that went silent or stalled; true if there are new ones. `unread`
     /// links have records waiting for us, so the silence is ours.
     pub fn mark_silent(&mut self, now: u64, unread: impl Fn(LinkId) -> bool) -> bool {
         let mut new = false;
         for (&id, lane) in &mut self.lanes {
-            if !lane.suspect && lane.silent(now) && !unread(id) {
+            if !lane.suspect && (lane.silent(now) || lane.stalled(now)) && !unread(id) {
                 lane.suspect = true;
                 new = true;
             }
@@ -123,9 +151,13 @@ impl Scheduler {
             })
     }
 
-    /// Links that have been silent past their dead-channel timeout.
+    /// Links that have been silent past their dead-channel timeout, or have
+    /// confirmed nothing for the longest any timeout may be.
     pub fn dead(&self, now: u64) -> Vec<LinkId> {
-        let dead = |(_, l): &(&LinkId, &Lane)| now.saturating_sub(l.last_rx) > l.timeout_ns();
+        let dead = |(_, l): &(&LinkId, &Lane)| {
+            let stuck = !l.inflight.is_empty() && now.saturating_sub(l.progress_at) > MAX_TIMEOUT;
+            now.saturating_sub(l.last_rx) > l.timeout_ns() || stuck
+        };
         self.lanes.iter().filter(dead).map(|(id, _)| *id).collect()
     }
 }

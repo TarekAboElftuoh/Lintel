@@ -50,6 +50,9 @@ pub(super) struct Actor {
     pub(super) moved_at: u64,
     pub(super) moving: Arc<AtomicBool>,
     pub(super) paths: PathsState,
+    /// When control frames were last repeated, and whether more are waiting.
+    pub(super) resent_at: Option<u64>,
+    pub(super) resend_due: bool,
 }
 
 impl Actor {
@@ -77,6 +80,8 @@ impl Actor {
             moved_at: 0,
             moving: Arc::default(),
             paths: PathsState::default(),
+            resent_at: None,
+            resend_due: false,
         }
     }
 

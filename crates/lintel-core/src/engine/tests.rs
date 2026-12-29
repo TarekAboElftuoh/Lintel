@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, StaticKeypair};
@@ -64,4 +64,27 @@ async fn link_bound_frames_die_with_their_link() {
     tokio::time::timeout(Duration::from_secs(10), wait)
         .await
         .unwrap();
+}
+
+#[test]
+fn a_repeat_asked_for_too_soon_waits_and_still_goes() {
+    let (events, _seen) = Events::new();
+    let config = Config::new(std::env::temp_dir());
+    let mut actor = Actor::new(config, [1; 32], [2; 32], events);
+    actor.epoch = Instant::now() - Duration::from_secs(10);
+    actor.aborted.push_back(5);
+    actor.resend_soon();
+    for _ in 0..50 {
+        actor.resend_soon();
+    }
+    assert_eq!(actor.out.len(), 1, "a flapping link repeats once");
+    assert!(actor.resend_due);
+    // A lost link does not wait.
+    actor.resend();
+    assert_eq!(actor.out.len(), 2);
+    actor.resend_soon();
+    actor.resent_at = Some(0);
+    actor.liveness(actor.now());
+    assert_eq!(actor.out.len(), 3, "the deferred one goes on a tick");
+    assert!(!actor.resend_due);
 }

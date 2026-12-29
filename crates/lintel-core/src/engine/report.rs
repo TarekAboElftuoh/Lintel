@@ -33,8 +33,9 @@ impl Actor {
         let ports = &self.ports;
         let unread = |link| ports.get(&link).is_some_and(|p| p.unread());
         // What a silent link was asked to carry goes out on a healthy one too.
-        if self.sched.mark_silent(now, unread) && self.sched.any_healthy() {
-            self.resend();
+        let lost = self.sched.mark_silent(now, unread) && self.sched.any_healthy();
+        if lost || self.resend_due {
+            self.resend_soon();
         }
         for link in self.sched.dead(now) {
             // Judge silence only when nothing of it is waiting to be read.
