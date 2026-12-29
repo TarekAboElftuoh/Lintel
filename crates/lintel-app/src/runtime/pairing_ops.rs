@@ -48,13 +48,8 @@ impl RuntimeActor {
         }
     }
 
-    /// Opens only a closed window: reopening would reset the failure budget.
     fn open_pairing_mode(&mut self) {
-        if let Ok(mut m) = self.ctx.mode.lock()
-            && !m.is_open()
-        {
-            let _ = m.open(Instant::now());
-        }
+        if let Ok(mut m) = self.ctx.mode.lock() && !m.is_open() { let _ = m.open(Instant::now()); }
     }
 
     fn close_pairing_mode(&mut self) {
@@ -62,16 +57,12 @@ impl RuntimeActor {
         if self.model.state == State::Pairing { self.model.state = State::Idle; }
     }
 
-    /// Forgets the attempt. An unanswered one is thereby refused.
     fn drop_attempt(&mut self) {
         self.sas = None;
         if let Some(dial) = self.sas_dial.take() { dial.abort(); }
     }
 
-    fn end_pairing(&mut self) {
-        self.drop_attempt();
-        self.close_pairing_mode();
-    }
+    fn end_pairing(&mut self) { self.drop_attempt(); self.close_pairing_mode(); }
 
     pub(crate) fn refresh_qr(&mut self) {
         let now = Instant::now();
@@ -86,9 +77,7 @@ impl RuntimeActor {
         self.qr_expires = Some(now + QR_TTL);
     }
 
-    fn sas_pending(&self) -> bool {
-        self.sas.as_ref().is_some_and(|s| s.phase < 2)
-    }
+    fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
 
     pub(crate) fn pair_with(&mut self, nearby_id: [u8; 16]) {
         let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else {
@@ -194,11 +183,11 @@ impl RuntimeActor {
         if let Some(existing) = self.peers.get(&peer_key) {
             return existing.engine.clone();
         }
-        // Receive prefs are applied by the actor on each event, so that a toggle
-        // takes effect on running engines too.
+        // Core clipboard reception follows user opt-in so unsolicited CLIP frames
+        // are rejected with protocol §6 ERROR(11) while sync is disabled.
         let mut cfg = Config::new(self.inbox.clone());
         cfg.leases = self.leases.clone();
-        cfg.clipboard = true;
+        cfg.clipboard = self.store.prefs().clipboard;
         cfg.auto_accept = None;
         let (engine, mut events) = Engine::start(cfg, *self.ctx.keys.public(), peer_key);
         let tx = self.core_tx.clone();
@@ -235,5 +224,14 @@ impl RuntimeActor {
         self.offers.retain(|o| o.peer_key != peer_key);
         if self.selected == Some(DeviceId::Paired(peer_key)) { self.selected = None; }
         if self.sas.as_ref().is_some_and(|s| s.peer == Some(peer_key)) { self.sas = None; }
+    }
+
+    pub(crate) fn reset_idle_engines(&mut self) {
+        let idle: Vec<[u8; 32]> = self.peers.iter().filter(|(_, p)| p.active_transfer.is_none()).map(|(&k, _)| k).collect();
+        for key in idle {
+            if let Some(h) = self.peers.remove(&key) {
+                for (channel, link) in h.routes { self.model.apply(PortEvent::LinkDown { link, channel }); }
+            }
+        }
     }
 }

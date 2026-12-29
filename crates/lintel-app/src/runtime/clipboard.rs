@@ -3,7 +3,7 @@
 //! until they are on the OS clipboard, and are wiped on drop.
 
 use std::hash::{BuildHasher, RandomState};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::mpsc;
@@ -51,14 +51,17 @@ impl EchoGuard {
         self.shared == Some(self.key.hash_one((peer, text)))
     }
 
-    fn remember(&mut self, peer: &[u8; 32], text: &[u8]) {
-        self.shared = Some(self.key.hash_one((peer, text)));
+    fn remember(&mut self, peer: &[u8; 32], text: &[u8]) -> u64 {
+        let h = self.key.hash_one((peer, text));
+        self.shared = Some(h);
+        h
     }
+    fn clear_if(&mut self, h: u64) { if self.shared == Some(h) { self.shared = None; } }
 }
 
 pub struct ClipboardBridge {
     enabled: Arc<AtomicBool>,
-    guard: EchoGuard,
+    guard: Arc<Mutex<EchoGuard>>,
     tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>,
     #[cfg(windows)]
     watcher_hwnd: Option<isize>,
@@ -68,45 +71,40 @@ pub struct ClipboardBridge {
 impl ClipboardBridge {
     pub fn new(tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>) -> Self {
         Self {
-            enabled: Arc::new(AtomicBool::new(false)),
-            guard: EchoGuard::default(),
-            tx,
-            #[cfg(windows)]
-            watcher_hwnd: None,
-            watcher_thread: None,
+            enabled: Arc::new(AtomicBool::new(false)), guard: Arc::new(Mutex::new(EchoGuard::default())),
+            tx, #[cfg(windows)] watcher_hwnd: None, watcher_thread: None,
         }
     }
 
     pub fn set_enabled(&mut self, enable: bool) {
         let was = self.enabled.swap(enable, Ordering::SeqCst);
-        if enable && !was {
-            self.start_watcher();
-        } else if !enable && was {
+        if enable && !was { self.start_watcher(); }
+        else if !enable && was {
             self.stop_watcher();
-            self.guard.shared = None;
+            if let Ok(mut g) = self.guard.lock() { g.shared = None; }
         }
     }
 
     /// Whether text copied here may go to `peer` now: allowed, and news to it.
     pub fn may_send(&self, peer: &[u8; 32], kind: u8, bytes: &[u8]) -> bool {
-        self.enabled.load(Ordering::SeqCst) && may_sync(kind, bytes) && !self.guard.knows(peer, bytes)
+        let knows = self.guard.lock().is_ok_and(|g| g.knows(peer, bytes));
+        self.enabled.load(Ordering::SeqCst) && may_sync(kind, bytes) && !knows
     }
 
     pub fn sent(&mut self, peer: &[u8; 32], bytes: &[u8]) {
-        self.guard.remember(peer, bytes);
+        if let Ok(mut g) = self.guard.lock() { g.remember(peer, bytes); }
     }
 
     /// Puts text from `peer` on the clipboard. Returns whether it was taken.
     pub fn apply_remote(&mut self, peer: &[u8; 32], kind: u8, bytes: &Zeroizing<Vec<u8>>) -> bool {
-        // The same test as for sending: on, valid, and not what we sent.
-        if !self.may_send(peer, kind, bytes) {
-            return false;
-        }
-        // Before the write: the watcher may report it at once.
-        self.guard.remember(peer, bytes);
-        // A test must not replace what its user has copied.
+        if !self.may_send(peer, kind, bytes) { return false; }
+        let Ok(h) = self.guard.lock().map(|mut g| g.remember(peer, bytes)) else { return false };
         #[cfg(windows)]
-        if !cfg!(test) { win::write_text(bytes); }
+        if !cfg!(test) {
+            let (buf, guard) = (Zeroizing::new(bytes.to_vec()), Arc::clone(&self.guard));
+            let write = move || if !win::write_text(&buf) && let Ok(mut g) = guard.lock() { g.clear_if(h); };
+            if let Ok(rt) = tokio::runtime::Handle::try_current() { rt.spawn_blocking(write); } else { write(); }
+        }
         true
     }
 
@@ -124,7 +122,10 @@ impl ClipboardBridge {
     fn stop_watcher(&mut self) {
         #[cfg(windows)]
         if let Some(raw) = self.watcher_hwnd.take() { win::stop_watcher_hwnd(raw); }
-        if let Some(handle) = self.watcher_thread.take() { let _ = handle.join(); }
+        if let Some(handle) = self.watcher_thread.take() {
+            if let Ok(rt) = tokio::runtime::Handle::try_current() { rt.spawn_blocking(move || { let _ = handle.join(); }); }
+            else { let _ = handle.join(); }
+        }
     }
 }
 

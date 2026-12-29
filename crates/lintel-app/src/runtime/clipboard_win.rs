@@ -48,6 +48,18 @@ fn open() -> Option<Guard> {
     None
 }
 
+fn decode_utf16_zeroizing(units: &[u16]) -> Option<Zeroizing<Vec<u8>>> {
+    let cap = units.len().saturating_mul(3).min(MAX_CLIP_BYTES + 4);
+    let mut out = Zeroizing::new(Vec::with_capacity(cap));
+    let mut buf = [0u8; 4];
+    for res in char::decode_utf16(units.iter().copied()) {
+        let s = res.unwrap_or(char::REPLACEMENT_CHARACTER).encode_utf8(&mut buf);
+        if out.len() + s.len() > MAX_CLIP_BYTES { return None; }
+        out.extend_from_slice(s.as_bytes());
+    }
+    Some(out)
+}
+
 fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     let _guard = open()?;
     let (f_ex, f_ig, f_hi) = (reg_fmt(EXCLUDE_MONITOR_FORMAT), reg_fmt(CLIPBOARD_VIEWER_IGNORE_FORMAT), reg_fmt(CAN_INCLUDE_HISTORY_FORMAT));
@@ -69,8 +81,9 @@ fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     }
     let slice = unsafe { std::slice::from_raw_parts(p.cast::<u16>(), GlobalSize(hglobal) / 2) };
     let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-    let utf8 = Zeroizing::new(String::from_utf16_lossy(&slice[..end]).into_bytes());
+    let utf8 = decode_utf16_zeroizing(&slice[..end]);
     let _ = unsafe { GlobalUnlock(hglobal) };
+    let utf8 = utf8?;
     may_sync(CLIP_TEXT, &utf8).then_some((CLIP_TEXT, utf8))
 }
 
@@ -91,14 +104,14 @@ fn put(fmt: u32, raw: &[u8]) -> bool {
 
 /// Kept out of Windows' clipboard history and cloud clipboard: the text came
 /// over an offline link and must not leave through either.
-pub fn write_text(utf8: &[u8]) {
-    let Ok(text) = std::str::from_utf8(utf8) else { return };
+pub fn write_text(utf8: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(utf8) else { return false };
     let mut raw = Zeroizing::new(Vec::with_capacity((text.len() + 1) * 2));
     for unit in text.encode_utf16().chain(std::iter::once(0)) { raw.extend_from_slice(&unit.to_ne_bytes()); }
-    let Some(_guard) = open() else { return };
-    if unsafe { EmptyClipboard() }.is_err() { return; }
+    let Some(_guard) = open() else { return false };
+    if unsafe { EmptyClipboard() }.is_err() { return false; }
     for name in [CAN_INCLUDE_HISTORY_FORMAT, CAN_UPLOAD_CLOUD_FORMAT] { put(reg_fmt(name), &0u32.to_ne_bytes()); }
-    put(u32::from(CF_UNICODETEXT.0), &raw);
+    put(u32::from(CF_UNICODETEXT.0), &raw)
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -138,7 +151,7 @@ pub fn run_watcher(
     }
     let _ = hwnd_tx.send(hwnd.0 as isize);
     let mut msg = MSG::default();
-    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
         // Opening the clipboard at once makes the copying app's own next step fail.
         // Every update starts the wait again, so only the last one is read.
         if msg.message == WM_CLIPBOARDUPDATE {

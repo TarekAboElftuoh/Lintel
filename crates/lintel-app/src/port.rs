@@ -42,10 +42,6 @@ pub enum Command {
         transfer_id: u32,
     },
     Abort,
-    SendClip {
-        peer_key: [u8; 32],
-        bytes: Vec<u8>,
-    },
     /// Something is held over the window, or no longer is.
     Hold(bool),
     AddFiles(Vec<std::path::PathBuf>),

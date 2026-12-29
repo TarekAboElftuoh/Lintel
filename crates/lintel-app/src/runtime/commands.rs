@@ -61,14 +61,11 @@ impl RuntimeActor {
             Command::SasAnswer { attempt_id, matched } => self.answer_sas(attempt_id, matched),
             Command::PortalAnswer { request_id, allow } => self.portal.answer(request_id, allow),
             Command::ReceiveSettings { trusted, background, clipboard, skip } => {
+                let was_clip = self.store.prefs().clipboard;
                 self.clipboard.set_enabled(clipboard);
                 let prefs = ReceivePrefs { trusted, background, clipboard, skip };
                 self.save_failed = self.store.set_prefs(prefs).is_err();
-            }
-            Command::SendClip { peer_key, bytes } => {
-                if let Some(p) = self.peers.get(&peer_key) {
-                    let _ = p.engine.send_clip(1, bytes.into()).await;
-                }
+                if was_clip != clipboard { self.reset_idle_engines(); }
             }
             Command::Rename { peer_key, name } => self.rename(peer_key, name),
             Command::Unpair { peer_key } => self.unpair(peer_key),
