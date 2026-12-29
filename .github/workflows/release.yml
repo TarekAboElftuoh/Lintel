@@ -100,7 +100,7 @@ jobs:
       - name: Setup Android NDK 26.1 & Rust ARM64 target
         shell: bash
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" "build-tools;35.0.0" >/dev/null
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" "build-tools;35.0.0" >/dev/null
           rustup target add aarch64-linux-android
       - name: Build 16 KB-aligned ARM64 liblintel_jni.so
         shell: bash
