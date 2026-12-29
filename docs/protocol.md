@@ -154,8 +154,9 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
   never sent to a peer lacking bit 1. Ignore `seq <= prev` (reset on new `group_id`). Accept at
   most **4/s** (`ERROR(12)` + close on excess or malformed). Dial only if `is_local` **and**
   on-link for a local interface, always via full `IK` handshake. Never log addresses.
-- **CADENCE (cap bit 2):** Per-lane max silence ceiling (`100..=60000` ms); never sent without bit
-  2. Peers without bit 2 keep the 250 ms keepalive rhythm in every mode.
+- **CADENCE (cap bit 2):** "I stay silent on this lane at most this long" (`100..=60000` ms; a
+  receiver counts at most 5000). Sent first and before each rhythm change (§8.6), never
+  without bit 2.
 - **OFFER & Transfer IDs:** Chosen by offerer, never 0; bit 31 = 1 iff offerer has the larger
   static key. Receiver validates `transfer != 0` and bit 31 `== (remote_static > local_static)`
   (else `ERROR(12)` + close). Persist and reuse across restarts for resume.
@@ -208,12 +209,16 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
    RANGE follows its file's `ACK(4)`. Hold early DONE; drop late frames of aborted transfers.
 5. Receiver skips bytes already held. With the queue empty, an idle channel copies ranges of a SUSPECT
    or slow one: `max(4 MiB, 1 %)`, plus any silent for over 1 s.
-6. SUSPECT: silent for `max(300 ms, 2 x best RTT)` with ranges in flight, else `max(600 ms, 3 x)`; 2.5
-   s on RFCOMM. No work or control until any authenticated record. Closed after `max(5 s, 4 x smoothed
-   RTT, 4 x one record send time)`. PING when idle for 250 ms, 100 ms while file bytes move, 1 s on
-   RFCOMM. Redial jittered 250 ms to 8 s. Dial only a `channel_type` that is missing or due for new
-   keys, typed by the **own** interface. Beacons are anonymous: at most 3 refused `IK` per host in 15
-   min unless that device has another channel up, none while pairing, at most 6 dials at once.
+6. **Rhythm:** *busy* = a transfer offered or running, or under 3 s since file bytes or a new
+   channel. Idle PING every 100 ms busy (RFCOMM 1 s); at rest 5 s to a `CADENCE` peer, else 250 ms
+   (1 s). `CADENCE` precedes a change; speeding up also PINGs. **SUSPECT:** bytes in flight and
+   silent `max(300 ms, 2 x best RTT)`; or silent `max(600 ms, 3 x RTT, 2 x cadence + 100 ms)`, on
+   RFCOMM `max(2.5 s, 2 x cadence + 500 ms)`. On turning busy, a peer with cadence > 1 s must be
+   heard within `max(600 ms, 3 x RTT)` (RFCOMM 2.5 s). No work or control until any authenticated
+   record. Closed after `max(5 s, 4 x smoothed RTT, 4 x record send time, 4 x cadence)`, at most
+   30 s. Redial jittered 250 ms to 8 s. Dial only a `channel_type` that is missing or due for new
+   keys, typed by the **own** interface. Beacons are anonymous: at most 3 refused `IK` per host in
+   15 min unless that device has another channel up, none while pairing, at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
 ## 9. Error codes (`code u16`)
