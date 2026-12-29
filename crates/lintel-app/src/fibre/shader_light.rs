@@ -41,10 +41,11 @@ void main() {
     a += front * (0.25 + 0.6 * vD) * max(vL, 0.35);
 
     // A cut leaves uneven, fading ends, and light leaks out of them.
+    // The fade shrinks with the gap, so a healing strand closes without a jump.
     float end = abs(vT - 0.5) - vC * 0.5 * (0.88 + 0.26 * fract(vH * 5.13));
     if (vC > 0.001) {
         float leak = smoothstep(0.0, 0.012, end) * (1.0 - smoothstep(0.012, 0.03, end));
-        a = a * smoothstep(0.0, 0.05, end) + leak * vL * 0.3 * vD * min(1.0, vC * 3.0);
+        a = a * smoothstep(0.0, 0.05 * min(1.0, vC * 3.0), end) + leak * vL * 0.3 * vD * min(1.0, vC * 3.0);
     }
     // A sheath is faint glass, a little brighter at its rim. The line itself
     // swells where a packet passes.

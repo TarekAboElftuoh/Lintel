@@ -61,7 +61,7 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
     }
 }
 
-/** What the transfer's fibres are saying, for all that goes with them. */
+/** The colour of the transfer's state. Lost routes show red in their own fibres. */
 internal fun stateInk(ui: LintelUiState): Color = when {
     ui.phase == TransferPhase.Failed -> LintelColors.Danger
     ui.phase == TransferPhase.Done -> LintelColors.Ok

@@ -67,6 +67,8 @@ class FibreGeometry {
         val lively = (b.hot * 3f).coerceAtMost(1f)
         val glass = opacity * (1f - 0.3f * lively)
         val cut = if (b.severGap > 0.001f) b.severGap * 0.5f * tables.tear[n] else -1f
+        // The fade shrinks with the gap, so a healing strand closes without a jump.
+        val fray = 0.05f * (b.severGap * 3f).coerceIn(0.001f, 1f)
         val leak = opacity * 0.3f * (b.severGap * 3f).coerceAtMost(1f)
         // Packets. Slow: short soft beads on some strands. Fast: long streaks on
         // nearly all of them. A head is never shorter than a segment, or it would blink.
@@ -105,7 +107,7 @@ class FibreGeometry {
                 a += front * (0.25f + 0.6f * d) * max(opacity, 0.35f)
             }
             // A cut leaves uneven, fading ends, and light leaks out of them.
-            if (cut > 0f) a = a * smooth(end / 0.05f) + if (end < 0.03f) leak * d else 0f
+            if (cut > 0f) a = a * smooth(end / fray) + if (end < 0.03f) leak * d else 0f
             a *= weave.dim[at] * gain
             if (a < DARK) continue
             light[at] = if (a < 1f) a else 1f

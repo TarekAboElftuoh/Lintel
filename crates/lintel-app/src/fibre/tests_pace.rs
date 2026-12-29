@@ -100,3 +100,29 @@ fn an_uneven_clock_is_smoothed_and_never_drifts() {
     assert!(worst < 0.0006, "{worst}");
     assert!((real - shown).abs() < 0.01, "{real} {shown}");
 }
+
+#[test]
+fn a_new_pace_counts_from_its_first_frame() {
+    let mut beat = Beat::default();
+    for _ in 0..60 {
+        beat.even(0.0333);
+    }
+    assert_eq!(beat.even(0.0167), 0.0167);
+}
+
+#[test]
+fn the_progress_line_glides_and_never_runs_backwards() {
+    let mut light = Light::new();
+    let mut scene = sending(40);
+    scene.progress = 0.3;
+    moves(&mut light, &scene, 2);
+    assert_eq!(light.rail(), 0.3);
+    scene.progress = 0.5;
+    moves(&mut light, &scene, 1);
+    assert!((0.301..0.35).contains(&light.rail()), "{}", light.rail());
+    moves(&mut light, &scene, 120);
+    assert_eq!(light.rail(), 0.5);
+    scene.progress = 0.0;
+    moves(&mut light, &scene, 1);
+    assert_eq!(light.rail(), 0.0);
+}

@@ -86,7 +86,7 @@ export global AppState {
     in property <float> progress;
     // The same on its way there: the fibre layer moves it frame by frame.
     in property <float> rail;
-    // What the transfer's fibres are saying, for all that goes with them.
+    // The colour of the transfer's state. Lost routes show red in their own fibres.
     out property <color> ink: root.screen == Screen.failed ? Theme.danger : root.screen == Screen.done ? Theme.ok
         : root.screen == Screen.waiting || root.screen == Screen.stalled ? Theme.warn : Theme.main;
     // "702 MB of 4.2 GB, 37 s left", then "4.2 GB, every file checked".

@@ -73,7 +73,7 @@ pub struct Beat {
 impl Beat {
     pub fn even(&mut self, dt: f32) -> f32 {
         // A pause or a new pace is taken as it is.
-        if self.mean == 0.0 || (dt - self.mean).abs() > self.mean * 0.6 {
+        if self.mean == 0.0 || (dt - self.mean).abs() > self.mean * 0.4 {
             (self.mean, self.owed) = (dt, 0.0);
             return dt;
         }

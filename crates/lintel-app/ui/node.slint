@@ -60,7 +60,7 @@ export component DeviceNode inherits Rectangle {
         }
     ]
 
-    // The peer of a transfer wears the colour of its fibres.
+    // The peer of a transfer wears the colour of its state.
     property <color> tone: root.peer ? AppState.ink : Theme.main;
     property <float> give: touch.pressed ? 0.93 : 1;
     animate give { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
