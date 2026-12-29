@@ -7,12 +7,15 @@ in float vT, vS, vW, vD, vH, vP, vC, vL, vHot, vV, vF, vRush, vGlass;
 in vec3 vInk;
 out vec4 o;
 
-uniform vec4 zone[5];           // edges of the words, the speed and each device name
-uniform float margin[5];        // how far around each one strands dim
-uniform float dpr;
-uniform float rev, gain;        // gain makes up for strands dropped by quality
-uniform vec2 res, stage;
-uniform vec3 loose;
+uniform vec2 res;
+uniform vec4 U[28];             // see `fibre_vertex.glsl`
+#define stage U[0].xy
+#define dpr U[0].z
+#define rev U[1].x
+#define gain U[1].z             // makes up for strands dropped by quality
+#define loose U[19].rgb
+#define zone(i) U[20 + (i)]     // edges of the words, the speed and each device name
+#define margin(i) U[25 + (i) / 4][(i) % 4]  // how far around each one strands dim
 
 // Coverage of a line of half width w, one pixel soft.
 float cover(float w, float at) { return 1.0 - smoothstep(w - 0.7, w + 0.7, at); }
@@ -63,9 +66,9 @@ void main() {
     vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
     a *= gain * line;
     for (int i = 0; i < 5; i++) {
-        if (zone[i].z <= zone[i].x) continue;
-        float far = length(max(max(zone[i].xy - p, p - zone[i].zw), 0.0));
-        a *= mix(0.05, 1.0, smoothstep(0.0, margin[i], far));
+        if (zone(i).z <= zone(i).x) continue;
+        float far = length(max(max(zone(i).xy - p, p - zone(i).zw), 0.0));
+        a *= mix(0.05, 1.0, smoothstep(0.0, margin(i), far));
     }
     // Bars above and below the stage hold text: the light ends there.
     float out_by = max(stage.x - p.y, p.y - stage.y);

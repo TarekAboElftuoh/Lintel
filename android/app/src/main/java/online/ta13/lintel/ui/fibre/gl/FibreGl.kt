@@ -11,9 +11,9 @@ import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.awaitCancellation
-import online.ta13.lintel.ui.fibre.FibreInput
+import online.ta13.lintel.ui.fibre.FibreState
+import online.ta13.lintel.ui.fibre.FrameSwap
 
 /** The place of the fibres on the screen: a surface of its own, behind the window. */
 @Composable
@@ -29,7 +29,7 @@ internal fun FibreSurface(gl: FibreGl, modifier: Modifier) {
 }
 
 /**
- * Draws the latest [FibreInput] on a thread of its own. The main thread only hands
+ * Draws the latest frame of [FibreState] on a thread of its own. The main thread only hands
  * frames over and never waits. It draws when told to and has no clock, so when the
  * main thread stops, so does the GPU. [onFailed] runs on the main thread, once.
  */
@@ -38,7 +38,7 @@ internal class FibreGl(context: Context, private val onFailed: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("lintel-fibre", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
-    private val latest = AtomicReference<FibreInput?>()
+    private val frames = FrameSwap()
     private val queued = AtomicBoolean()
 
     // Main thread only.
@@ -59,8 +59,8 @@ internal class FibreGl(context: Context, private val onFailed: () -> Unit) {
     }
 
     /** Hands over a frame. False when the one before was not even begun: the GPU is behind. */
-    fun show(input: FibreInput): Boolean {
-        latest.set(input)
+    fun show(state: FibreState): Boolean {
+        frames.write(state)
         if (queued.getAndSet(true)) return false
         handler.post(draw)
         return true
@@ -91,6 +91,7 @@ internal class FibreGl(context: Context, private val onFailed: () -> Unit) {
             this.width = width
             this.height = height
             open()
+            painter?.prepare(width, height)
             // Also when nothing moves: the surface is empty until the first frame.
             paint()
         }
@@ -100,6 +101,7 @@ internal class FibreGl(context: Context, private val onFailed: () -> Unit) {
         handler.post {
             this.width = width
             this.height = height
+            if (egl?.attached == true) painter?.prepare(width, height)
             paint()
         }
     }
@@ -137,13 +139,14 @@ internal class FibreGl(context: Context, private val onFailed: () -> Unit) {
     private fun paint() {
         val window = egl?.takeIf { it.attached } ?: return
         val painter = painter ?: return
-        painter.draw(latest.get(), width, height)
+        painter.draw(frames.read())
         when (window.swap()) {
             EglWindow.Swap.SHOWN -> Unit
             EglWindow.Swap.SURFACE_GONE -> window.detach()
             EglWindow.Swap.CONTEXT_LOST -> {
                 free()
                 open()
+                this.painter?.prepare(width, height)
             }
         }
     }

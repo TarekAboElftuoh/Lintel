@@ -12,14 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.awaitCancellation
 import online.ta13.lintel.ui.fibre.gl.FibreGl
 import online.ta13.lintel.ui.fibre.gl.FibreSurface
 
@@ -42,56 +40,21 @@ fun FibreLayer(state: FibreState, modifier: Modifier = Modifier) {
     DisposableEffect(gl) { onDispose { gl?.close() } }
     LaunchedEffect(owner, gl) {
         val screen = Screen(view, window.takeIf { gl != null })
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { drive(state, screen, gl) }
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val loop = FibreLoop(state, screen, gl)
+            try {
+                loop.start()
+                awaitCancellation()
+            } finally {
+                loop.stop()
+            }
+        }
     }
     if (gl != null) FibreSurface(gl, modifier) else FibreCanvas(state, modifier)
 }
 
-private suspend fun drive(state: FibreState, screen: Screen, gl: FibreGl?) {
-    val most = if (gl != null) FramePace.MOST else FramePace.MOST_CANVAS
-    fun ask(fps: Float) {
-        gl?.ask(fps)
-        screen.ask(fps)
-    }
-    var last = 0L
-    var read = 0L
-    state.resume(screen.isStill())
-    state.load.rest()
-    try {
-        while (true) {
-            val woken = state.wakeToken
-            if (!state.isBusy && !state.isDrifting) {
-                // Names may have been placed after the last step: show that too.
-                withFrameNanos {}
-                gl?.show(FibreInput(state))
-                ask(0f)
-                snapshotFlow { state.wakeToken }.first { it != woken }
-                state.resume(screen.isStill())
-                last = 0L
-                read = 0L
-                continue
-            }
-            val now = withFrameNanos { it }
-            if (now - read >= READ_NS) {
-                read = now
-                screen.read()
-                state.reducedMotion = screen.isStill()
-                state.load.heat(screen.heat())
-                if (gl != null) ask(screen.wish)
-            }
-            val refreshes = FramePace.refreshesPerFrame(screen.hz, most) * state.load.every
-            if (last != 0L && !FramePace.due(now, last, screen.hz, refreshes)) continue
-            state.step(if (last == 0L) FIRST_STEP else (now - last) / 1_000_000_000f)
-            last = now
-            if (gl != null) state.load.note(late = !gl.show(FibreInput(state)), now) else state.frame = now
-        }
-    } finally {
-        ask(0f)
-    }
-}
-
 /** What the system says about the display and about how much to move on it. */
-private class Screen(private val view: View, private val window: Window?) {
+internal class Screen(private val view: View, private val window: Window?) {
     private val power = view.context.getSystemService(PowerManager::class.java)
     var hz = 60f
         private set
@@ -134,7 +97,3 @@ private fun hasGles3(context: Context): Boolean {
     val info = context.getSystemService(ActivityManager::class.java)?.deviceConfigurationInfo
     return info != null && info.reqGlEsVersion >= 0x30000
 }
-
-private const val FIRST_STEP = 0.016f
-/** How often the display, the heat and the motion setting are asked again. */
-private const val READ_NS = 1_000_000_000L

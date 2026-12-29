@@ -2,7 +2,6 @@
 
 mod clock;
 mod gl;
-mod gl_state;
 mod pace;
 pub mod presence;
 #[cfg(debug_assertions)]

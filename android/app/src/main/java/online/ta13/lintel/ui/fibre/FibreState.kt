@@ -49,9 +49,8 @@ class FibreState {
     var gpuFailed by mutableStateOf(false)
     private var nodesMoving = false
 
-    /** Changes with every new cause: a frame loop at rest waits for it. */
-    var wakeToken by mutableIntStateOf(0)
-        private set
+    /** Called with every new cause: a frame loop at rest starts again. */
+    internal var onWake: (() -> Unit)? = null
 
     /** One tick per frame of [FibreCanvas]. */
     var frame by mutableLongStateOf(0L)
@@ -88,7 +87,7 @@ class FibreState {
 
     fun wake() {
         isBusy = true
-        wakeToken++
+        onWake?.invoke()
     }
 
     /** New stage geometry or arrangement. The first one is taken as is. */

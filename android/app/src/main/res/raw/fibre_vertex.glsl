@@ -5,16 +5,24 @@ precision highp float;
 precision highp int;
 const float SEGMENTS = 64.0;    // `FibrePainter.SEGMENTS`
 uniform vec2 res;               // surface size
-uniform vec2 E[4];              // where each bundle ends: a device circle
-uniform float ph[4], cut[4], lit[4], hot[4], wave[4];
-uniform vec3 ink[4];
-uniform float free[4], rush[4], slack[4];  // 1 adrift, 0 held by a device
-uniform float leave[4];         // 1 while being let go: then the tip goes first
-uniform float dpr;
-uniform float tau;              // drift clock; slack is how loosely a held bundle hangs
-uniform vec2 stage;             // top and bottom edge
-uniform int strands;
-uniform float flip;             // -1 mirrors the whole picture for LTR
+// All else in one array, so a frame is one upload: filled by `FibreInput.kt`.
+uniform vec4 U[28];
+#define stage U[0].xy           // top and bottom edge
+#define dpr U[0].z
+#define tau U[0].w              // drift clock
+#define flip U[1].y             // -1 mirrors the whole picture for LTR
+#define strands int(U[1].w)
+#define ph U[2]
+#define cut U[3]
+#define lit U[4]
+#define hot U[5]
+#define wave U[6]
+#define free U[7]               // 1 adrift, 0 held by a device
+#define rush U[8]
+#define slack U[9]              // how loosely a held bundle hangs
+#define leave U[10]             // 1 while being let go: then the tip goes first
+#define END(g) U[11 + (g)].xy   // where each bundle ends: a device circle
+#define ink(g) U[15 + (g)].rgb
 
 out float vT, vS, vW, vD, vH, vP, vC, vL, vHot, vV, vF, vRush, vGlass;
 out vec3 vInk;
@@ -64,7 +72,7 @@ vec3 adrift(float t) {
 // Moving bytes pull the same strand straight and its tail outwards.
 vec3 held(float t) {
     vec3 tail = adrift(0.0);
-    vec2 e = E[g], F = tail.xy;
+    vec2 e = END(g), F = tail.xy;
     float len = max(length(e - F), 1.0), tight = 1.0 - loosely;
     vec2 dir = (e - F) / len;
     F -= dir * len * 0.3 * tight;
@@ -122,10 +130,10 @@ void main() {
     vec2 p = at.xy + n * s * reach;
 
     // One that floats right beside its device would curl into a hook: it goes dark.
-    float room = smoothstep(0.08, 0.22, length(E[g] - adrift(0.0).xy) / max(area.x, area.y)), held_by = grip(t);
+    float room = smoothstep(0.08, 0.22, length(END(g) - adrift(0.0).xy) / max(area.x, area.y)), held_by = grip(t);
     vT = t; vS = s * reach; vW = w; vD = z * 0.5 + 0.5; vH = c;
     vP = ph[g] * (0.55 + b * 0.9) + a * 9.0;
-    vC = cut[g]; vL = lit[g] * mix(1.0, room, held_by); vHot = hot[g]; vV = wave[g]; vInk = ink[g];
+    vC = cut[g]; vL = lit[g] * mix(1.0, room, held_by); vHot = hot[g]; vV = wave[g]; vInk = ink(g);
     vF = 1.0 - held_by; vRush = rush[g];
     gl_Position = vec4(p / res * 2.0 - 1.0, 0.0, 1.0);
     gl_Position.xy *= vec2(flip, -1.0);

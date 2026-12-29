@@ -1,12 +1,10 @@
 //! Row C: OpenGL ES 3.0 / Desktop GL 3.3 renderer (blueprint 2.2).
-//! Reads `GL_VERSION`, picks shader header, saves/restores GL state, and
-//! cleans up in `destroy()`.
+//! Reads `GL_VERSION`, picks shader header, and cleans up in `destroy()`.
 
 use std::collections::HashMap;
 
 use glow::HasContext;
 
-use super::gl_state::GlState;
 use super::shader::{self, BUNDLES, QUALITY_STEPS, SEGMENTS};
 use super::state::Light;
 use super::uniforms::Uniforms;
@@ -97,7 +95,10 @@ impl Renderer {
         let size = [phys_w as f32, phys_h as f32];
 
         unsafe {
-            let state = GlState::save(&self.gl);
+            // Nothing is asked of GL here: an answer waits for the driver's own
+            // thread, a quarter of a millisecond each frame. Slint's renderer sets
+            // all state it needs at the start of each of its passes (femtovg
+            // `render`); what it leaves alone is put back to GL's defaults below.
             self.gl.viewport(0, 0, phys_w, phys_h);
             self.gl.disable(glow::DEPTH_TEST);
             self.gl.disable(glow::CULL_FACE);
@@ -120,7 +121,8 @@ impl Renderer {
                 STRIP_VERTS,
                 BUNDLES as i32 * strands,
             );
-            state.restore(&self.gl);
+            self.gl.bind_vertex_array(None);
+            self.gl.use_program(None);
         }
     }
 
