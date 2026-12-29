@@ -6,9 +6,11 @@ mod backlog;
 mod commands;
 mod dispatch;
 mod links;
+mod pace;
 mod paths;
 mod pump;
 mod report;
+mod writer;
 #[cfg(test)]
 mod tests;
 

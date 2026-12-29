@@ -130,6 +130,16 @@ impl Receiver {
         self.active.contains_key(&id)
     }
 
+    /// A transfer is offered or arriving.
+    pub fn in_progress(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    /// A failed flush or rename waits for the next tick.
+    pub fn retrying(&self) -> bool {
+        !self.retry.is_empty()
+    }
+
     pub fn abort(&mut self, id: u32, out: &mut Outbox, events: &mut Events) {
         let code = Code::Cancelled as u16;
         out.push((None, Message::new(id, 0, 0, Body::Abort { code })));

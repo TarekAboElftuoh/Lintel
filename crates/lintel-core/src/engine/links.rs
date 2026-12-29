@@ -1,19 +1,21 @@
 //! The two tasks of a link.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use lintel_crypto::Channel;
 use lintel_proto::TransportChannel;
-use tokio::sync::{Notify, mpsc, oneshot};
+use lintel_proto::message::caps;
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use super::backlog::Backlog;
+use super::writer::{Queues, write_loop};
 use crate::pacer::RecvCredit;
 use crate::session::LinkId;
-use crate::transport::{LinkReader, LinkWriter, SecureLink};
-use crate::wire::{Body, Message};
+use crate::transport::{LinkReader, SecureLink};
+use crate::wire::Message;
 
 /// Data units queued ahead of the socket.
 const DATA_QUEUE: usize = 4;
@@ -51,7 +53,7 @@ impl Port {
         link: SecureLink,
         inbound: mpsc::Sender<Inbound>,
         wake: Arc<Notify>,
-        moving: Arc<AtomicBool>,
+        brisk: watch::Receiver<bool>,
     ) -> Self {
         let SecureLink {
             reader,
@@ -70,7 +72,8 @@ impl Port {
             fatal: fatal_rx,
             control: control_rx,
             data: data_rx,
-            moving,
+            brisk,
+            declares: peer_caps & caps::CADENCE != 0,
         };
         Self {
             kind,
@@ -176,57 +179,4 @@ async fn read_loop(
             }
         }
     }
-}
-
-struct Queues {
-    fatal: oneshot::Receiver<Message>,
-    control: mpsc::Receiver<Message>,
-    data: mpsc::Receiver<Message>,
-    moving: Arc<AtomicBool>,
-}
-
-/// Control frames preempt queued data. An idle writer sends `PING` by itself,
-/// so a slow disk in the engine does not look like a dead link to the peer.
-async fn write_loop(
-    id: LinkId,
-    mut writer: LinkWriter,
-    mut queues: Queues,
-    down: mpsc::Sender<Inbound>,
-    wake: Arc<Notify>,
-) {
-    loop {
-        // While bytes move, the peer should notice a lost radio soon.
-        let idle = Duration::from_millis(match writer.kind {
-            TransportChannel::BluetoothRfcomm => 1_000,
-            _ if queues.moving.load(SeqCst) => 100,
-            _ => 250,
-        });
-        let message = tokio::select! {
-            biased;
-            Ok(last) = &mut queues.fatal => {
-                let _ = writer.send(&last).await;
-                break;
-            }
-            m = queues.control.recv() => {
-                // Room for the backlog.
-                if queues.control.is_empty() {
-                    wake.notify_one();
-                }
-                m
-            }
-            m = queues.data.recv() => {
-                wake.notify_one();
-                m
-            }
-            () = tokio::time::sleep(idle) => Some(Message::bare(Body::Ping([0; 8]))),
-        };
-        let Some(message) = message else {
-            break;
-        };
-        if writer.send(&message).await.is_err() {
-            let _ = down.send(Inbound::Down(id, false)).await;
-            break;
-        }
-    }
-    writer.close().await;
 }

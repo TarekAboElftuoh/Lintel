@@ -93,6 +93,8 @@ pub(crate) async fn run_discovery(
     let mut peers = PeerTable::default();
     let mut dirty = false;
     let mut flush = tokio::time::interval(PUBLISH_INTERVAL);
+    // With nobody to publish or expire there is no flush, and no burst after.
+    flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut interval = tokio::time::interval(BEACON_INTERVAL);
     let bcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, DISCOVERY_PORT);
 
@@ -119,7 +121,7 @@ pub(crate) async fn run_discovery(
                     let _ = b.socket.send_to(&pkt, bcast).await;
                 }
             }
-            _ = flush.tick() => {
+            _ = flush.tick(), if dirty || !peers.peers().is_empty() => {
                 dirty |= peers.expire(Instant::now());
                 if std::mem::take(&mut dirty) && tx.send(peers.peers().to_vec()).is_err() {
                     return;

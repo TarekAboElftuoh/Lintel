@@ -63,7 +63,8 @@ class EngineController private constructor(val context: Context) {
     internal val history = HistoryStore(File(context.noBackupFilesDir, "history.bin"))
     internal val receivePrefs = ReceivePrefs(context)
     internal val clipboard = ClipboardSync(this)
-    private var foreground = false
+    internal var foreground = false
+        private set
     /** Lets go of an idle session once the app is left, so no other device keeps showing it. */
     private val retire = Runnable { if (!foreground && !busy()) paired?.let(::close) }
     private val requests = AtomicInteger()
@@ -120,7 +121,8 @@ class EngineController private constructor(val context: Context) {
 
     internal fun busy(): Boolean = outgoing != null || incoming != null
 
-    internal fun renewWakeLock() = service.renewWakeLock()
+    /** A late report after the end must not take the lock again. */
+    internal fun renewWakeLock() { if (busy()) service.renewWakeLock() }
 
     /** The user asked for a link that outlives the screen. */
     private val stays: Boolean
@@ -195,6 +197,7 @@ class EngineController private constructor(val context: Context) {
     /** Discovery, ticker and FGS run only while active; background idle releases all locks. */
     internal fun activated() {
         main.removeCallbacks(retire)
+        paired?.busy = busy()
         // A link that should stay gets a minute to come back; an idle one goes at once.
         if (!foreground && !busy() && paired != null && !(stays && links.isNotEmpty())) {
             main.postDelayed(retire, if (stays) LOST_MS else LEFT_MS)
@@ -204,7 +207,7 @@ class EngineController private constructor(val context: Context) {
             netWatch.start()
             if (shouldDiscover()) discovery.start() else stopDiscovery()
             ticker.start()
-            service.ensure()
+            service.ensure(busy())
         } else {
             netWatch.stop()
             stopDiscovery()

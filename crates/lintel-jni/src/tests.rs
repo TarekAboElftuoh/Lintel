@@ -205,3 +205,23 @@ fn calls_racing_stop_fail_cleanly() {
         assert!(bluetooth::to_send(id, 1, 16).is_none());
     }
 }
+
+#[test]
+fn closing_a_link_wakes_a_call_waiting_for_bytes() {
+    let pair = Pair::new("close-wakes");
+    let id = pair.a;
+    // Pairing screens aside, a dialer writes its handshake and then waits.
+    assert!(session::command(id, &command(3, &[0, 0, 0, 1, 0, 0, 0, 1, 1])));
+    assert!(bluetooth::to_send(id, 1, 64 * 1024).is_some_and(|b| !b.is_empty()));
+    let waiter = thread::spawn(move || {
+        let began = Instant::now();
+        // The handshake comes in pieces; the call after the last one blocks.
+        while bluetooth::to_send(id, 1, 64 * 1024).is_some() {}
+        began.elapsed()
+    });
+    thread::sleep(Duration::from_millis(200));
+    assert!(session::command(id, &command(4, &1u32.to_be_bytes())));
+    let waited = waiter.join().unwrap();
+    assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(5), "{waited:?}");
+    session::stop(id);
+}

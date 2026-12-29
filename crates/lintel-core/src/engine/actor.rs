@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 
 use super::links::{Inbound, Port};
+use super::pace::TICK;
 use super::paths::PathsState;
 use super::{Command, Config};
 use crate::bond::Group;
@@ -22,7 +22,6 @@ use crate::session::{LinkId, Outbox};
 
 /// Files flushed to disk at once, off this thread.
 const MAX_SYNCS: usize = 8;
-const TICK: Duration = Duration::from_millis(20);
 const REPORT_NS: u64 = 250_000_000;
 
 pub(super) struct Actor {
@@ -46,9 +45,9 @@ pub(super) struct Actor {
     pub(super) out: Outbox,
     pub(super) epoch: Instant,
     pub(super) wake: Arc<Notify>,
-    /// When file bytes last moved, and whether that was just now.
-    pub(super) moved_at: u64,
-    pub(super) moving: Arc<AtomicBool>,
+    /// When there was last something to hurry for, and what writers are told.
+    pub(super) lively_at: u64,
+    pub(super) brisk: watch::Sender<bool>,
     pub(super) paths: PathsState,
     /// When control frames were last repeated, and whether more are waiting.
     pub(super) resent_at: Option<u64>,
@@ -77,8 +76,8 @@ impl Actor {
             out: Vec::new(),
             epoch: Instant::now(),
             wake: Arc::default(),
-            moved_at: 0,
-            moving: Arc::default(),
+            lively_at: 0,
+            brisk: watch::Sender::new(false),
             paths: PathsState::default(),
             resent_at: None,
             resend_due: false,
@@ -95,8 +94,9 @@ impl Actor {
         mut gone: oneshot::Receiver<()>,
     ) {
         let (inbound_tx, mut inbound) = mpsc::channel(64);
-        let mut tick = tokio::time::interval(TICK);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let timer = tokio::time::sleep(TICK);
+        tokio::pin!(timer);
+        let mut ticked_at = tokio::time::Instant::now();
         let wake = Arc::clone(&self.wake);
         let mut reported = 0;
         let mut syncs = JoinSet::new();
@@ -104,6 +104,10 @@ impl Actor {
             // Ordered so that a flood of frames starves neither shutdown, the
             // user nor the timer. `wake` is last: hashing re-arms it.
             let mut ticked = false;
+            let wake_at = self.next_wake(ticked_at);
+            if timer.deadline() != wake_at {
+                timer.as_mut().reset(wake_at);
+            }
             tokio::select! {
                 biased;
                 _ = &mut gone => break,
@@ -112,12 +116,15 @@ impl Actor {
                     self.sched.set_clock(self.now());
                     self.command(command, &inbound_tx);
                 }
-                _ = tick.tick() => {
+                () = &mut timer => {
                     let now = self.now();
                     self.sched.set_clock(now);
                     self.liveness(now);
-                    if now.saturating_sub(reported) >= REPORT_NS {
-                        self.report(now - reported);
+                    if !self.busy() {
+                        self.upkeep();
+                    } else if now.saturating_sub(reported) >= REPORT_NS {
+                        // Time slept through is not time the bytes took.
+                        self.report((now - reported).min(2 * REPORT_NS));
                         reported = now;
                     }
                     self.receiver.retry_commits(&mut self.out, &mut self.events);
@@ -150,7 +157,7 @@ impl Actor {
             // The next tick is due a full period after the work, so slow
             // disk work cannot keep the timer ahead of the inbound frames.
             if ticked {
-                tick.reset();
+                ticked_at = tokio::time::Instant::now();
             }
         }
         for (_, port) in std::mem::take(&mut self.ports) {

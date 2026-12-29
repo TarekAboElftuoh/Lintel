@@ -71,6 +71,8 @@ pub(super) struct Lane {
     pub starved: bool,
     /// Peer-declared `CADENCE` silence ceiling in nanoseconds, if any.
     pub peer_cadence_ns: Option<u64>,
+    /// When a quiet peer was last asked to show it is there.
+    pub asked_at: Option<u64>,
 }
 
 impl Lane {
@@ -102,6 +104,7 @@ impl Lane {
             measured: false,
             starved: false,
             peer_cadence_ns: None,
+            asked_at: None,
         }
     }
 

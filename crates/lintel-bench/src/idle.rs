@@ -16,7 +16,8 @@ pub fn run(dir: &Path) -> Outcome {
     let pair = Pair::new(dir)?;
     pair.join(WifiLan, None)?;
     pair.join(Usb, None)?;
-    std::thread::sleep(Duration::from_secs(1));
+    // Past the linger, so that what is measured is rest.
+    std::thread::sleep(Duration::from_secs(5));
     let (before, wakes, start) = (sys::threads(), sys::wakeups(), Instant::now());
     std::thread::sleep(WATCH);
     let took = start.elapsed().as_secs_f64();

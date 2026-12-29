@@ -162,6 +162,8 @@ impl Actor {
     }
 
     pub(super) fn pump(&mut self) {
+        // First: writers announce a faster rhythm ahead of the first `RANGE`.
+        self.set_pace();
         let mut more = false;
         for sender in self.senders.values_mut() {
             more |= sender.poll(&mut self.sched, &mut self.out);

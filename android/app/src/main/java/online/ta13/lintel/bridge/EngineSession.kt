@@ -30,6 +30,9 @@ class EngineSession(
     @Volatile var running = true
         private set
 
+    /** Set on main: a transfer is in hand, so idle polls must come round soon. */
+    @Volatile var busy = false
+
     /** Listen requests, and the port each one got (event 13). */
     val listeners = HashMap<Int, LocalIface>()
     val ports = HashMap<Int, Int>()
@@ -38,9 +41,12 @@ class EngineSession(
 
     fun poll() {
         Thread({
+            var wait = POLL_MS
             while (running) {
                 val started = System.nanoTime()
-                val event = NativeBridge.pollEvent(native, POLL_MS, JniEvent::decode)
+                val event = NativeBridge.pollEvent(native, wait, JniEvent::decode)
+                // Events come in bursts: one short poll follows each, to see it end.
+                wait = if (event != null || busy) POLL_MS else REST_MS
                 if (event != null) {
                     val queued = main.post { deliver(event, running) { onEvent(this, it) } }
                     // The main looper is gone: the callback will never run.
@@ -49,7 +55,10 @@ class EngineSession(
                 } else {
                     main.post { if (running) onIdle(this) }
                     // A dead session answers at once: never spin on it.
-                    if (System.nanoTime() - started < 20_000_000L) Thread.sleep(POLL_MS.toLong())
+                    if (System.nanoTime() - started < 20_000_000L) {
+                        Thread.sleep(POLL_MS.toLong())
+                        wait = POLL_MS
+                    }
                 }
             }
         }, "lintel-poll").apply { isDaemon = true }.start()
@@ -63,5 +72,7 @@ class EngineSession(
 
     private companion object {
         const val POLL_MS = 200
+        /** An event or `stop` ends a poll at once, so this costs nothing but wakeups. */
+        const val REST_MS = 30_000
     }
 }

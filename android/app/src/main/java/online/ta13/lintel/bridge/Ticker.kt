@@ -1,39 +1,86 @@
 package online.ta13.lintel.bridge
 
-/** A quarter-second tick: coalesces telemetry and drives the slower timers. */
+import android.os.SystemClock
+
+/** Coalesces telemetry and drives the slower timers, only as often as something needs it. */
 class Ticker(private val engine: EngineController) {
-    private var ticks = 0
     private var running = false
+    private var dueAt = 0L
+    private var sasAt = 0L
+    private var dialAt = 0L
+    private var scanAt = 0L
+    private var bluetoothAt = 0L
     var routesDirty = false
 
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
-            ticks++
+            val now = SystemClock.uptimeMillis()
             engine.flushProgress()
             engine.publishRoutes()
-            if (ticks % 4 == 0) engine.countDownSas()
-            if (ticks % 8 == 0) engine.dialLanes()
+            if (elapsed(now, sasAt, 1_000)) {
+                sasAt = now
+                engine.countDownSas()
+            }
+            if (elapsed(now, dialAt, 2_000)) {
+                dialAt = now
+                engine.dialLanes()
+            }
             // 10 s safety-net scan beside NetWatch OS callbacks (blueprint §1.7).
-            if (ticks % 40 == 0) engine.onNetworkChanged()
+            if (elapsed(now, scanAt, 10_000)) {
+                scanAt = now
+                engine.onNetworkChanged()
+            }
             // Bluetooth is the fallback when no IP link answered a pending send.
-            if (ticks % 40 == 16 && engine.outgoing?.request == null && engine.outgoing != null &&
-                !engine.links.isNotEmpty()
+            if (elapsed(now, bluetoothAt, 10_000) && engine.outgoing?.request == null &&
+                engine.outgoing != null && !engine.links.isNotEmpty()
             ) {
+                bluetoothAt = now
                 engine.bluetooth.dialBonded()
             }
-            engine.main.postDelayed(this, 250)
+            schedule(now + period())
         }
     }
 
+    private fun elapsed(now: Long, since: Long, period: Long) = now - since >= period
+
+    /** Quick while something is on screen to move; slow while only waiting for a link. */
+    private fun period(): Long = when {
+        engine.busy() || engine.pairing != null -> QUICK_MS
+        engine.foreground || !engine.links.isNotEmpty() -> IDLE_MS
+        else -> AWAY_MS
+    }
+
+    private fun schedule(at: Long) {
+        dueAt = at
+        engine.main.removeCallbacks(tick)
+        engine.main.postAtTime(tick, at)
+    }
+
+    /** Also brings a slow tick forward when there is now more to do. */
     fun start() {
-        if (running) return
-        running = true
-        engine.main.postDelayed(tick, 250)
+        val now = SystemClock.uptimeMillis()
+        if (!running) {
+            running = true
+            sasAt = now
+            dialAt = now
+            scanAt = now
+            // The first Bluetooth try comes 4 s after the start.
+            bluetoothAt = now - 6_000
+            schedule(now + QUICK_MS)
+        } else if (dueAt - now > period()) {
+            schedule(now + period())
+        }
     }
 
     fun stop() {
         running = false
         engine.main.removeCallbacks(tick)
+    }
+
+    private companion object {
+        const val QUICK_MS = 250L
+        const val IDLE_MS = 2_000L
+        const val AWAY_MS = 10_000L
     }
 }

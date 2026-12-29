@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use lintel_proto::TransportChannel;
 use lintel_proto::message::caps;
 use tokio::sync::mpsc;
 
@@ -103,8 +102,8 @@ impl Actor {
         for old in replaced {
             self.remove_port(old, false);
         }
-        let (wake, moving) = (Arc::clone(&self.wake), Arc::clone(&self.moving));
-        let port = Port::open(id, link, inbound.clone(), wake, moving);
+        let (wake, brisk) = (Arc::clone(&self.wake), self.brisk.subscribe());
+        let port = Port::open(id, link, inbound.clone(), wake, brisk);
         let (granted, peer_caps) = (port.credit.granted(), port.peer_caps);
         self.ports.insert(id, port);
         self.sched.add_link(id, kind, self.now());
@@ -114,14 +113,6 @@ impl Actor {
         });
         self.out
             .push((Some(id), Message::bare(Body::Credit { granted })));
-        if peer_caps & caps::CADENCE != 0 {
-            let max_silence_ms = match kind {
-                TransportChannel::BluetoothRfcomm => 1_000,
-                _ => 250,
-            };
-            self.out
-                .push((Some(id), Message::bare(Body::Cadence { max_silence_ms })));
-        }
         if peer_caps & caps::PATHS != 0
             && let Some(msg) = self.paths.current()
         {
@@ -130,6 +121,8 @@ impl Actor {
         self.receiver
             .reacquire_leases(&mut self.out, &mut self.events);
         self.resend();
+        // A new link starts brisk: its peer is busy saying what it holds.
+        self.bytes_moved();
         Ok(id)
     }
 

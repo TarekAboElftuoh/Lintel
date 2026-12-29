@@ -46,7 +46,8 @@ pub fn source(dir: &Path) -> std::io::Result<PathBuf> {
 pub fn identity(group: u8) -> Identity {
     Identity {
         group_id: [group; 16],
-        caps: 0,
+        // As the apps do: without it a lane keeps the 250 ms rhythm at rest.
+        caps: lintel_proto::message::caps::CADENCE,
         name: "bench".into(),
     }
 }

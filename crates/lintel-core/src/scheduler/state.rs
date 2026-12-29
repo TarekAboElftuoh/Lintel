@@ -39,17 +39,38 @@ impl Lane {
     /// a link that still delivers is not silent however long that queue is.
     fn silent(&self, now: u64) -> bool {
         let quiet = now.saturating_sub(self.last_rx);
-        let cadence = self.peer_cadence_ns.unwrap_or(0);
+        if self.unanswered().is_some_and(|due| now > due) {
+            return true;
+        }
         if self.is_rfcomm() {
-            return quiet > SILENT_RFCOMM.max(cadence.saturating_mul(2).saturating_add(500 * MS));
+            return quiet > self.quiet_limit();
         }
         let rtt = self.best_rtt();
-        let idle_limit = SILENT_IDLE
-            .max(rtt.saturating_mul(3))
-            .max(cadence.saturating_mul(2).saturating_add(100 * MS));
         let busy = now.saturating_sub(self.last_rx.max(self.busy_from));
         let silent_busy = SILENT_BUSY.max(rtt.saturating_mul(2));
-        (!self.inflight.is_empty() && busy > silent_busy) || quiet > idle_limit
+        (!self.inflight.is_empty() && busy > silent_busy) || quiet > self.quiet_limit()
+    }
+
+    /// Longest quiet with nothing asked of the link.
+    fn quiet_limit(&self) -> u64 {
+        let cadence = self.peer_cadence_ns.unwrap_or(0).saturating_mul(2);
+        if self.is_rfcomm() {
+            return SILENT_RFCOMM.max(cadence.saturating_add(500 * MS));
+        }
+        SILENT_IDLE
+            .max(self.best_rtt().saturating_mul(3))
+            .max(cadence.saturating_add(100 * MS))
+    }
+
+    /// When a probe that nothing has answered makes the link silent.
+    fn unanswered(&self) -> Option<u64> {
+        let limit = if self.is_rfcomm() {
+            SILENT_RFCOMM
+        } else {
+            SILENT_IDLE.max(self.best_rtt().saturating_mul(3))
+        };
+        let asked = self.asked_at.filter(|&at| self.last_rx <= at)?;
+        Some(asked.saturating_add(limit))
     }
 
     /// Zero until there is one.
@@ -97,6 +118,28 @@ impl Scheduler {
             let ms = max_silence_ms.min(MAX_CADENCE_MS);
             lane.peer_cadence_ns = Some(u64::from(ms) * MS);
         }
+    }
+    /// Work is starting: a peer resting at a slow `CADENCE` must answer soon,
+    /// or its long quiet would hide a link that died meanwhile.
+    pub fn probe(&mut self, now: u64) {
+        for lane in self.lanes.values_mut() {
+            if lane.peer_cadence_ns.is_some_and(|c| c > SECOND) {
+                lane.asked_at = Some(now);
+            }
+        }
+    }
+
+    /// The earliest moment a link could count as silent or dead.
+    pub fn next_due(&self) -> Option<u64> {
+        let due = |l: &Lane| {
+            let dead = l.last_rx.saturating_add(l.timeout_ns());
+            if l.suspect {
+                return dead;
+            }
+            let silent = l.last_rx.saturating_add(l.quiet_limit());
+            dead.min(silent).min(l.unanswered().unwrap_or(u64::MAX))
+        };
+        self.lanes.values().map(due).min()
     }
     /// An authenticated record arrived: the link is alive. True if that ended a
     /// SUSPECT spell; a stalled link stays one until it confirms bytes.

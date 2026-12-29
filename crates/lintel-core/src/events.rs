@@ -153,6 +153,11 @@ impl Events {
         }
     }
 
+    /// Events wait for room in the channel.
+    pub fn backlogged(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
     pub fn flush(&mut self) {
         while !self.waiting.is_empty() {
             let Ok(permit) = self.tx.try_reserve() else {

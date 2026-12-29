@@ -203,7 +203,7 @@ async fn attempt(
 async fn dial(
     ctx: Arc<PairingContext>,
     link_tx: LinkSender,
-    watched: watch::Receiver<Vec<[u8; 32]>>,
+    mut watched: watch::Receiver<Vec<[u8; 32]>>,
     live: Live,
 ) {
     let mut plan = DialPlan::default();
@@ -211,11 +211,9 @@ async fn dial(
     let mut tick = tokio::time::interval(DIAL_TICK);
     loop {
         tokio::select! {
-            _ = tick.tick() => {
+            Ok(()) = watched.changed() => tick.reset_immediately(),
+            _ = tick.tick(), if !watched.borrow().is_empty() => {
                 let wanted = watched.borrow().clone();
-                if wanted.is_empty() {
-                    continue;
-                }
                 for address in off_runtime(ffi::paired_devices).await.unwrap_or_default() {
                     if is_live(&live, address) {
                         continue;
