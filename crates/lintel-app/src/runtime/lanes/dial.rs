@@ -19,7 +19,7 @@ impl RuntimeActor {
     pub(crate) fn on_peer_paths(&mut self, peer_key: Key, paths: Vec<PeerPath>) {
         let local: Vec<PeerPath> = paths
             .into_iter()
-            .filter(|p| p.is_valid() && net::is_local(p.ip))
+            .filter(|p| p.is_valid() && net::is_local_unicast(p.ip))
             .collect();
         self.lanes.set_peer_paths(peer_key, local);
         self.dial_lanes();
@@ -38,13 +38,13 @@ impl RuntimeActor {
         let iface_for = |ip: IpAddr| self.ifaces.iter().find(|i| i.on_link(ip));
         let channel = |addr: &SocketAddr| iface_for(addr.ip()).map(|i| i.channel);
         let mut seen: Vec<(SocketAddr, Channel)> = Vec::new();
-        // Encrypted `PATHS` first: authenticated by Noise, gated by `is_local` + on-link.
+        // Encrypted `PATHS` first: authenticated by Noise, gated by `is_local_unicast` + on-link.
         for (&key, paths) in &self.lanes.peer_paths {
             for p in paths {
-                if !net::is_local(p.ip) { continue; }
+                if !net::is_local_unicast(p.ip) { continue; }
                 let Some(iface) = iface_for(p.ip) else { continue };
                 let addr = SocketAddr::new(p.ip, p.port);
-                known.insert(p.ip, key);
+                known.entry(p.ip).or_insert(key);
                 if !seen.iter().any(|s| s.0 == addr) {
                     seen.push((addr, iface.channel));
                 }

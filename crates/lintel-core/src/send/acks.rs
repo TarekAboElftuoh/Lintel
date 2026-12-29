@@ -121,6 +121,10 @@ impl Sender {
                     offset,
                     len,
                 };
+                let active = self.files.get(file as usize).is_some_and(|f| f.active);
+                let in_batch = self
+                    .batch
+                    .is_some_and(|(first, n)| file >= first && file < first.saturating_add(n));
                 match status {
                     // Bytes that were never queued or sent are not noted, so a
                     // made-up `ACK(1)` cannot riddle the books with holes.
@@ -130,6 +134,9 @@ impl Sender {
                         }
                     }
                     ack::VERIFIED => {
+                        if !active && !in_batch {
+                            return Ok(());
+                        }
                         sched.cancel(span);
                     }
                     // A late one must not undo what has been verified since.
@@ -140,6 +147,9 @@ impl Sender {
                         sched.push_front(span);
                     }
                     _ => {
+                        if status == ack::COMMITTED && !active {
+                            return Ok(());
+                        }
                         self.finish(file, status == ack::COMMITTED, sched, events);
                         self.advance(Some(link), out);
                         return Ok(());
@@ -149,5 +159,31 @@ impl Sender {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::walk::{Origin, Source};
+    use lintel_proto::RelPath;
+
+    #[test]
+    fn ignores_verified_and_committed_for_inactive_files() {
+        let size = LEAF_SIZE;
+        let src = Source {
+            rel: RelPath::parse("a.bin").unwrap(),
+            origin: Origin::Released,
+            file: Some((size, 0)),
+        };
+        let mut sender = Sender::new(1, "t".into(), vec![src]);
+        let (mut sched, (mut events, mut rx), mut out) =
+            (Scheduler::default(), Events::new(), Outbox::default());
+        let verified = Message::new(1, 0, 0, Body::Ack { len: size, status: ack::VERIFIED });
+        let committed = Message::new(1, 0, 0, Body::Ack { len: size, status: ack::COMMITTED });
+        assert!(sender.on_message(1, &verified, &mut sched, &mut events, &mut out).is_ok());
+        assert!(sender.on_message(1, &committed, &mut sched, &mut events, &mut out).is_ok());
+        assert!(!sender.files[0].finished);
+        assert!(rx.try_recv().is_err());
     }
 }

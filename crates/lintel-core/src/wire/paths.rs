@@ -27,14 +27,19 @@ pub struct PeerPath {
 }
 
 impl PeerPath {
-    /// True if channel is IP, prefix matches the address family, and port != 0.
+    /// True if channel is IP, IP is canonical non-loopback local unicast,
+    /// prefix matches the address family, and port != 0.
     pub fn is_valid(&self) -> bool {
         let ip_channel = self.channel != TransportChannel::BluetoothRfcomm;
         let max_prefix = match self.ip {
             IpAddr::V4(_) => 32,
             IpAddr::V6(_) => 128,
         };
-        ip_channel && self.prefix >= 1 && self.prefix <= max_prefix && self.port != 0
+        ip_channel
+            && crate::net::is_local_unicast(self.ip)
+            && self.prefix >= 1
+            && self.prefix <= max_prefix
+            && self.port != 0
     }
 }
 

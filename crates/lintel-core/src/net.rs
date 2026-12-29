@@ -24,6 +24,19 @@ pub fn is_local(ip: IpAddr) -> bool {
     }
 }
 
+/// Local non-loopback unicast address (RFC1918, link-local, or non-Tailscale
+/// ULA) after unmapping `::ffff:0:0/96`. Used for `PATHS` validation.
+pub fn is_local_unicast(ip: IpAddr) -> bool {
+    let canon = ip.to_canonical();
+    !canon.is_loopback()
+        && !canon.is_unspecified()
+        && !canon.is_multicast()
+        && match canon {
+            IpAddr::V4(v4) => !v4.is_broadcast() && is_local(canon),
+            IpAddr::V6(_) => is_local(canon),
+        }
+}
+
 /// Listens on one local address, never `0.0.0.0` or `[::]`. On Windows the
 /// port is exclusive, so no other process can take over its traffic.
 pub fn listen(addr: SocketAddr) -> Result<TcpListener, CoreError> {

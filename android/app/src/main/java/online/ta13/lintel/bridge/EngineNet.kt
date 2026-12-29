@@ -92,7 +92,7 @@ internal fun EngineController.onPeerPaths(event: JniEvent.PeerPaths) {
 
 private fun parseLocalIpv4(host: String): Inet4Address? = try {
     (InetAddress.getByName(host) as? Inet4Address)?.takeIf(QrPayload::isLocal)
-} catch (_: RuntimeException) {
+} catch (_: Exception) {
     null
 }
 

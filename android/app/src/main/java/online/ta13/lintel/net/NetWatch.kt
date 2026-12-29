@@ -29,7 +29,7 @@ class NetWatch(
     private val byNetwork = ConcurrentHashMap<Network, String>()
     private val cm: ConnectivityManager? =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-    private var running = false
+    @Volatile private var running = false
 
     private val notify = Runnable { if (running) onChanged() }
 
@@ -39,6 +39,7 @@ class NetWatch(
         }
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            if (!running) return
             val iface = linkProperties.interfaceName ?: return
             val prev = byNetwork.put(network, iface)
             if (prev != null && prev != iface) byIface.remove(prev, network)
@@ -47,6 +48,7 @@ class NetWatch(
         }
 
         override fun onLost(network: Network) {
+            if (!running) return
             val iface = byNetwork.remove(network)
             if (iface != null) byIface.remove(iface, network)
             schedule()

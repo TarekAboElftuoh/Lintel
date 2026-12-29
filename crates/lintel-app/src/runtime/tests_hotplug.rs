@@ -191,21 +191,37 @@ fn peer_paths_ignore_off_link_and_public_addresses() {
     pc.ifaces = vec![iface("192.168.1.10", Channel::Wifi, "Wi-Fi")];
     pc.ifaces[0].prefix = 24;
     let public = PeerPath {
-        channel: TransportChannel::WifiLan,
-        ip: "8.8.8.8".parse().unwrap(),
-        prefix: 24,
-        port: 5000,
+        channel: TransportChannel::WifiLan, ip: "8.8.8.8".parse().unwrap(), prefix: 24, port: 5000,
+    };
+    let loopback = PeerPath {
+        channel: TransportChannel::WifiLan, ip: "127.0.0.1".parse().unwrap(), prefix: 8, port: 5000,
     };
     let off_link = PeerPath {
-        channel: TransportChannel::Usb,
-        ip: "10.0.0.9".parse().unwrap(),
-        prefix: 24,
-        port: 5000,
+        channel: TransportChannel::Usb, ip: "10.0.0.9".parse().unwrap(), prefix: 24, port: 5000,
     };
-    pc.on_peer_paths(peer_key, vec![public, off_link]);
+    pc.on_peer_paths(peer_key, vec![public, loopback, off_link]);
     assert!(!pc.lanes.advertises(&peer_key, public.ip));
+    assert!(!pc.lanes.advertises(&peer_key, loopback.ip));
     assert!(pc.lanes.advertises(&peer_key, off_link.ip));
-    // Off-link must never be dialed (no busy path created).
     assert!(pc.peers.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dial_lanes_preserves_first_peer_ip_attribution() {
+    let (peer_a, peer_b) = ([1u8; 32], [2u8; 32]);
+    let (mut pc, mut rx, dir) = actor("dial-attr", &[peer_a, peer_b]);
+    let mut lan = iface("192.168.1.10", Channel::Wifi, "Wi-Fi");
+    lan.prefix = 24;
+    pc.ifaces = vec![lan];
+    let shared_ip: std::net::IpAddr = "192.168.1.50".parse().unwrap();
+    pc.ctx.remember(shared_ip, peer_a);
+    pc.ensure_engine(peer_a, Channel::Wifi);
+    pc.peers.get_mut(&peer_a).unwrap().routes.push((Channel::Wifi, 1));
+    let spoof = PeerPath { channel: TransportChannel::WifiLan, ip: shared_ip, prefix: 24, port: 5000 };
+    pc.on_peer_paths(peer_b, vec![spoof]);
+    // peer_a already owns shared_ip and has a Wifi lane: peer_b must not overwrite attribution or dial.
+    assert!(rx.dialed.try_recv().is_err());
+    assert_eq!(pc.ctx.known_ips.lock().unwrap().get(&shared_ip), Some(&peer_a));
     let _ = std::fs::remove_dir_all(dir);
 }

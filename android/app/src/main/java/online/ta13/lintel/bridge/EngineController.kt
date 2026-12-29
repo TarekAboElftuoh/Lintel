@@ -33,9 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class EngineController private constructor(val context: Context) {
     var ui by mutableStateOf(
-        LintelUiState(
-            lang = if (Locale.getDefault().language.equals("ar", true)) LintelLang.AR else LintelLang.EN,
-        ),
+        LintelUiState(lang = if (Locale.getDefault().language.equals("ar", true)) LintelLang.AR else LintelLang.EN),
     )
         internal set
     val fibre = FibreState()
@@ -105,8 +103,7 @@ class EngineController private constructor(val context: Context) {
         store = null
         loadStore()
         ui = ui.copy(
-            storeError = store == null,
-            selectedPeerId = null,
+            storeError = store == null, selectedPeerId = null,
             sheet = if (store == null) ActiveSheet.IdentityReset else ActiveSheet.None,
         )
         refreshPeers()
@@ -154,20 +151,13 @@ class EngineController private constructor(val context: Context) {
         val consent = ui.receiveSettings.clipboard
         val config = try {
             JniCodec.config(
-                clipboard = consent,
-                privateKey = priv,
-                publicKey = current.publicKey,
-                peer = peer?.key,
-                name = deviceName(context),
-                inbox = inbox.absolutePath,
+                clipboard = consent, privateKey = priv, publicKey = current.publicKey,
+                peer = peer?.key, name = deviceName(context), inbox = inbox.absolutePath,
             )
-        } finally {
-            priv.fill(0)
-        }
+        } finally { priv.fill(0) }
         val native = NativeBridge.start(config) ?: return null
         val session = EngineSession(native, peerId, consent, main, ::dispatch) {
             onIdle(it)
-            // A switch made during a transfer is applied once it is over.
             syncConsent()
         }
         session.poll()
@@ -196,10 +186,7 @@ class EngineController private constructor(val context: Context) {
 
     internal fun close(session: EngineSession) {
         session.stop()
-        if (session === paired) {
-            paired = null
-            links.clear()
-        }
+        if (session === paired) { paired = null; links.clear() }
         if (session === pairing) pairing = null
         updateBeacons()
         activated()

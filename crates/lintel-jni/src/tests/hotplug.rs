@@ -27,8 +27,12 @@ fn set_paths_and_dial_bound_codec_round_trip_and_refuse_bad_input() {
     assert_eq!(paths[0].channel, WifiLan);
     assert_eq!(paths[0].port, 49000);
 
-    // Public IP, zero port, Bluetooth channel, count > 8, trailing bytes refused.
+    // Public, loopback, CGNAT, Tailscale, zero port, Bluetooth, count > 8, trailing bytes refused.
     assert!(codec::command(&encode_set_paths(&[(1, &[8, 8, 8, 8], 24, 49000)])).is_none());
+    assert!(codec::command(&encode_set_paths(&[(1, &[127, 0, 0, 1], 8, 49000)])).is_none());
+    assert!(codec::command(&encode_set_paths(&[(1, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 128, 49000)])).is_none());
+    assert!(codec::command(&encode_set_paths(&[(1, &[100, 64, 0, 1], 10, 49000)])).is_none());
+    assert!(codec::command(&encode_set_paths(&[(1, &[0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64, 49000)])).is_none());
     assert!(codec::command(&encode_set_paths(&[(1, &[10, 0, 0, 1], 24, 0)])).is_none());
     assert!(codec::command(&encode_set_paths(&[(4, &[10, 0, 0, 1], 24, 49000)])).is_none());
     assert!(codec::command(&command(21, &[9])).is_none());

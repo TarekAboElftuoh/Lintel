@@ -83,13 +83,9 @@ impl RuntimeActor {
     fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
 
     pub(crate) fn pair_with(&mut self, nearby_id: [u8; 16]) {
-        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else {
-            return;
-        };
+        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else { return };
         let dialing = self.sas_dial.as_ref().is_some_and(|d| !d.is_finished());
-        let Some(local_ip) = self.ifaces.iter().find(|i| i.on_link(disc.addr.ip())).map(|i| i.ip) else {
-            return;
-        };
+        let Some(local_ip) = self.ifaces.iter().find(|i| i.on_link(disc.addr.ip())).map(|i| i.ip) else { return };
         if dialing || self.sas_pending() { return; }
         (self.sas, self.active_sheet) = (None, Sheet::Sas);
         self.open_pairing_mode();
@@ -113,9 +109,7 @@ impl RuntimeActor {
             SasPrompt::Show { attempt_id, code, channel, deadline, answer_tx } => {
                 let open = self.ctx.mode.lock().is_ok_and(|m| m.is_open());
                 // The first code stays; dropping `answer_tx` refuses the newcomer.
-                if self.sas_pending() || !open {
-                    return;
-                }
+                if self.sas_pending() || !open { return; }
                 self.sas = Some(SasSession {
                     id: attempt_id, code, channel, deadline, phase: 0,
                     peer: None, answer: Some(answer_tx),

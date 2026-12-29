@@ -165,6 +165,47 @@ fn malformed_paths_and_cadence_bodies_are_refused() {
     assert!(wrap(FrameType::Cadence, 0, &60_001u32.to_be_bytes()).is_err());
     assert!(wrap(FrameType::Cadence, 0, &[0, 0, 1]).is_err());
     assert!(wrap(FrameType::Cadence, 0, &[0, 0, 1, 0, 0]).is_err());
+
+    // PATHS must reject SSRF/public, loopback, unspecified, multicast, broadcast, CGNAT, Tailscale.
+    let raw_path = |ip: IpAddr, prefix: u8| {
+        let mut b = vec![0, 0, 0, 1, 1, WifiLan.id()];
+        match ip {
+            IpAddr::V4(v4) => { b.push(4); b.extend_from_slice(&v4.octets()); }
+            IpAddr::V6(v6) => { b.push(6); b.extend_from_slice(&v6.octets()); }
+        }
+        b.push(prefix);
+        b.extend_from_slice(&49000u16.to_be_bytes());
+        wrap(FrameType::Paths, 0, &b)
+    };
+    for (ip, prefix) in [
+        ("8.8.8.8", 24), ("::ffff:8.8.8.8", 128), ("127.0.0.1", 8), ("::1", 128),
+        ("::ffff:127.0.0.1", 128), ("0.0.0.0", 8), ("::", 128), ("224.0.0.1", 24),
+        ("ff02::1", 64), ("255.255.255.255", 32), ("100.64.0.1", 10), ("fd7a:115c:a1e0::1", 64),
+    ] {
+        assert!(raw_path(ip.parse().unwrap(), prefix).is_err(), "{ip}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_ip_paths_frame_triggers_error_12_without_event() {
+    let (pc, phone) = (Device::new(), Device::new());
+    let (engine, mut events) = Engine::start(Config::new(scratch("hp-bad-ip")), pc.public(), phone.public());
+    let both = caps::PATHS | caps::CADENCE;
+    let (mut peer, srv) = link_caps((&phone, 1, both), (&pc, 2, both), WifiLan).await;
+    engine.add_link(srv).await.unwrap();
+    let mut raw = Vec::new();
+    let body = [0, 0, 0, 1, 1, WifiLan.id(), 4, 8, 8, 8, 8, 24, 0xBF, 0x68];
+    let header = FrameHeader { kind: FrameType::Paths, transfer: 0, file: 0, offset: 0 };
+    Frame { header, body: &body }.encode(WifiLan, &mut raw).unwrap();
+    let rec = peer.writer.channel.seal(&raw, std::time::Instant::now()).unwrap();
+    lintel_core::transport::write_record(&mut peer.writer.io, &rec).await.unwrap();
+    let mut saw_err12 = false;
+    while let Ok(Ok(msgs)) = tokio::time::timeout(Duration::from_secs(5), peer.reader.recv()).await {
+        if msgs.iter().any(|m| m.body == Body::Error { code: 12 }) { saw_err12 = true; }
+    }
+    assert!(saw_err12, "SSRF IP in PATHS must trigger ERROR(12)");
+    let evs = until(&mut events, |e| matches!(e, Event::LinkDown { .. })).await;
+    assert!(!evs.iter().any(|e| matches!(e, Event::PeerPaths { .. })));
 }
 
 #[tokio::test]

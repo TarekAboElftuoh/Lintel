@@ -85,7 +85,7 @@ impl<'a> Reader<'a> {
                 prefix: self.u8()?,
                 port: self.u16()?,
             };
-            if !path.is_valid() || !is_local(path.ip) {
+            if !path.is_valid() {
                 return None;
             }
             out.push(path);

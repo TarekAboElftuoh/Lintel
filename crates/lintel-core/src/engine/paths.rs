@@ -6,7 +6,6 @@
 use std::collections::VecDeque;
 
 use crate::error::CoreError;
-use crate::net::is_local;
 use crate::wire::{Body, MAX_PATHS, Message, PeerPath};
 
 const SECOND_NS: u64 = 1_000_000_000;
@@ -25,7 +24,7 @@ impl PathsState {
     pub fn update_local(&mut self, paths: Vec<PeerPath>) -> Option<Message> {
         let mut clean = Vec::new();
         for p in paths {
-            if p.is_valid() && is_local(p.ip) && !clean.contains(&p) {
+            if p.is_valid() && !clean.contains(&p) {
                 clean.push(p);
                 if clean.len() == MAX_PATHS {
                     break;
@@ -75,10 +74,42 @@ impl PathsState {
             return Err(CoreError::Violation("paths rate limit"));
         }
         self.rx_times.push_back(now);
+        if paths.len() > MAX_PATHS || paths.iter().any(|p| !p.is_valid()) {
+            return Err(CoreError::Violation("invalid peer path"));
+        }
         if self.remote_seq.is_some_and(|prev| seq <= prev) {
             return Ok(None);
         }
         self.remote_seq = Some(seq);
         Ok(Some(paths))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lintel_proto::TransportChannel::WifiLan;
+
+    fn path(ip: &str, prefix: u8) -> PeerPath {
+        PeerPath { channel: WifiLan, ip: ip.parse().unwrap(), prefix, port: 49000 }
+    }
+
+    #[test]
+    fn update_local_and_on_remote_reject_non_local_unicast() {
+        let mut state = PathsState::default();
+        let good = path("192.168.1.5", 24);
+        let msg = state
+            .update_local(vec![path("127.0.0.1", 8), path("::1", 128), path("8.8.8.8", 24), good])
+            .expect("valid path emitted");
+        assert!(matches!(msg.body, Body::Paths { paths, .. } if paths == vec![good]));
+
+        for (ip, prefix) in [
+            ("8.8.8.8", 24), ("::ffff:8.8.8.8", 128), ("127.0.0.1", 8), ("::1", 128),
+            ("::ffff:127.0.0.1", 128), ("0.0.0.0", 8), ("::", 128), ("224.0.0.1", 24),
+            ("ff02::1", 64), ("255.255.255.255", 32), ("100.64.0.1", 10), ("fd7a:115c:a1e0::1", 64),
+        ] {
+            let mut s = PathsState::default();
+            assert!(s.on_remote(1, vec![path(ip, prefix)], 1).is_err(), "{ip}");
+        }
     }
 }

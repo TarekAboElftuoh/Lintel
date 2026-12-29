@@ -21,13 +21,9 @@ use crate::runtime::lanes::{Lanes, Outcome, Peer, Who};
 use crate::runtime::net_if::LocalInterface;
 use crate::runtime::tests_routing::{A, B, actor};
 
-fn at(text: &str) -> SocketAddr {
-    text.parse().unwrap()
-}
+fn at(text: &str) -> SocketAddr { text.parse().unwrap() }
 
-fn peer(key: [u8; 32], lanes: &[Channel]) -> Peer {
-    Peer { key, lanes: lanes.to_vec() }
-}
+fn peer(key: [u8; 32], lanes: &[Channel]) -> Peer { Peer { key, lanes: lanes.to_vec() } }
 
 #[test]
 fn two_adapters_of_one_type_never_fight_over_the_lane() {
@@ -141,10 +137,7 @@ fn a_shaky_radio_or_a_linked_device_never_causes_a_long_rest() {
 }
 
 /// A phone that listens on two loopback addresses, as on Wi-Fi and USB.
-struct Phone {
-    events: Receiver<Event>,
-    port: u16,
-}
+struct Phone { events: Receiver<Event>, port: u16 }
 
 async fn phone(pc: &mut RuntimeActor, inbox: std::path::PathBuf) -> (Phone, [u8; 32]) {
     std::fs::create_dir_all(&inbox).unwrap();
@@ -228,9 +221,7 @@ async fn wifi_and_usb_carry_one_transfer_and_a_lane_is_renewed() {
     let before = lanes_of(&pc, &key);
     let (channel, link) = before[1];
     pc.on_core_event(key, Event::RekeyNeeded { link, channel: TransportChannel::Usb });
-    drive(&mut pc, &mut rx, |pc, _| {
-        lanes_of(pc, &key).iter().any(|r| r.0 == channel && r.1 != link)
-    }).await;
+    drive(&mut pc, &mut rx, |pc, _| lanes_of(pc, &key).iter().any(|r| r.0 == channel && r.1 != link)).await;
     let after = lanes_of(&pc, &key);
     assert_eq!((after.len(), after[0]), (2, before[0]), "the other lane is untouched");
 
