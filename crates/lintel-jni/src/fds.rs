@@ -157,6 +157,31 @@ impl Fds {
         })
     }
 
+    /// Renames a ready file to `to`, a new name on the same filesystem, so that
+    /// its bytes are not written twice. `false` leaves it spooled, to be copied.
+    pub fn move_to(&self, transfer: u32, file: u32, to: &Path) -> bool {
+        let Some(spool) = lock(&self.spools).get(&transfer).cloned() else {
+            return false;
+        };
+        let empty = {
+            let mut docs = lock(&spool.docs);
+            let ready = docs.get(&file).is_some_and(|d| d.state == State::Ready);
+            // Whatever is already at `to`, a link included, is left alone.
+            if !ready
+                || fs::symlink_metadata(to).is_ok()
+                || fs::rename(spool.at(file), to).is_err()
+            {
+                return false;
+            }
+            docs.remove(&file);
+            docs.is_empty() && spool.is_finished()
+        };
+        if empty {
+            self.prune(transfer, &spool);
+        }
+        true
+    }
+
     /// Removes one spooled file (on Skip or cancel) and deletes it from disk.
     pub fn discard(&self, transfer: u32, file: u32) {
         let Some(spool) = lock(&self.spools).get(&transfer).cloned() else {

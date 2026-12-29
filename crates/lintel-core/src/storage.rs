@@ -7,6 +7,7 @@
 mod dirs;
 mod part;
 mod sink;
+mod write;
 #[cfg(test)]
 mod tests;
 

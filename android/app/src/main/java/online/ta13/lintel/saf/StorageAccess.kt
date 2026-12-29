@@ -17,6 +17,8 @@ import java.io.File
 /** All Files Access (API 30+) and legacy storage (API 24-29) helpers for the dedicated `Lintel/` folder. */
 object StorageAccess {
     const val FOLDER_NAME = "Lintel"
+    /** Files still arriving; never browsed or sent. */
+    const val SPOOL_NAME = ".incoming"
     private const val PREFS = "lintel_storage"
     private const val KEY_PROMPTED = "all_files_prompted"
 
@@ -84,6 +86,16 @@ object StorageAccess {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Where received files wait until saved: inside `Lintel/` when we may write
+     * there, so that saving is a rename and not a second copy.
+     */
+    fun inboxDir(context: Context): File {
+        val beside = ensureLintelDir(context)?.let { File(it, SPOOL_NAME) }
+            ?.takeIf { (it.mkdir() || it.isDirectory) && !isSymlink(it) }
+        return beside ?: File(context.filesDir, "inbox").apply { mkdirs() }
     }
 
     fun isSymlink(file: File): Boolean = try {

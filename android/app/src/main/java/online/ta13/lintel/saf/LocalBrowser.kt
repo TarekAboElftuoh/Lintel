@@ -70,6 +70,7 @@ object LocalBrowser {
             }
             for (child in children) {
                 if (out.size >= limit) break
+                if (child.name == StorageAccess.SPOOL_NAME) continue
                 if (StorageAccess.isSymlink(child) || isPrivateFile(context, child)) continue
                 val cleanName = SafNames.clean(child.name)
                 val rel = "$prefix/$cleanName"

@@ -47,7 +47,8 @@ pub(super) enum Leaf {
 }
 
 impl RxFile {
-    pub fn new(part: PartFile, key: Key) -> Self {
+    pub fn new(mut part: PartFile, key: Key) -> Self {
+        part.expect(key.3);
         let (peer, transfer, path, size, mtime_ms) = key;
         let name = path.as_str().to_owned();
         let key = ResumeKey {

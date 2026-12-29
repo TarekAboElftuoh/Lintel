@@ -12,7 +12,10 @@ import java.io.File
 import java.util.UUID
 
 /** Common target handle for both direct `Lintel/` writes and SAF fallback writes. */
-interface ReceiveTarget
+interface ReceiveTarget {
+    /** A new path the received bytes may be renamed to, instead of copied. */
+    val movePath: String? get() = null
+}
 
 /** Common writer interface used by `Incoming` for received files. */
 interface ReceiveWriter {
@@ -25,7 +28,9 @@ internal class LocalTarget(
     val tempFile: File,
     val finalFile: File,
     val replaceExisting: Boolean,
-) : ReceiveTarget
+) : ReceiveTarget {
+    override val movePath: String get() = tempFile.absolutePath
+}
 
 /**
  * Writes received files directly into `/storage/emulated/0/Lintel` (preserving relative

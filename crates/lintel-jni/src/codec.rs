@@ -91,6 +91,7 @@ pub enum Command {
     AcceptFiles(u32),
     CancelStaged(u32),
     DiscardFile(u32, u32),
+    MoveFile(u32, u32, PathBuf),
     SetPaths(Vec<PeerPath>),
     DialBound {
         request: u32,
@@ -196,6 +197,7 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
             }
         }
         16 => Command::StopListen(r.u32()?),
+        23 => Command::MoveFile(r.u32()?, r.u32()?, r.absolute()?),
         17 => {
             let request = r.u32()?;
             let title = r.str(MAX_PATH)?.to_owned();

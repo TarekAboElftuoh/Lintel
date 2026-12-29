@@ -181,6 +181,9 @@ pub fn command(id: u64, bytes: &[u8]) -> bool {
             session.fds.discard(transfer, file);
             return true;
         }
+        Some(Command::MoveFile(transfer, file, to)) => {
+            return session.fds.move_to(transfer, file, &to);
+        }
         Some(command) => Job::Command(command),
         None => {
             if let Some(request) = codec::send_files_request(bytes) {

@@ -11,6 +11,7 @@ use crate::{bluetooth, codec, poll, session};
 
 mod files;
 mod hotplug;
+mod moves;
 mod pairing;
 mod support;
 mod unit;

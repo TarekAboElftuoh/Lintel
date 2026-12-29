@@ -13,6 +13,7 @@ import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.Discovery
 import online.ta13.lintel.net.Nearby
 import online.ta13.lintel.net.NetWatch
+import online.ta13.lintel.saf.StorageAccess
 import online.ta13.lintel.store.HistoryStore
 import online.ta13.lintel.store.PeerStore
 import online.ta13.lintel.ui.ActiveSheet
@@ -147,7 +148,7 @@ class EngineController private constructor(val context: Context) {
     internal fun openSession(peerId: String?): EngineSession? {
         val current = store ?: return null
         val peer = peerId?.let { current.peer(it) ?: return null }
-        val inbox = File(context.filesDir, "inbox").apply { mkdirs() }
+        val inbox = StorageAccess.inboxDir(context)
         val priv = current.copyPrivateKey()
         // Fixed for the engine's life: core refuses `CLIP` with `ERROR(11)` while off.
         val consent = ui.receiveSettings.clipboard
