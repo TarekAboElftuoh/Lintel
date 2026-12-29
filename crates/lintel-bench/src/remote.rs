@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lintel_core::connect::{accept_ik, dial_ik};
 use lintel_core::storage::Conflict;
@@ -95,6 +95,7 @@ pub fn send(keys: &Path, addr: &str, kind: &str, path: &Path) -> Outcome {
             Engine::start(Config::new(std::env::temp_dir()), *keys.public(), peer);
         engine.add_link(link).await?;
         let (start, mut moved) = (Instant::now(), None);
+        let (mut last, mut so_far, mut gap) = (start, 0, Duration::ZERO);
         engine.send("bench", vec![path.to_owned()]).await?;
         while let Some(event) = events.recv().await {
             match event {
@@ -103,16 +104,27 @@ pub fn send(keys: &Path, addr: &str, kind: &str, path: &Path) -> Outcome {
                     let moved = moved.ok_or("no progress was reported")?;
                     let speed = size as f64 / moved / 1e6;
                     let flush = total - moved;
-                    println!("moving {speed:.0} MB/s for {moved:.1} s, then flush {flush:.1} s");
+                    println!("moving {speed:.0} MB/s for {moved:.1} s, then flush {flush:.1} s; longest gap {} ms", gap.as_millis());
                     return Ok(());
                 }
                 Event::TransferFailed { code, .. } => {
                     return Err(format!("transfer failed: {code}").into());
                 }
-                Event::Progress { done, total, .. } if done >= total => {
-                    moved.get_or_insert_with(|| start.elapsed().as_secs_f64());
+                Event::Progress { done, total, .. } => {
+                    gap = gap.max(last.elapsed());
+                    (last, so_far) = (Instant::now(), done);
+                    if done >= total {
+                        moved.get_or_insert_with(|| start.elapsed().as_secs_f64());
+                    }
                 }
-                Event::LinkDown { .. } => return Err("the lane closed".into()),
+                Event::LinkDown { .. } => {
+                    let (at, still) = (start.elapsed().as_secs_f64(), last.elapsed().as_millis());
+                    let done = so_far >> 20;
+                    return Err(format!(
+                        "the lane closed after {at:.1} s and {done} MiB, {still} ms after the last progress"
+                    )
+                    .into());
+                }
                 _ => {}
             }
         }
