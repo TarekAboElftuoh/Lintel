@@ -190,18 +190,15 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     presence.on_change({
-        let (presence, refresh) = (Rc::downgrade(&presence), refresh.clone());
+        let refresh = refresh.clone();
         move |seen| {
-            let Some(presence) = presence.upgrade() else { return };
-            // Minimized, locked or dark: a message ends it, so not even this looks.
-            if !presence.must_look() {
+            // Out of sight this rests too: each time it wakes, Slint may draw.
+            if !seen {
                 poll.stop();
-            } else if !poll.running() {
-                poll.restart();
+                return;
             }
-            if seen {
-                refresh();
-            }
+            poll.restart();
+            refresh();
         }
     });
 

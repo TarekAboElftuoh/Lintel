@@ -168,6 +168,7 @@ interface LintelActions {
     fun offerAccept(policy: ConflictPolicy)
     fun offerDecline()
     fun renamePeer(peerId: String, name: String)
+    fun unpairPeer(peerId: String)
     fun openHistory(id: Long)
     fun sendAgain(id: Long)
     fun clearHistory()

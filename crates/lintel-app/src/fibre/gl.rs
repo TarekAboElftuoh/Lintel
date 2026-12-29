@@ -1,9 +1,8 @@
 //! Row C: OpenGL ES 3.0 / Desktop GL 3.3 renderer (blueprint 2.2).
-//! Reads `GL_VERSION`, picks shader header, saves/restores GL state, steps
-//! quality down on slow frames, and cleans up in `destroy()`.
+//! Reads `GL_VERSION`, picks shader header, saves/restores GL state, and
+//! cleans up in `destroy()`.
 
 use std::collections::HashMap;
-use std::time::Instant;
 
 use glow::HasContext;
 
@@ -12,8 +11,6 @@ use super::shader::{self, BUNDLES, QUALITY_STEPS, SEGMENTS};
 use super::state::Light;
 use super::uniforms::Uniforms;
 
-const SLOW_FRAME_MS: f32 = 12.0;
-const SLOW_FRAME_LIMIT: u32 = 30;
 /// How far around the words strands dim.
 const CALM_FADE: f32 = 80.0;
 const STRIP_VERTS: i32 = ((SEGMENTS + 1) * 2) as i32;
@@ -73,8 +70,6 @@ pub struct Renderer {
     program: glow::Program,
     vao: glow::VertexArray,
     locs: UniformLocs,
-    quality_idx: usize,
-    slow_streak: u32,
 }
 
 impl Renderer {
@@ -92,15 +87,13 @@ impl Renderer {
         let program = unsafe { compile_program(&gl, header)? };
         let vao = unsafe { gl.create_vertex_array().ok()? };
         let locs = unsafe { UniformLocs::load(&gl, program) };
-        Some(Self { gl, program, vao, locs, quality_idx: 0, slow_streak: 0 })
+        Some(Self { gl, program, vao, locs })
     }
 
-    pub fn draw(&mut self, light: &Light, phys_w: i32, phys_h: i32, scale: f32) {
+    pub fn draw(&self, light: &Light, strands: i32, phys_w: i32, phys_h: i32, scale: f32) {
         if phys_w <= 0 || phys_h <= 0 {
             return;
         }
-        let started = Instant::now();
-        let strands = QUALITY_STEPS[self.quality_idx];
         let size = [phys_w as f32, phys_h as f32];
 
         unsafe {
@@ -128,16 +121,6 @@ impl Renderer {
                 BUNDLES as i32 * strands,
             );
             state.restore(&self.gl);
-        }
-
-        if started.elapsed().as_secs_f32() * 1000.0 > SLOW_FRAME_MS {
-            self.slow_streak += 1;
-            if self.slow_streak >= SLOW_FRAME_LIMIT && self.quality_idx + 1 < QUALITY_STEPS.len() {
-                self.quality_idx += 1;
-                self.slow_streak = 0;
-            }
-        } else {
-            self.slow_streak = 0;
         }
     }
 

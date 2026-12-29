@@ -78,7 +78,7 @@ impl Light {
         self.moving
     }
 
-    /// True while visible strands drift: a few frames a second are enough.
+    /// True while visible strands drift.
     /// Always false with reduced motion.
     pub fn drifts(&self) -> bool {
         self.drifting
@@ -90,6 +90,11 @@ impl Light {
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
+    }
+
+    /// Frames stopped: the time until the next one does not count.
+    pub fn rest(&mut self) {
+        self.last_tick = None;
     }
 
     /// Wall-clock step used by the rendering notifier.

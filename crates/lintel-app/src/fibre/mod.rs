@@ -1,10 +1,13 @@
 //! Row C: OpenGL ES 3.0 / Desktop GL 3.3 Optical Fibers layer (blueprint 2.2).
 
+mod clock;
 mod gl;
 mod gl_state;
 mod pace;
+pub mod presence;
 #[cfg(debug_assertions)]
 pub mod preview;
+mod quality;
 mod shader;
 mod shader_light;
 mod state;
@@ -14,31 +17,31 @@ mod uniforms;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_clock;
+#[cfg(test)]
 mod tests_drift;
 #[cfg(test)]
 mod tests_pace;
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
+use slint::winit_030::WinitWindowAccessor;
 
 use crate::{AppState, MainWindow};
 use crate::scene::SharedScene;
 
 /// Re-check OS reduced-motion setting periodically without per-frame overhead.
 const SETTINGS_POLL: Duration = Duration::from_secs(2);
-/// Moving light gets 60 frames a second. Asking for the next one at once would
-/// not wait for the display everywhere, and then takes a whole core.
-const LIGHT_FRAME: Duration = Duration::from_millis(16);
-/// Drift alone is slow, so it gets 30: every second refresh of a 60 Hz display.
-const DRIFT_FRAME: Duration = Duration::from_millis(33);
 
-/// Installs the window's only rendering notifier. `scene` is read each frame;
-/// `ui` is used for `request_redraw()` at 60 frames a second
-/// while light is moving, and at a slow pace while strands only drift.
+/// Installs the window's only rendering notifier. `scene` is read each frame.
+/// While strands move or drift, the next frame comes at the display's own pace
+/// (`clock.rs`); while nobody can see the window (`presence.rs`), none does.
 pub fn install(
     ui: slint::Weak<MainWindow>,
     scene: SharedScene,
+    presence: Rc<presence::Presence>,
 ) -> Result<(), slint::SetRenderingNotifierError> {
     let Some(window) = ui.upgrade() else {
         return Ok(());
@@ -47,6 +50,10 @@ pub fn install(
     let mut light = state::Light::new();
     light.set_reduced_motion(query_reduced_motion());
     let mut last_settings = Instant::now();
+    let mut clock = clock::Clock::new();
+    let mut quality = quality::Quality::new();
+    let mut last_frame: Option<Instant> = None;
+    let mut turns = presence.turns();
     // One timer: starting it again replaces the pending frame.
     let next = slint::Timer::default();
 
@@ -69,40 +76,69 @@ pub fn install(
                 if !win.is_visible() || phys.width == 0 || phys.height == 0 {
                     return;
                 }
+                #[cfg(debug_assertions)]
+                preview::count_frame(started, presence.seen());
+                let scale = win.scale_factor().max(0.5);
+                if turns != presence.turns() {
+                    // Out of sight for a while: go on from here, without a jump.
+                    turns = presence.turns();
+                    light.rest();
+                    quality.rest();
+                    clock.stop();
+                    last_frame = None;
+                }
+                if !presence.seen() || win.is_minimized() {
+                    // A frame somebody else asked for: the same light, and no next one.
+                    if let Some(renderer) = renderer.as_ref() {
+                        renderer.draw(&light, quality.strands(), phys.width as i32, phys.height as i32, scale);
+                    }
+                    return;
+                }
                 if last_settings.elapsed() >= SETTINGS_POLL {
                     light.set_reduced_motion(query_reduced_motion());
                     last_settings = Instant::now();
                 }
-                let scale = win.scale_factor().max(0.5);
+                if clock.wants_reading(started) {
+                    let rate = win.with_winit_window(|w| w.current_monitor()?.refresh_rate_millihertz());
+                    clock.read(started, rate.flatten(), clock::compositor_beat());
+                }
                 let logical_h = phys.height as f32 / scale;
 
                 // Read here, not pushed by callbacks: the light then always meets
                 // the nodes where this very frame draws them.
                 scene.borrow_mut().place(&ui.get_fibre());
                 light.step(&scene.borrow(), logical_h);
-                if let Some(renderer) = renderer.as_mut() {
-                    renderer.draw(&light, phys.width as i32, phys.height as i32, scale);
+                if let Some(renderer) = renderer.as_ref() {
+                    renderer.draw(&light, quality.strands(), phys.width as i32, phys.height as i32, scale);
                 }
+                let gap = last_frame.map(|last| started.saturating_duration_since(last));
+                quality.note(started, started.elapsed(), gap, clock.step());
                 let rail = light.rail();
-                let pace = if light.needs_frame() || rail != ui.global::<AppState>().get_rail() {
-                    LIGHT_FRAME
-                } else if light.drifts() {
-                    DRIFT_FRAME
-                } else {
+                if !light.needs_frame() && !light.drifts() && rail == ui.global::<AppState>().get_rail() {
+                    // At rest: the next frame is the first of a new count.
+                    clock.stop();
+                    last_frame = None;
                     return;
-                };
-                if !win.is_minimized() {
-                    let ui = ui.as_weak();
-                    let wait = pace.saturating_sub(started.elapsed());
-                    next.start(slint::TimerMode::SingleShot, wait, move || {
-                        if let Some(ui) = ui.upgrade() {
-                            // Here, in step with the light: an `animate` in Slint
-                            // redraws as fast as it can.
-                            ui.global::<AppState>().set_rail(rail);
-                            ui.window().request_redraw();
-                        }
-                    });
                 }
+                last_frame = Some(started);
+                let wait = clock.wait(Instant::now(), quality.every());
+                let (ui, presence) = (ui.as_weak(), presence.clone());
+                next.start(slint::TimerMode::SingleShot, wait, move || {
+                    let Some(ui) = ui.upgrade() else { return };
+                    if !presence.seen() {
+                        return;
+                    }
+                    // Here, in step with the light: an `animate` in Slint
+                    // redraws at a pace of its own.
+                    ui.global::<AppState>().set_rail(rail);
+                    // Past Slint's own throttle, which counts whole milliseconds
+                    // and would make 72 frames a second uneven. While an `animate`
+                    // runs Slint draws anyway, and this frame is one of those.
+                    let slint_draws = ui.window().has_active_animations();
+                    if slint_draws || ui.window().with_winit_window(|w| w.request_redraw()).is_none() {
+                        ui.window().request_redraw();
+                    }
+                });
             }
             slint::RenderingState::RenderingTeardown => {
                 if let Some(r) = renderer.take() {

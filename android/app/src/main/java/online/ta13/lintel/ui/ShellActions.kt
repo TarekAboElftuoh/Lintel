@@ -95,6 +95,7 @@ class ShellActions(
     override fun offerDecline() = engine.decline()
 
     override fun renamePeer(peerId: String, name: String) = engine.renamePeer(peerId, name)
+    override fun unpairPeer(peerId: String) = engine.unpairSaved(peerId)
     override fun openHistory(id: Long) = engine.openEntry(id)
     override fun sendAgain(id: Long) = engine.sendAgain(id)
     override fun clearHistory() = engine.clearHistory()

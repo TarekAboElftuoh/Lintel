@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,10 +100,20 @@ internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
     SheetRow(LintelIcons.Language, LintelStrings.get(lang, "lang.title"), hint = LintelStrings.get(lang, "lang.name")) {
         SecondaryButton(LintelStrings.get(lang, "lang.switch"), onClick = actions::toggleLang)
     }
-    // Every paired device can be named, also one that is away.
-    ui.peers.filter { it.paired }.forEach {
-        Hairline()
-        PeerRow(lang, it.id, it.authenticatedName.orEmpty(), actions)
+    // Every paired device can be named and let go, also one that is away.
+    ui.peers.filter { it.paired }.forEach { peer ->
+        // An armed button must not pass to the next device when one is gone.
+        key(peer.id) {
+            Hairline()
+            PeerRow(lang, peer.id, peer.authenticatedName.orEmpty(), actions)
+            if (canUnpair(ui, peer)) {
+                ArmButton(
+                    LintelStrings.get(lang, "peer.unpair"),
+                    LintelStrings.get(lang, "sure"),
+                    Modifier.fillMaxWidth(),
+                ) { actions.unpairPeer(peer.id) }
+            }
+        }
     }
 }
 

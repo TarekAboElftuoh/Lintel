@@ -35,6 +35,9 @@ class EasedInk(private var target: FibreInk) {
     val rgb: Int
         get() = (now[0].toInt() shl 16) or (now[1].toInt() shl 8) or now[2].toInt()
 
+    /** One part of it, 0..1. */
+    fun part(i: Int): Float = now[i] / 255f
+
     fun aim(ink: FibreInk) {
         target = ink
     }

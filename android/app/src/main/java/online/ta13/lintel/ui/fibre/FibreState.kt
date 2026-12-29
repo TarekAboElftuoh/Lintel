@@ -3,6 +3,7 @@ package online.ta13.lintel.ui.fibre
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import kotlin.math.exp
@@ -42,17 +43,17 @@ class FibreState {
     var wasLive = false
     private var cancelLeft = 0f
 
-    // Adaptive strand budget per bundle.
-    var qualityIndex: Int = 0
-        private set
-    private var slowFrames: Int = 0
+    /** How much the phone can take: fewer strands, or fewer frames. */
+    internal val load = FibreLoad()
+    /** The GPU did not take the shaders: the canvas draws from then on. */
+    var gpuFailed by mutableStateOf(false)
     private var nodesMoving = false
 
-    /** Incremented only when waking from stillness so LaunchedEffect starts the frame loop. */
+    /** Changes with every new cause: a frame loop at rest waits for it. */
     var wakeToken by mutableIntStateOf(0)
         private set
 
-    /** One tick per drawn frame. */
+    /** One tick per frame of [FibreCanvas]. */
     var frame by mutableLongStateOf(0L)
 
     /** Changes only while a device moves, so a drift alone never lays anything out. */
@@ -60,13 +61,13 @@ class FibreState {
         private set
 
     val strandsPerBundle: Int
-        get() = STRAND_TIERS[qualityIndex]
+        get() = STRAND_TIERS[load.tier]
 
     /** True until a [step] finds everything at rest. */
     var isBusy: Boolean = false
         private set
 
-    /** True while strands only drift: a few frames a second are enough. */
+    /** True while strands drift, which they always do unless motion is reduced. */
     val isDrifting: Boolean
         get() = !reducedMotion && spec != null && bundles.any { it.opacity > 0f }
 
@@ -121,19 +122,6 @@ class FibreState {
     fun cancelled() {
         cancelLeft = CANCEL_SECS
         wake()
-    }
-
-    /** Records draw duration and steps down strand count after 30 slow frames (> 12 ms). */
-    fun reportDrawMs(ms: Float) {
-        if (ms > STEP_DOWN_MS && qualityIndex < STRAND_TIERS.lastIndex) {
-            slowFrames++
-            if (slowFrames >= STEP_DOWN_FRAMES) {
-                qualityIndex++
-                slowFrames = 0
-            }
-        } else {
-            slowFrames = 0
-        }
     }
 
     /** Advances simulation by [dtSec]; returns true while another frame is needed. */
@@ -218,7 +206,5 @@ class FibreState {
         const val OPACITY_SPARE = 0.3f
         const val OPACITY_STILL = 0.7f
         const val OPACITY_DONE = 0.9f
-        const val STEP_DOWN_FRAMES = 30
-        const val STEP_DOWN_MS = 12f
     }
 }
