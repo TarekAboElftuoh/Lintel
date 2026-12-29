@@ -138,7 +138,7 @@ fun SecondaryButton(
             .background(fillColor)
             .border(LintelSize.EdgeWidth, if (pressed) LintelColors.Main else borderColor, shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (icon == null) 10.dp else LintelSpace.Xs, vertical = LintelSpace.S),
+            .padding(horizontal = if (icon == null) 10.dp else LintelSpace.M, vertical = LintelSpace.S),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

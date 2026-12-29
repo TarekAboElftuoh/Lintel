@@ -2,9 +2,7 @@ package online.ta13.lintel.ui.fibre
 
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -75,15 +73,16 @@ internal class QuietZones {
         while (z < zones.size) {
             val margin = zones[z + 4]
             if (zones[z + 2] > zones[z]) {
-                val dx = max(max(zones[z] - x, x - zones[z + 2]), 0f)
-                val dy = max(max(zones[z + 1] - y, y - zones[z + 3]), 0f)
-                if (dx < margin && dy < margin) light *= FLOOR + (1f - FLOOR) * smooth(hypot(dx, dy) / margin)
+                // Plain comparisons: this runs for every point of every frame.
+                val dx = if (x < zones[z]) zones[z] - x else if (x > zones[z + 2]) x - zones[z + 2] else 0f
+                val dy = if (y < zones[z + 1]) zones[z + 1] - y else if (y > zones[z + 3]) y - zones[z + 3] else 0f
+                if (dx < margin && dy < margin) light *= FLOOR + (1f - FLOOR) * smooth(sqrt(dx * dx + dy * dy) / margin)
             }
             z += SIZE
         }
         // Bars above and below the stage hold text: the light ends there.
-        val out = max(top - y, y - bottom)
-        if (out > -28f * density) light *= 1f - 0.9f * smooth(min(1f, (out / density + 28f) / 66f))
+        val out = if (top - y > y - bottom) top - y else y - bottom
+        if (out > -28f * density) light *= 1f - 0.9f * smooth((out / density + 28f) / 66f)
         return light
     }
 

@@ -25,7 +25,8 @@ class FibreWeave {
     val depth = FloatArray(capacity)
     val dim = FloatArray(capacity)
 
-    private var tables = StrandTables(0)
+    internal var tables = StrandTables(0)
+        private set
     private val zones = QuietZones()
     // One bundle's axis and one wisp's slow wave.
     private val cx = FloatArray(points)
@@ -172,7 +173,8 @@ class FibreWeave {
             py[at] = y
             depth[at] = z * 0.5f + 0.5f
             // Loose ends fade out instead of being cut off.
-            dim[at] = zones.at(px[at], y) * (1f + min(1f, (1f - grip) * 4f) * (tables.endFade[k] - 1f))
+            val slackness = if (grip < 0.75f) 1f else (1f - grip) * 4f
+            dim[at] = zones.at(px[at], y) * (1f + slackness * (tables.endFade[k] - 1f))
         }
     }
 
@@ -188,8 +190,8 @@ class FibreWeave {
         private fun fract(v: Float) = v - floor(v)
 
         internal fun smooth(v: Float): Float {
-            val k = v.coerceIn(0f, 1f)
-            return k * k * (3f - 2f * k)
+            if (v <= 0f) return 0f
+            return if (v >= 1f) 1f else v * v * (3f - 2f * v)
         }
 
         internal fun hash(n: Float): Float {

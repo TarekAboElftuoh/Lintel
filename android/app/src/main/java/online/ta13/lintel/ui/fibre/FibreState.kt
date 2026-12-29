@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.log10
 
 /**
  * Optical fibre simulation, step for step the approved prototype's `Light`.
@@ -56,6 +55,7 @@ class FibreState {
     var qualityIndex: Int = 0
         private set
     private var slowFrames: Int = 0
+    private var nodesMoving = false
 
     /** Incremented only when waking from stillness so LaunchedEffect starts the frame loop. */
     var wakeToken by mutableIntStateOf(0)
@@ -63,6 +63,10 @@ class FibreState {
 
     /** One tick per drawn frame. */
     var frame by mutableLongStateOf(0L)
+
+    /** Changes only while a device moves, so a drift alone never lays anything out. */
+    var nodeFrame by mutableIntStateOf(0)
+        private set
 
     val strandsPerBundle: Int
         get() = STRAND_TIERS[qualityIndex]
@@ -111,6 +115,7 @@ class FibreState {
         targets.y.copyInto(nodeY)
         sourceX = targets.sourceX
         sourceY = targets.sourceY
+        nodeFrame++
     }
 
     /** Triggers a single non-looping light wave (740 ms front, about 1.2 s with its tail). */
@@ -163,6 +168,9 @@ class FibreState {
             nodeX[i] = go(nodeX[i], targets.x[i], END_RATE, 0.3f)
             nodeY[i] = go(nodeY[i], targets.y[i], END_RATE, 0.3f)
         }
+        // Still true on the frame that arrives, which must be placed too.
+        if (busy || nodesMoving) nodeFrame++
+        nodesMoving = busy
         // All of a bundle attached: one front of light says so.
         val moving = tether.step(nodeX, nodeY, spec?.density ?: 1f, dt, reducedMotion) { bundles[it].wave = 0f }
         busy = busy || moving
@@ -200,13 +208,10 @@ class FibreState {
 
     companion object {
         const val BUNDLES = 4
-        val STRAND_TIERS = intArrayOf(48, 28, 14)
-        const val SEGMENTS = 64
+        val STRAND_TIERS = intArrayOf(32, 22, 14)
+        const val SEGMENTS = 40
         const val FLOW_BASE = 0.18f
         const val FLOW_GAIN = 0.75f
-        const val FLOW_MIN = 0.12f
-        const val ACK_SILENCE_MS = 500L
-        const val ACK_SILENCE_BT_MS = 2000L
         const val SEVER_GAP = 0.8f
         const val SEVER_RATE = 5f
         const val WAVE_RATE = 1.35f
@@ -225,13 +230,5 @@ class FibreState {
         const val OPACITY_DONE = 0.85f
         const val STEP_DOWN_FRAMES = 30
         const val STEP_DOWN_MS = 12f
-
-        /** Exact blueprint §1.3 throughput-to-flow curve. */
-        fun flowFromMbps(mbps: Double, sinceAckMs: Long, isBluetooth: Boolean): Float {
-            val silence = if (isBluetooth) ACK_SILENCE_BT_MS else ACK_SILENCE_MS
-            if (sinceAckMs > silence || mbps <= 0.0) return 0f
-            val norm = (log10(1.0 + mbps) / log10(121.0)).toFloat()
-            return norm.coerceIn(FLOW_MIN, 1f)
-        }
     }
 }

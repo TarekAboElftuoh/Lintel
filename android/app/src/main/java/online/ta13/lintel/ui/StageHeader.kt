@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -50,7 +51,7 @@ internal fun StageWords(
             style = headline?.let { style.copy(fontSize = it, lineHeight = it * 1.24f) } ?: style,
         )
         if (sub.isNotBlank()) {
-            BasicText(text = sub, style = LintelType.body(color = LintelColors.TextDim), modifier = Modifier.widthIn(max = 340.dp))
+            BasicText(text = sub, style = LintelType.body(color = LintelColors.TextDim).copy(lineBreak = LineBreak.Heading), modifier = Modifier.widthIn(max = 340.dp))
         }
     }
 }

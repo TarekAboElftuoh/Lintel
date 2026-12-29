@@ -27,7 +27,7 @@ internal fun syncFibreState(ui: LintelUiState, fibre: FibreState, litSlot: Int) 
         val moving = (ui.phase == TransferPhase.Active || ui.phase == TransferPhase.Degraded) &&
             !ui.paused && !b.severed && route?.active == true
         b.flow = if (moving) {
-            FibreState.flowFromMbps(route.speedMbps, route.sinceAckMs, b.kind == RouteKind.BLUETOOTH)
+            BundleState.flowFromMbps(route.speedMbps, route.sinceAckMs, b.kind == RouteKind.BLUETOOTH)
         } else {
             0f
         }

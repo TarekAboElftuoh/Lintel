@@ -92,7 +92,7 @@ internal fun DeviceNode(
         .layout { measurable, constraints ->
             val item = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(item.width, item.height) {
-                fibre.frame
+                fibre.nodeFrame
                 val spec = fibre.spec ?: return@layout
                 val x = fibre.nodeX[slot]
                 val y = fibre.nodeY[slot]
