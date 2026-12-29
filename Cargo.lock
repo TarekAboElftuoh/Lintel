@@ -2932,6 +2932,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lintel-bench"
+version = "0.1.0"
+dependencies = [
+ "lintel-core",
+ "lintel-crypto",
+ "lintel-proto",
+ "snow",
+ "tokio",
+ "windows",
+ "zeroize",
+]
+
+[[package]]
 name = "lintel-core"
 version = "0.1.0"
 dependencies = [
