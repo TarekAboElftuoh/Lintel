@@ -25,7 +25,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import online.ta13.lintel.ui.fibre.FibreCanvas
+import online.ta13.lintel.ui.fibre.FibreLayer
 import online.ta13.lintel.ui.fibre.FibreState
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelSize
@@ -82,7 +82,7 @@ fun LintelScreen(
             val sideDock = maxWidth >= LintelSize.WideBreakpoint && maxHeight < 520.dp
             val screen = maxWidth
             val dockMax = maxHeight * 0.6f
-            FibreCanvas(state = fibreState, modifier = Modifier.fillMaxSize())
+            FibreLayer(state = fibreState, modifier = Modifier.fillMaxSize())
 
             val stage: @Composable (Modifier) -> Unit = { place ->
                 Stage(

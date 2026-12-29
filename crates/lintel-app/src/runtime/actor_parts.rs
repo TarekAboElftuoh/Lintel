@@ -1,5 +1,7 @@
 //! What the runtime actor keeps about peers, prompts and the tray.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -8,6 +10,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::port::Channel;
+use crate::runtime::lanes::{Job, Outcome};
 use crate::runtime::pairing::LinkOrigin;
 use crate::runtime::sas::SasPrompt;
 
@@ -25,6 +28,8 @@ pub(crate) struct PeerHandle {
     pub clipboard: bool,
     /// Live links, so unpairing can take them off the route strip.
     pub routes: Vec<(Channel, u32)>,
+    /// Local interface address bound to each live IP link, for immediate drop.
+    pub link_ips: HashMap<u32, IpAddr>,
 }
 
 /// The SAS attempt on screen. Answers must quote its `id`.
@@ -50,9 +55,11 @@ pub(crate) struct PendingOffer {
 /// Inputs the actor loop drains besides UI commands.
 pub(crate) struct Inbound {
     pub core: mpsc::UnboundedReceiver<([u8; 32], Event)>,
-    pub link: mpsc::UnboundedReceiver<(lintel_core::SecureLink, LinkOrigin)>,
+    pub link: mpsc::UnboundedReceiver<(lintel_core::SecureLink, LinkOrigin, Option<IpAddr>)>,
     pub sas: mpsc::UnboundedReceiver<SasPrompt>,
     pub clip: mpsc::UnboundedReceiver<(u8, Zeroizing<Vec<u8>>)>,
     /// Folder sizes, counted off the actor.
     pub sized: mpsc::UnboundedReceiver<(PathBuf, u64)>,
+    /// How the dials of the lane planner went.
+    pub dialed: mpsc::UnboundedReceiver<(Job, Outcome)>,
 }

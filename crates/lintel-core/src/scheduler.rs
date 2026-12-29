@@ -1,16 +1,19 @@
 //! Bonding and failover: links pull byte spans; a slow link takes one only if
 //! that finishes sooner than leaving it to the faster links (protocol §8.3-4).
+//! Every byte not yet acknowledged is queued or in flight on some link.
 
 mod lane;
+mod rescue;
+mod state;
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use lintel_proto::TransportChannel;
 
 use crate::error::CoreError;
-use crate::pacer::UNIT;
-use crate::session::{LinkId, Ranges};
-use lane::{Lane, Sent};
+use crate::session::LinkId;
+use lane::Lane;
+use rescue::Copies;
 
 /// A byte range of one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,20 +24,41 @@ pub struct Span {
     pub len: u64,
 }
 
+/// Queued spans beyond which a confirmation may no longer split one.
+const MAX_PENDING: usize = 4096;
+
 impl Span {
-    /// What is left of `self` after taking `other` out.
+    /// `other` lies wholly inside `self`.
+    fn covers(self, other: Span) -> bool {
+        (self.transfer, self.file) == (other.transfer, other.file)
+            && self.offset <= other.offset
+            && other.offset.saturating_add(other.len) <= self.offset.saturating_add(self.len)
+    }
+
+    /// What is left of `self` after taking `other` out: nothing, one or two
+    /// pieces. Allocates nothing; every `ACK` runs this over every queued span.
     fn minus(self, other: Span) -> impl Iterator<Item = Span> {
-        let mut set = Ranges::default();
-        if self.transfer == other.transfer && self.file == other.file {
-            set.insert(other.offset, other.len);
-        }
-        set.gaps(self.offset, self.len)
-            .into_iter()
-            .map(move |(offset, len)| Span {
-                offset,
-                len,
+        let end = self.offset.saturating_add(self.len);
+        let gone = other.offset.saturating_add(other.len);
+        let apart = (self.transfer, self.file) != (other.transfer, other.file)
+            || other.len == 0
+            || other.offset >= end
+            || gone <= self.offset;
+        let parts = if apart {
+            [Some(self), None]
+        } else {
+            let head = (other.offset > self.offset).then(|| Span {
+                len: other.offset - self.offset,
                 ..self
-            })
+            });
+            let tail = (gone < end).then(|| Span {
+                offset: gone,
+                len: end - gone,
+                ..self
+            });
+            [head, tail]
+        };
+        parts.into_iter().flatten()
     }
 }
 
@@ -43,6 +67,7 @@ pub struct Scheduler {
     pending: VecDeque<Span>,
     lanes: BTreeMap<LinkId, Lane>,
     paused: HashSet<u32>,
+    copies: HashMap<u32, Copies>,
     now: u64,
 }
 
@@ -60,19 +85,27 @@ impl Scheduler {
         self.lanes.insert(link, Lane::new(kind, now));
     }
 
-    /// Requeues everything the link had not acknowledged; returns the bytes.
+    /// Requeues what the link had not acknowledged and no other link carries;
+    /// returns the bytes.
     pub fn remove_link(&mut self, link: LinkId) -> u64 {
         let Some(lane) = self.lanes.remove(&link) else {
             return 0;
         };
+        let mut requeued = 0;
+        let held = self.held(|_, _| true);
         for sent in lane.inflight.iter().rev() {
-            self.pending.push_front(sent.span);
+            for span in rescue::not_held(&held, sent.span).into_iter().rev() {
+                requeued += span.len;
+                self.pending.push_front(span);
+            }
         }
-        lane.inflight_bytes
+        requeued
     }
 
     pub fn push(&mut self, span: Span) {
         if span.len > 0 {
+            let unique = &mut self.copies.entry(span.transfer).or_default().unique;
+            *unique = unique.saturating_add(span.len);
             self.pending.push_back(span);
         }
     }
@@ -85,10 +118,22 @@ impl Scheduler {
 
     /// Forgets a span that no longer needs sending.
     pub fn cancel(&mut self, gone: Span) {
-        self.pending = self.pending.drain(..).flat_map(|s| s.minus(gone)).collect();
+        self.cancel_pending(gone);
         for lane in self.lanes.values_mut() {
             lane.cancel(gone);
         }
+    }
+
+    /// True if anything queued was taken out.
+    fn cancel_pending(&mut self, gone: Span) -> bool {
+        let mut room = MAX_PENDING.saturating_sub(self.pending.len());
+        let mut hit = false;
+        let mut left = VecDeque::with_capacity(self.pending.len());
+        for span in self.pending.drain(..) {
+            hit |= lane::cut(span, gone, &mut room, |s| left.push_back(s));
+        }
+        self.pending = left;
+        hit
     }
 
     /// A paused transfer's spans wait; others pass them.
@@ -115,6 +160,7 @@ impl Scheduler {
 
     pub fn cancel_transfer(&mut self, transfer: u32) {
         self.paused.remove(&transfer);
+        self.copies.remove(&transfer);
         self.pending.retain(|s| s.transfer != transfer);
         for lane in self.lanes.values_mut() {
             lane.inflight.retain(|s| s.span.transfer != transfer);
@@ -122,12 +168,19 @@ impl Scheduler {
         }
     }
 
-    /// `ACK(1)`: the span is stored.
-    pub fn acked(&mut self, span: Span, now: u64) {
-        for lane in self.lanes.values_mut() {
-            lane.acked(span, now);
+    /// `ACK(1)` from `link`: the span is stored. Only that link learns from it;
+    /// another copy of the span is just no longer needed. False if it confirmed
+    /// nothing that was queued or in flight.
+    pub fn acked(&mut self, link: LinkId, span: Span, now: u64) -> bool {
+        let mut hit = false;
+        for (&id, lane) in &mut self.lanes {
+            hit |= if id == link {
+                lane.acked(span, now)
+            } else {
+                lane.cancel(span)
+            };
         }
-        self.pending = self.pending.drain(..).flat_map(|s| s.minus(span)).collect();
+        self.cancel_pending(span) | hit
     }
 
     /// `ACK(3)`: the link that asked carried bad or lost data.
@@ -144,27 +197,23 @@ impl Scheduler {
         }
     }
 
-    pub fn heard(&mut self, link: LinkId, now: u64) {
-        if let Some(lane) = self.lanes.get_mut(&link) {
-            lane.last_rx = now;
-        }
-    }
-
     /// The next span `link` should carry, already marked as in flight on it.
     pub fn pull(&mut self, link: LinkId, now: u64) -> Option<Span> {
-        let next = |s: &Span| !self.paused.contains(&s.transfer);
-        let at = self.pending.iter().position(next)?;
-        let front = *self.pending.get(at)?;
         let lane = self.lanes.get(&link)?;
-        // RFCOMM carries control only while a faster link lives (§8.3).
-        let rfcomm = TransportChannel::BluetoothRfcomm;
-        if lane.kind == rfcomm && self.lanes.values().any(|l| l.kind != rfcomm) {
+        // RFCOMM carries control only while a faster link is healthy (§8.3).
+        if lane.suspect || (lane.is_rfcomm() && self.fast_link_up()) {
             return None;
         }
-        let unit = UNIT.min(lane.kind.max_body() as u64);
-        let len = front.len.min(unit).min(lane.credit.available());
-        let room = lane.congestion.window().saturating_sub(lane.inflight_bytes);
-        if len == 0 || (len > room && lane.inflight_bytes > 0) || !self.worth_it(lane, len) {
+        let next = |s: &Span| !self.paused.contains(&s.transfer);
+        let Some(at) = self.pending.iter().position(next) else {
+            if let Some(lane) = self.lanes.get_mut(&link) {
+                lane.starved |= lane.fits(1).is_some();
+            }
+            return self.rescue(link, now);
+        };
+        let front = *self.pending.get(at)?;
+        let len = lane.fits(front.len)?;
+        if !self.worth_it(lane, len) {
             return None;
         }
         let span = Span { len, ..front };
@@ -175,43 +224,16 @@ impl Scheduler {
             first.offset += len;
             first.len -= len;
         }
-        let lane = self.lanes.get_mut(&link)?;
-        if lane.inflight.is_empty() {
-            lane.restart_window(now);
-        }
-        lane.credit.take(len);
-        lane.inflight_bytes += len;
-        lane.inflight.push_back(Sent { span, at: now });
+        self.lanes.get_mut(&link)?.carry(span, now);
         Some(span)
-    }
-
-    /// True if this link finishes `len` before the faster links would finish
-    /// everything left.
-    fn worth_it(&self, lane: &Lane, len: u64) -> bool {
-        let faster = self
-            .lanes
-            .values()
-            .filter(|l| l.rate > lane.rate && (l.credit.available() > 0 || l.inflight_bytes > 0));
-        let (rate, queued) =
-            faster.fold((0.0, 0u64), |(r, q), l| (r + l.rate, q + l.inflight_bytes));
-        if rate == 0.0 {
-            return true;
-        }
-        let ready = self
-            .pending
-            .iter()
-            .filter(|s| !self.paused.contains(&s.transfer));
-        let left: u64 = ready.map(|s| s.len).sum();
-        let mine = (lane.inflight_bytes + len) as f64 / lane.rate;
-        mine < (left + queued) as f64 / rate
-    }
-
-    /// Links that have been silent past their dead-channel timeout.
-    pub fn dead(&self, now: u64) -> Vec<LinkId> {
-        let dead = |(_, l): &(&LinkId, &Lane)| now.saturating_sub(l.last_rx) > l.timeout_ns();
-        self.lanes.iter().filter(dead).map(|(id, _)| *id).collect()
     }
 }
 
 #[cfg(test)]
+mod sim;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_attack;
+#[cfg(test)]
+mod tests_sim;

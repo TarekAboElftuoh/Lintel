@@ -15,3 +15,4 @@ pub mod port;
 pub mod runtime;
 pub mod scene;
 pub mod strings;
+pub mod update;

@@ -2,13 +2,17 @@
 //! or a handle the caller provides.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lintel_proto::RelPath;
 
+use super::write::write_at;
 use super::{Conflict, FileSink, Inbox, Pins, dirs, read_at};
+
+/// Smallest file whose full length is reserved before its first byte.
+const RESERVE_FROM: u64 = 8 << 20;
 
 enum Target {
     /// Written beside the destination, then renamed.
@@ -26,6 +30,8 @@ pub struct PartFile {
     /// Ancestor folders, held while `handle` is open.
     pins: Pins,
     created: bool,
+    /// The announced length, reserved when the part file is made.
+    size: u64,
 }
 
 impl PartFile {
@@ -49,7 +55,14 @@ impl PartFile {
             handle: None,
             pins: Pins::new(),
             created: false,
+            size: 0,
         }
+    }
+
+    /// Reserves `size` bytes when the part file is made: less fragmentation,
+    /// and a full disk is found at once. A caller's file is left alone.
+    pub fn expect(&mut self, size: u64) {
+        self.size = size;
     }
 
     fn open(&mut self, inbox: &mut Inbox) -> io::Result<&mut File> {
@@ -57,7 +70,15 @@ impl PartFile {
             let file = match &self.target {
                 Target::Part(part) => {
                     self.pins = inbox.ensure_parent(&self.rel)?;
-                    open_part(part, self.created)?
+                    let file = open_part(part, self.created)?;
+                    if !self.created && self.size >= RESERVE_FROM
+                        && let Err(e) = file.set_len(self.size)
+                    {
+                        drop(file);
+                        let _ = fs::remove_file(part);
+                        return Err(e);
+                    }
+                    file
                 }
                 Target::Sink(sink, index) => sink.open(*index, &self.rel)?,
             };
@@ -71,8 +92,7 @@ impl PartFile {
 
     pub fn write_at(&mut self, inbox: &mut Inbox, offset: u64, data: &[u8]) -> io::Result<()> {
         let file = self.open(inbox)?;
-        file.seek(SeekFrom::Start(offset))?;
-        file.write_all(data)
+        write_at(file, offset, data)
     }
 
     pub fn read_at(&mut self, inbox: &mut Inbox, offset: u64, len: usize) -> io::Result<Vec<u8>> {

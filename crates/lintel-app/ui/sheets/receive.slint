@@ -6,6 +6,7 @@ import { Icons } from "../icons.slint";
 import { SheetFrame, SheetRow, ToggleRow } from "frame.slint";
 import { ClipboardRow } from "clipboard.slint";
 import { DeviceRow } from "device_row.slint";
+import { UpdateRow } from "update.slint";
 
 export component ReceiveSheet inherits SheetFrame {
     title: Tr.t("receive.title");
@@ -45,6 +46,7 @@ export component ReceiveSheet inherits SheetFrame {
             hint: Tr.arabic ? "العربية" : "English";
             ActionButton { text: Tr.t("lang.switch"); clicked => { AppState.toggle-language(); } }
         }
+        UpdateRow { }
         // Every paired device can be revoked, also one that is away.
         for device in AppState.trusted: DeviceRow { device: device; }
     }

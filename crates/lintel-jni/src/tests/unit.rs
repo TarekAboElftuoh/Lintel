@@ -102,6 +102,7 @@ fn an_identity_that_does_not_hang_together_is_refused() {
     let dir = std::env::temp_dir();
     let accepted = |flags, keys| codec::settings(&raw_config(flags, keys, &dir)).is_some();
     assert!(accepted(3, [private, public, other]));
+    assert!(accepted(8, [private, public, other]));
     assert!(accepted(4, [private, public, &[0; 32]]));
     let refused: [(u8, [&[u8; 32]; 3]); 7] = [
         (3, [private, other, other]),
@@ -110,7 +111,7 @@ fn an_identity_that_does_not_hang_together_is_refused() {
         (3, [private, public, public]),
         (3, [private, public, &[0; 32]]),
         (4, [private, public, other]),
-        (8, [private, public, other]),
+        (16, [private, public, other]),
     ];
     for (i, (flags, keys)) in refused.into_iter().enumerate() {
         assert!(!accepted(flags, keys), "case {i}");

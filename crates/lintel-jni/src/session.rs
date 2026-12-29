@@ -2,9 +2,10 @@
 //! so one that races `stop` fails instead of touching freed state.
 
 use std::fs::File;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use lintel_core::connect::Identity;
+use lintel_core::connect::{Identity, local_caps};
 use lintel_core::leases::LeaseTable;
 use lintel_core::storage::Conflict;
 use lintel_core::{Config, Engine};
@@ -74,7 +75,7 @@ fn open(config: &[u8]) -> Option<u64> {
         me: Identity {
             // Fresh per engine: the peer resets its clipboard ids on a new group.
             group_id: *Secret::<16>::random().ok()?.expose(),
-            caps: 0,
+            caps: local_caps(),
             name: settings.name,
         },
     };
@@ -92,6 +93,7 @@ fn open(config: &[u8]) -> Option<u64> {
                 engine,
                 remote,
                 paired: Mutex::new(paired),
+                peer_aes_hw: AtomicBool::new(settings.peer_aes_hw),
             };
             (role, Some(events), None)
         }
@@ -179,6 +181,9 @@ pub fn command(id: u64, bytes: &[u8]) -> bool {
         Some(Command::DiscardFile(transfer, file)) => {
             session.fds.discard(transfer, file);
             return true;
+        }
+        Some(Command::MoveFile(transfer, file, to)) => {
+            return session.fds.move_to(transfer, file, &to);
         }
         Some(command) => Job::Command(command),
         None => {

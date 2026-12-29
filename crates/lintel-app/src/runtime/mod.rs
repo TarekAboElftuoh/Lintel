@@ -13,12 +13,15 @@ pub mod discovery;
 mod discovery_run;
 mod dpapi;
 pub(crate) mod history;
+pub(crate) mod lanes;
 pub(crate) mod listen;
 pub mod net_if;
+mod net_notify;
 pub(crate) mod net_watch;
 mod outgoing;
 pub mod pairing;
 pub mod pairing_ops;
+pub mod paths;
 pub mod portal;
 mod prefixed;
 pub mod publish;
@@ -40,13 +43,15 @@ mod tests_history;
 #[cfg(test)]
 mod tests_hotplug;
 #[cfg(test)]
+mod tests_lanes;
+#[cfg(test)]
 mod tests_net;
 #[cfg(test)]
 mod tests_publish;
 #[cfg(test)]
 mod tests_routing;
 
-use std::path::PathBuf;
+use std::io;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::mpsc;
@@ -61,40 +66,25 @@ pub struct LivePort {
 }
 
 impl LivePort {
-    pub fn start(notify: Arc<dyn Fn() + Send + Sync>) -> Self {
-        let store_path = store::IdentityStore::default_path();
-        let inbox = default_inbox();
-        Self::start_with_paths(store_path, inbox, notify)
-    }
-
-    pub fn start_with_paths(
-        store_path: PathBuf,
-        inbox: PathBuf,
-        notify: Arc<dyn Fn() + Send + Sync>,
-    ) -> Self {
+    /// Fails when the runtime or its thread cannot be made: no half-alive app.
+    pub fn start_with_app_paths(paths: paths::AppPaths, notify: Arc<dyn Fn() + Send + Sync>) -> io::Result<Self> {
         let (tx, rx) = mpsc::unbounded_channel();
         let tx_ipc = tx.clone();
         let shared = Arc::new(Mutex::new(UiModel::default()));
         let shared_bg = shared.clone();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
         let thread = std::thread::Builder::new()
             .name("lintel-runtime".into())
             .spawn(move || {
-                let rt = tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(2)
-                    .enable_all()
-                    .build()
-                    .expect("tokio runtime");
                 rt.block_on(async move {
-                    tokio::spawn(shell::run_handoff_server(tx_ipc));
-                    actor::RuntimeActor::run(store_path, inbox, shared_bg, notify, rx).await;
+                    tokio::spawn(shell::run_handoff_server_on(tx_ipc, paths.pipe_name));
+                    actor::RuntimeActor::run(paths.vault, paths.inbox, shared_bg, notify, rx).await;
                 });
-            })
-            .ok();
-        Self {
-            tx,
-            shared,
-            _thread: thread,
-        }
+            })?;
+        Ok(Self { tx, shared, _thread: Some(thread) })
     }
 }
 
@@ -109,11 +99,4 @@ impl UiPort for LivePort {
             .map(|g| g.clone())
             .unwrap_or_default()
     }
-}
-
-fn default_inbox() -> PathBuf {
-    let home = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    home.join("Downloads").join("Lintel")
 }

@@ -1,10 +1,28 @@
 package online.ta13.lintel.bridge
 
+import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-/** Events 1..21 of `lintel-jni/src/events.rs`. Ids are u32 bit patterns in an [Int]. */
+/** One endpoint from `PATHS` (event 23). `toString` omits [host] so addresses are never logged. */
+class PeerPath(
+    val channel: Int,
+    val host: String,
+    val prefix: Int,
+    val port: Int,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is PeerPath && channel == other.channel && host == other.host &&
+            prefix == other.prefix && port == other.port
+
+    override fun hashCode(): Int =
+        ((channel * 31 + host.hashCode()) * 31 + prefix) * 31 + port
+
+    override fun toString(): String = "PeerPath(channel=$channel, prefix=$prefix, port=$port)"
+}
+
+/** Events 1..23 of `lintel-jni/src/events.rs`. Ids are u32 bit patterns in an [Int]. */
 sealed interface JniEvent {
     data class LinkUp(val link: Int, val channel: Int) : JniEvent
     data class RekeyNeeded(val link: Int, val channel: Int) : JniEvent
@@ -30,19 +48,24 @@ sealed interface JniEvent {
     data class Listening(val request: Int, val port: Int) : JniEvent
     data class SendStarted(val request: Int, val transfer: Int) : JniEvent
     data class RequestFailed(val request: Int) : JniEvent
+    /** Before [RequestFailed]: reached, but it is not the paired device, or it fell [silent]. */
+    data class Refused(val request: Int, val silent: Boolean) : JniEvent
     data object Closed : JniEvent
     /** [code] is null once the attempt has ended unpaired. */
     data class Sas(val attempt: Int, val request: Int, val channel: Int, val code: String?) : JniEvent
-    data class LinkReady(val request: Int, val link: Int) : JniEvent
+    /** [host] is null on Bluetooth. */
+    data class LinkReady(val request: Int, val link: Int, val host: String?) : JniEvent
     class Paired(val request: Int, val peer: ByteArray, val name: String) : JniEvent
     data class FileReady(val transfer: Int, val file: Int, val size: Long, val path: String) : JniEvent
     data class FileSaved(val transfer: Int, val file: Int, val ok: Boolean) : JniEvent
+    data class PeerPaths(val paths: List<PeerPath>) : JniEvent
+    data class PeerAesHw(val aesHw: Boolean) : JniEvent
 
     /** True for events that come from the engine rather than the bridge's own reports. */
     val fromEngine: Boolean
-        get() = this !is Listening && this !is SendStarted && this !is RequestFailed &&
+        get() = this !is Listening && this !is SendStarted && this !is RequestFailed && this !is Refused &&
             this !is Closed && this !is Sas && this !is LinkReady && this !is Paired &&
-            this !is FileReady && this !is FileSaved
+            this !is FileReady && this !is FileSaved && this !is PeerAesHw
 
     companion object {
         /** Null for anything truncated, unknown, oversized or followed by extra bytes. */
@@ -91,11 +114,38 @@ sealed interface JniEvent {
                 val code = b.str()
                 Sas(attempt, request, channel, code.takeIf { state == 1 }).takeIf { state in 1..2 }
             }
-            18 -> LinkReady(b.int, b.int)
+            18 -> LinkReady(b.int, b.int, b.str().ifEmpty { null })
             19 -> Paired(b.int, ByteArray(32).also { b.get(it) }, b.str())
             20 -> FileReady(b.int, b.int, b.long, b.str())
             21 -> FileSaved(b.int, b.int, b.u8() != 0)
+            22 -> Refused(b.int, b.u8() != 0)
+            23 -> decodePeerPaths(b)
+            24 -> PeerAesHw(b.u8() != 0)
             else -> null
+        }
+
+        private fun decodePeerPaths(b: ByteBuffer): PeerPaths? {
+            val count = b.u8()
+            if (count > 8) return null
+            val list = ArrayList<PeerPath>(count)
+            repeat(count) {
+                val channel = b.u8()
+                val family = b.u8()
+                val addrLen = when (family) {
+                    4 -> 4
+                    6 -> 16
+                    else -> return null
+                }
+                if (channel !in 1..3 || b.remaining() < addrLen + 3) return null
+                val raw = ByteArray(addrLen).also { b.get(it) }
+                val host = InetAddress.getByAddress(raw).hostAddress ?: return null
+                val prefix = b.u8()
+                val port = b.u16()
+                val maxPrefix = if (family == 4) 32 else 128
+                if (prefix !in 1..maxPrefix || port == 0) return null
+                list.add(PeerPath(channel, host, prefix, port))
+            }
+            return PeerPaths(list)
         }
 
         private fun ByteBuffer.u8(): Int = get().toInt() and 0xff

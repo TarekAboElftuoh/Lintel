@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use lintel_proto::message::caps;
 use tokio::sync::mpsc;
 
 use super::Command;
@@ -15,6 +16,9 @@ use crate::transport::SecureLink;
 use crate::wire::{Body, Message};
 
 const MAX_ABORTED: usize = 64;
+/// Shortest time between repeats asked for by a link going or coming back,
+/// which a weak radio can do many times a second.
+const RESEND_GAP_NS: u64 = 250_000_000;
 
 impl Actor {
     pub(super) fn command(&mut self, command: Command, inbound: &mpsc::Sender<Inbound>) {
@@ -30,14 +34,17 @@ impl Actor {
                 let sender = Sender::new(id, title, sources);
                 self.out.push((None, sender.offer()));
                 self.senders.insert(id, sender);
+                self.sched.probe(self.now());
             }
             Command::Accept(id, conflict) => {
                 self.receiver
                     .accept(id, conflict, &mut self.out, &mut self.events);
+                self.sched.probe(self.now());
             }
             Command::AcceptInto(id, sink) => {
                 self.receiver
                     .accept_into(id, sink, &mut self.out, &mut self.events);
+                self.sched.probe(self.now());
             }
             Command::Decline(id) => self.receiver.decline(id, &mut self.out, &mut self.events),
             Command::Abort(id) => self.abort(id),
@@ -50,6 +57,26 @@ impl Actor {
                 self.sched.pause(id, false);
             }
             Command::Clip(kind, bytes) => self.send_clip(kind, &bytes),
+            Command::SetPaths(paths) => {
+                if let Some(msg) = self.paths.update_local(paths) {
+                    self.send_to_cap(caps::PATHS, msg);
+                }
+            }
+        }
+    }
+
+    /// Queues a capability-gated control frame on the best live link whose peer
+    /// advertised `cap`. Never sends to a peer that lacks the bit.
+    fn send_to_cap(&mut self, cap: u32, msg: Message) {
+        let mut links: Vec<LinkId> = self
+            .ports
+            .iter()
+            .filter(|(_, p)| p.peer_caps & cap != 0)
+            .map(|(&id, _)| id)
+            .collect();
+        links.sort_by_key(|&id| self.sched.rank(id));
+        if let Some(id) = links.first().copied() {
+            self.out.push((Some(id), msg));
         }
     }
 
@@ -73,12 +100,14 @@ impl Actor {
         if fresh {
             self.clip.reset();
             self.receiver.orphan_all();
+            self.paths.reset_remote();
         }
         for old in replaced {
             self.remove_port(old, false);
         }
-        let port = Port::open(id, link, inbound.clone(), Arc::clone(&self.wake));
-        let granted = port.credit.granted();
+        let (wake, brisk) = (Arc::clone(&self.wake), self.brisk.subscribe());
+        let port = Port::open(id, link, inbound.clone(), wake, brisk);
+        let (granted, peer_caps) = (port.credit.granted(), port.peer_caps);
         self.ports.insert(id, port);
         self.sched.add_link(id, kind, self.now());
         self.events.emit(Event::LinkUp {
@@ -87,9 +116,16 @@ impl Actor {
         });
         self.out
             .push((Some(id), Message::bare(Body::Credit { granted })));
+        if peer_caps & caps::PATHS != 0
+            && let Some(msg) = self.paths.current()
+        {
+            self.out.push((Some(id), msg));
+        }
         self.receiver
             .reacquire_leases(&mut self.out, &mut self.events);
         self.resend();
+        // A new link starts brisk: its peer is busy saying what it holds.
+        self.bytes_moved();
         Ok(id)
     }
 
@@ -121,8 +157,22 @@ impl Actor {
         }
     }
 
-    /// Unanswered control frames go out again.
-    fn resend(&mut self) {
+    /// [`Self::resend`], at most once per gap. One asked for too early waits for
+    /// a tick; none is lost.
+    pub(super) fn resend_soon(&mut self) {
+        let due = |at: u64| self.now().saturating_sub(at) >= RESEND_GAP_NS;
+        if self.resent_at.is_none_or(due) {
+            self.resend();
+        } else {
+            self.resend_due = true;
+        }
+    }
+
+    /// Unanswered control frames go out again. At once where frames were lost:
+    /// a link that closed or joined.
+    pub(super) fn resend(&mut self) {
+        self.resent_at = Some(self.now());
+        self.resend_due = false;
         let code = Code::Cancelled as u16;
         for &id in &self.aborted {
             self.out

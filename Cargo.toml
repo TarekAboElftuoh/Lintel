@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal", "crates/lintel-core", "crates/lintel-app", "crates/lintel-jni"]
+members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal", "crates/lintel-core", "crates/lintel-app", "crates/lintel-jni", "crates/lintel-bench", "crates/lintel-update", "crates/lintel-sign"]
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 publish = false
 
@@ -17,3 +17,51 @@ strip = "symbols"
 lto = "thin"
 codegen-units = 1
 opt-level = "s"
+
+# For the Android library. The last link-time pass runs at the top crate's size
+# level and undoes most of the cipher speed below. Without it the library grows
+# by 0.12 MB; the Windows app would grow by 9 MB, so it keeps the pass.
+[profile.release-android]
+inherits = "release"
+lto = "off"
+
+# The passphrase KDF: unoptimized it takes many seconds, also in tests.
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.blake2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# The record ciphers.
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.aes-gcm]
+opt-level = 3
+
+[profile.release.package.chacha20]
+opt-level = 3
+
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release.package.ctr]
+opt-level = 3
+
+[profile.release.package.ghash]
+opt-level = 3
+
+[profile.release.package.poly1305]
+opt-level = 3
+
+[profile.release.package.polyval]
+opt-level = 3
+
+[profile.release.package.snow]
+opt-level = 3

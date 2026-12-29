@@ -12,6 +12,8 @@ import online.ta13.lintel.bt.BluetoothLinks
 import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.Discovery
 import online.ta13.lintel.net.Nearby
+import online.ta13.lintel.net.NetWatch
+import online.ta13.lintel.saf.StorageAccess
 import online.ta13.lintel.store.HistoryStore
 import online.ta13.lintel.store.PeerStore
 import online.ta13.lintel.ui.ActiveSheet
@@ -32,9 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class EngineController private constructor(val context: Context) {
     var ui by mutableStateOf(
-        LintelUiState(
-            lang = if (Locale.getDefault().language.equals("ar", true)) LintelLang.AR else LintelLang.EN,
-        ),
+        LintelUiState(lang = if (Locale.getDefault().language.equals("ar", true)) LintelLang.AR else LintelLang.EN),
     )
         internal set
     val fibre = FibreState()
@@ -64,12 +64,14 @@ class EngineController private constructor(val context: Context) {
     internal val history = HistoryStore(File(context.noBackupFilesDir, "history.bin"))
     internal val receivePrefs = ReceivePrefs(context)
     internal val clipboard = ClipboardSync(this)
-    private var foreground = false
+    internal var foreground = false
+        private set
     /** Lets go of an idle session once the app is left, so no other device keeps showing it. */
     private val retire = Runnable { if (!foreground && !busy()) paired?.let(::close) }
     private val requests = AtomicInteger()
     @Volatile internal var beacons: List<Beacon> = emptyList()
-    private val discovery = Discovery({ beacons }) { peers -> main.post { onNearby(peers) } }
+    internal val netWatch = NetWatch(context, main) { onNetworkChanged() }
+    private val discovery = Discovery({ beacons }, netWatch::networkFor) { peers -> main.post { onNearby(peers) } }
     private val service = ServiceBinding(context, ::shouldDiscover)
     val bluetooth = BluetoothLinks(context, ::nextRequest, { paired?.native }, { (pairing ?: paired)?.native })
     private val ticker = Ticker(this)
@@ -103,8 +105,7 @@ class EngineController private constructor(val context: Context) {
         store = null
         loadStore()
         ui = ui.copy(
-            storeError = store == null,
-            selectedPeerId = null,
+            storeError = store == null, selectedPeerId = null,
             sheet = if (store == null) ActiveSheet.IdentityReset else ActiveSheet.None,
         )
         refreshPeers()
@@ -121,38 +122,45 @@ class EngineController private constructor(val context: Context) {
 
     internal fun busy(): Boolean = outgoing != null || incoming != null
 
-    internal fun renewWakeLock() = service.renewWakeLock()
+    /** A late report after the end must not take the lock again. */
+    internal fun renewWakeLock() { if (busy()) service.renewWakeLock() }
 
     /** The user asked for a link that outlives the screen. */
     private val stays: Boolean
         get() = paired != null && ui.receiveSettings.run { background || clipboard }
 
-    private fun shouldDiscover(): Boolean =
-        (foreground || (stays && !links.hasIpLink())) && (pairing != null || (paired != null && (!busy() || !links.hasIpLink())))
+    private var lastPeer: String? = null
+    private val laneProbe = LaneProbe()
+
+    /** Interfaces or lanes changed: listen for beacons a while, also during a transfer. */
+    internal fun probe() {
+        laneProbe.start()
+        activated()
+        main.postDelayed(::activated, LaneProbe.LASTS_MS + 1)
+    }
+
+    private fun shouldDiscover(): Boolean {
+        val missing = !links.hasIpLink() || (!links.peerHasPaths && laneProbe.looksFor(links))
+        val awake = foreground || ((stays || busy()) && missing)
+        return awake && (pairing != null || (paired != null && (!busy() || missing)))
+    }
 
     internal fun openSession(peerId: String?): EngineSession? {
         val current = store ?: return null
         val peer = peerId?.let { current.peer(it) ?: return null }
-        val inbox = File(context.filesDir, "inbox").apply { mkdirs() }
+        io.execute { StorageAccess.dropOldSpools(context) }
+        val inbox = StorageAccess.inboxDir(context)
         val priv = current.copyPrivateKey()
-        // Fixed for the engine's life: core refuses `CLIP` with `ERROR(11)` while off.
         val consent = ui.receiveSettings.clipboard
         val config = try {
             JniCodec.config(
-                clipboard = consent,
-                privateKey = priv,
-                publicKey = current.publicKey,
-                peer = peer?.key,
-                name = deviceName(context),
-                inbox = inbox.absolutePath,
+                clipboard = consent, privateKey = priv, publicKey = current.publicKey,
+                peer = peer?.key, name = deviceName(context), inbox = inbox.absolutePath, peerAesHw = peer?.aesHw == true,
             )
-        } finally {
-            priv.fill(0)
-        }
+        } finally { priv.fill(0) }
         val native = NativeBridge.start(config) ?: return null
         val session = EngineSession(native, peerId, consent, main, ::dispatch) {
             onIdle(it)
-            // A switch made during a transfer is applied once it is over.
             syncConsent()
         }
         session.poll()
@@ -166,19 +174,22 @@ class EngineController private constructor(val context: Context) {
         paired?.let(::close)
         val session = openSession(peerId) ?: return false
         paired = session
-        dials.reset()
+        // The same device again, as after leaving the app: what was learned still holds,
+        // and so do the failures that strangers have counted.
+        if (lastPeer != peerId) {
+            links.forgetDevice()
+            dials.reset()
+            lastPeer = peerId
+        }
         listen(session)
-        dialNearby()
+        dialLanes()
         activated()
         return true
     }
 
     internal fun close(session: EngineSession) {
         session.stop()
-        if (session === paired) {
-            paired = null
-            links.clear()
-        }
+        if (session === paired) { paired = null; links.clear() }
         if (session === pairing) pairing = null
         updateBeacons()
         activated()
@@ -187,16 +198,19 @@ class EngineController private constructor(val context: Context) {
     /** Discovery, ticker and FGS run only while active; background idle releases all locks. */
     internal fun activated() {
         main.removeCallbacks(retire)
+        paired?.busy = busy()
         // A link that should stay gets a minute to come back; an idle one goes at once.
         if (!foreground && !busy() && paired != null && !(stays && links.isNotEmpty())) {
             main.postDelayed(retire, if (stays) LOST_MS else LEFT_MS)
         }
         val hasSession = paired != null || pairing != null
         if (hasSession && (foreground || busy() || stays)) {
+            netWatch.start()
             if (shouldDiscover()) discovery.start() else stopDiscovery()
             ticker.start()
-            service.ensure()
+            service.ensure(busy())
         } else {
+            netWatch.stop()
             stopDiscovery()
             ticker.stop()
             if (!hasSession) bluetooth.stop()

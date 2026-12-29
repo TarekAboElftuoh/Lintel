@@ -111,8 +111,9 @@ len    = 8 + plaintext_len + 16          (len field itself not counted)
 |---|---|---|
 | Plaintext bytes / Records / Age | 64 GiB / 2^24 - 2^16 / 55 min | 128 GiB / 2^24 / 60 min |
 
-Re-handshake opens a new connection of the same type; once authenticated, it takes new work
-while the old channel drains and closes.
+Re-handshake: the side that dialed a channel dials it again at its soft cap, and retries until the
+hard cap; the new channel replaces the old one, whose unacknowledged ranges are sent again. RFCOMM
+allows one connection per service between two devices: that channel closes first, then is redialed.
 
 ## 6. Frames
 
@@ -142,11 +143,20 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | 12 | DONE | transfer, file, offset | `scope u8` + scope payload (see below) |
 | 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
 | 14 | ERROR | transfer, file | `code u16` (`file = 0xFFFFFFFF` for transfer-wide error) |
+| 15 | PATHS | - | `seq u32` `count u8` (0..=8) `[kind u8 (1..=3), family u8 (4/6), addr, prefix u8, port u16]` |
+| 16 | CADENCE | - | `max_silence_ms u32` (`100..=60000`) |
 
 - **HELLO:** First frame on every channel (initiator, then responder; alone in initiator's first
   record). **Both** sides validate `session_id` (matches preface), `channel_type`, zero unused
   header fields, and `group_id != [0; 16]` (including `IkInitiator`). Ignore trailing bytes and
-  unknown `caps` bits (`caps` bit 0 = AES hardware).
+  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`).
+- **PATHS (cap bit 1):** Full replacement list of local IP listeners over an authenticated lane;
+  never sent to a peer lacking bit 1. Ignore `seq <= prev` (reset on new `group_id`). Accept at
+  most **4/s** (`ERROR(12)` + close on excess or malformed). Dial only if `is_local` **and**
+  on-link for a local interface, always via full `IK` handshake. Never log addresses.
+- **CADENCE (cap bit 2):** "I stay silent on this lane at most this long" (`100..=60000` ms; a
+  receiver counts at most 5000). Sent first and before each rhythm change (§8.6), never
+  without bit 2.
 - **OFFER & Transfer IDs:** Chosen by offerer, never 0; bit 31 = 1 iff offerer has the larger
   static key. Receiver validates `transfer != 0` and bit 31 `== (remote_static > local_static)`
   (else `ERROR(12)` + close). Persist and reuse across restarts for resume.
@@ -191,44 +201,40 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 2. Each channel handshakes independently. One active channel per `channel_type` per group;
    newer authenticated channel replaces it. Initial CREDIT is 0.
 3. Sender cuts files into 64 KiB units; channels **pull** work when credited and only if faster
-   than peers (RFCOMM carries control while faster links live).
+   than peers (RFCOMM carries control while a faster link is healthy).
 4. Sender owns a range until `ACK(1)` or `ACK(2)`; channel death or `ACK(3)` requeues it.
    Order holds within one channel (§5). Idempotent control frames resend on another channel if
    unanswered: OFFER (ACCEPT/DECLINE), ACCEPT (MANIFEST), MANIFEST (ACK 2+4), DONE leaf
    (ACK 2/3), DONE file/transfer/manifest (ACK 5/8, 6, 7), ABORT/DECLINE (until peer stops).
    RANGE follows its file's `ACK(4)`. Hold early DONE; drop late frames of aborted transfers.
-5. Tail ranges may duplicate; receiver skips bytes already held.
-6. Dead-channel timeout: `max(1 s, 4 x smoothed RTT, 4 x one record send time)` (5 s floor on
-   RFCOMM). PING only when idle. Redial jittered 250 ms to 8 s.
+5. Receiver skips bytes already held. With the queue empty, an idle channel copies ranges of a SUSPECT
+   or slow one: `max(4 MiB, 1 %)`, plus any silent for over 1 s.
+6. **Rhythm:** *busy* = a transfer offered or running, or under 3 s since file bytes or a new
+   channel. Idle PING every 100 ms busy (RFCOMM 1 s); at rest 5 s to a `CADENCE` peer, else 250 ms
+   (1 s). `CADENCE` precedes a change; speeding up also PINGs. **SUSPECT:** bytes in flight and
+   silent `max(300 ms, 2 x best RTT)`; or silent `max(600 ms, 3 x RTT, 2 x cadence + 100 ms)`, on
+   RFCOMM `max(2.5 s, 2 x cadence + 500 ms)`. On turning busy, a peer with cadence > 1 s must be
+   heard within `max(600 ms, 3 x RTT)` (RFCOMM 2.5 s). No work or control until any authenticated
+   record. Closed after `max(5 s, 4 x smoothed RTT, 4 x record send time, 4 x cadence)`, at most
+   30 s. Redial jittered 250 ms to 8 s. Dial only a `channel_type` that is missing or due for new
+   keys, typed by the **own** interface. Beacons are anonymous: at most 3 refused `IK` per host in
+   15 min unless that device has another channel up, none while pairing, at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
 ## 9. Error codes (`code u16`)
-
 Sent only on authenticated channels (handshake/SAS/AEAD failures close). `file = 0xFFFFFFFF`
-for transfer-wide errors. Per-file: `6, 7, 8, 9, 10` (skipped files also send `ACK(8)`).
-Transfer-fatal: `1-5, 13, 14`. Channel-fatal: `12` (close). Per-item/feature: `11`.
+for transfer-wide errors. Per-file: `6-10` (skipped also sends `ACK(8)`). Fatal: `1-5, 13, 14`;
+channel-fatal: `12` (close); per-item/feature: `11`. Errors never carry paths, names or keys.
 
 | Code | Name | Code | Name |
 |---|---|---|---|
-| 1 / 2 | cancelled by user / declined | 8 / 9 | source changed / digest mismatch, giving up |
-| 3 / 4 | busy / no space | 10 / 11 | file exists, skipped / unsupported |
-| 5 / 6 | storage permission / invalid path or name | 12 / 13 | protocol violation (close) / limit exceeded |
+| 1 / 2 | cancelled / declined | 8 / 9 | source changed / digest mismatch |
+| 3 / 4 | busy / no space | 10 / 11 | file exists (skipped) / unsupported |
+| 5 / 6 | storage permission / invalid path | 12 / 13 | protocol violation (close) / limit exceeded |
 | 7 | disk read or write failed | 14 | timeout |
 
-Unknown codes show as generic failure. Errors never carry paths, names or key material.
-
 ## 10. Local-only rule
-
 Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-link in
 RFC1918, `169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast,
 unspecified (`0.0.0.0`, `::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never
 listen on `0.0.0.0` or `[::]`. No DNS except mDNS (rotating random id + port; no names/MACs).
-
-## 11. Required crate changes (measured at `a2b7f6a`; re-check against `HEAD`)
-
-| Where | Now | Required |
-|---|---|---|
-| `lintel-crypto` `prologue.rs` & tests | offered/channel outside `Preface`; 3-field test `Preface` | read from 27 B `Preface` (bytes unchanged) |
-| `lintel-crypto` `ik.rs` | `HELLO` check IK-responder only; skips zero-hdr/min-len | check `HELLO` binding on `IkInitiator`, QR, SAS + header/len |
-| `lintel-crypto` `transport.rs` | no 4096 B pre-HELLO cap; silent drop on `Replay` | enforce 4096 B pre-HELLO cap; close channel on `Replay` |
-| I/O layer & `lintel-proto` | no record, frame body, QR, or error codecs | implement §3, §5, §6, §9 codecs |

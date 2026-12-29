@@ -57,9 +57,16 @@ object LocalBrowser {
 
     /**
      * Walks a mixed selection of files and folders into validated [SendFile]s.
-     * Skips symlinks and private app directories. Stops after [limit] regular files.
+     * Skips symlinks, internal spool dirs, and private app directories. Stops after [limit] files.
      */
-    fun collect(context: Context, selected: List<File>, limit: Int): List<SendFile> {
+    fun collect(context: Context, selected: List<File>, limit: Int): List<SendFile> =
+        collectFiltered(selected, limit) { StorageAccess.isSymlink(it) || isPrivateFile(context, it) }
+
+    internal fun collectFiltered(
+        selected: List<File>,
+        limit: Int,
+        skip: (File) -> Boolean,
+    ): List<SendFile> {
         val out = ArrayList<SendFile>()
         fun walk(dir: File, prefix: String, depth: Int) {
             if (depth > MAX_DEPTH || out.size >= limit) return
@@ -70,7 +77,7 @@ object LocalBrowser {
             }
             for (child in children) {
                 if (out.size >= limit) break
-                if (StorageAccess.isSymlink(child) || isPrivateFile(context, child)) continue
+                if (isSpoolName(child.name) || skip(child)) continue
                 val cleanName = SafNames.clean(child.name)
                 val rel = "$prefix/$cleanName"
                 if (child.isDirectory) {
@@ -82,7 +89,7 @@ object LocalBrowser {
         }
         for (item in selected) {
             if (out.size >= limit) break
-            if (StorageAccess.isSymlink(item) || isPrivateFile(context, item)) continue
+            if (isSpoolName(item.name) || skip(item)) continue
             val clean = SafNames.clean(item.name)
             if (item.isDirectory) {
                 walk(item, clean, 1)
@@ -92,6 +99,9 @@ object LocalBrowser {
         }
         return out
     }
+
+    internal fun isSpoolName(name: String): Boolean =
+        name.equals(StorageAccess.SPOOL_NAME, ignoreCase = true)
 
     private fun isPrivateFile(context: Context, file: File): Boolean = try {
         ShareIntent.isPrivate(context, file.absolutePath) || ShareIntent.isPrivate(context, file.canonicalPath)

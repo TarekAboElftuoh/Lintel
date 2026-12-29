@@ -14,11 +14,17 @@ impl Actor {
             return;
         };
         port.taken();
+        let was_suspect = self.sched.is_suspect(link);
         self.sched.heard(link, self.now());
         for message in messages {
             if self.dispatch(link, message).is_err() {
                 return self.down(link, true);
             }
+        }
+        // While every link was silent there was nowhere to repeat what waits on
+        // the others. A stalled link is back only once an `ACK` says so.
+        if was_suspect && !self.sched.is_suspect(link) && self.sched.any_suspect() {
+            self.resend_soon();
         }
     }
 
@@ -35,6 +41,19 @@ impl Actor {
                 .push((Some(link), Message::bare(Body::Pong(token)))),
             Body::Pong(_) => {}
             Body::Credit { granted } => self.sched.grant(link, granted)?,
+            Body::Paths { seq, paths } => {
+                if let Some(paths) = self.paths.on_remote(seq, paths, self.now())? {
+                    self.events.emit(Event::PeerPaths { paths });
+                }
+            }
+            Body::Cadence { max_silence_ms } => {
+                self.sched.set_cadence(link, max_silence_ms);
+                if max_silence_ms > 1_000
+                    && (!self.senders.is_empty() || self.receiver.in_progress())
+                {
+                    self.sched.probe(self.now());
+                }
+            }
             Body::Abort { .. } if msg.transfer == 0 => self.abort_all(),
             Body::Clip {
                 total,
@@ -96,6 +115,7 @@ impl Actor {
             .on_message(link, msg, &mut self.out, &mut self.events)?;
         // `on_message` has written the bytes, so they can be granted again.
         if data > 0 {
+            self.bytes_moved();
             if self.paused.contains(&id) && self.receiver.is_active(id) {
                 *self.withheld.entry((id, link)).or_default() += data;
             } else {

@@ -73,7 +73,16 @@ impl Context {
         };
         match command {
             Command::Dial(request, kind, addr) if !full => {
-                tasks.spawn(this.dial(request, kind, addr));
+                tasks.spawn(this.dial(request, kind, addr, None, 0));
+            }
+            Command::DialBound {
+                request,
+                kind,
+                addr,
+                source,
+                net_handle,
+            } if !full => {
+                tasks.spawn(this.dial(request, kind, addr, source, net_handle));
             }
             Command::QrPair {
                 request,
@@ -89,6 +98,7 @@ impl Context {
                 tasks.spawn(this.send(request, title, items));
             }
             Command::Dial(request, ..)
+            | Command::DialBound { request, .. }
             | Command::QrPair { request, .. }
             | Command::Send(request, ..) => self.report(Notice::RequestFailed(request)),
             Command::Listen(request, kind, addr) => {
@@ -122,6 +132,7 @@ impl Context {
             Command::Resume(id) => engine.resume(id).await,
             Command::Clip(kind, bytes) => engine.send_clip(kind, bytes).await,
             Command::DropLink(link) => engine.drop_link(link).await,
+            Command::SetPaths(paths) => engine.set_paths(paths).await,
             _ => Ok(()),
         };
     }

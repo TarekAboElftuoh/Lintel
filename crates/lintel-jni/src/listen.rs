@@ -61,7 +61,7 @@ impl Context {
                             judge(from, &done, Instant::now());
                             // A stranger's failure and a lost glare are not news.
                             if let Ok(Done::Link(link)) = done {
-                                this.bond(request, *link).await;
+                                this.bond(request, *link, Some(from.ip())).await;
                             }
                         });
                     }

@@ -8,13 +8,15 @@ mod callbacks;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use lintel_app::fibre::presence::Presence;
 use lintel_app::port::{Command, DeviceId, MockPort, State, UiPort};
-use lintel_app::runtime::{LivePort, shell};
+use lintel_app::runtime::{LivePort, paths, shell, store};
 use lintel_app::scene::SharedScene;
-use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings};
+use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings, update};
 use slint::ComponentHandle;
 
 fn sheet(name: &str) -> Sheet {
@@ -31,18 +33,45 @@ fn sheet(name: &str) -> Sheet {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    let from = update::args::UpdateArgs::from_env();
+    if let Some(parent) = from.guard {
+        std::process::exit(update::guard::run(&from, parent));
+    }
     let cli = shell::CliArgs::from_env();
+    let app_paths = match paths::AppPaths::detect() {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Lintel cannot open its data folder: {err}");
+            std::process::exit(1);
+        }
+    };
+    if cli.smoke_check {
+        if let Err(err) = store::IdentityStore::load_or_create(app_paths.vault.clone()) {
+            eprintln!("smoke-check failed: {err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if cli.register_context_menu {
+        if app_paths.portable {
+            eprintln!("Context menu registration is disabled in Portable mode.");
+            return Ok(());
+        }
         if let Ok(exe) = std::env::current_exe() {
             let _ = shell::register_context_menu(&exe);
         }
         return Ok(());
     }
     if cli.unregister_context_menu {
-        let _ = shell::unregister_context_menu();
+        if !app_paths.portable {
+            let _ = shell::unregister_context_menu();
+        }
         return Ok(());
     }
-    if !cli.send_paths.is_empty() && cli.state.is_none() && shell::try_forward_send(&cli.send_paths) {
+    if !cli.send_paths.is_empty()
+        && cli.state.is_none()
+        && shell::try_forward_send_to(&cli.send_paths, &app_paths.pipe_name)
+    {
         return Ok(());
     }
 
@@ -70,6 +99,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
 
+    let (data_dir, update_paths) = (app_paths.data_dir.clone(), app_paths.clone());
     let port: Rc<RefCell<Box<dyn UiPort>>> = if let Some(wanted) = cli.state.as_deref() {
         let state = State::ALL
             .into_iter()
@@ -77,7 +107,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .unwrap_or_default();
         Rc::new(RefCell::new(Box::new(MockPort::in_state(state))))
     } else {
-        Rc::new(RefCell::new(Box::new(LivePort::start(notify))))
+        Rc::new(RefCell::new(Box::new(LivePort::start_with_app_paths(app_paths, notify).map_err(|e| format!("runtime: {e}"))?)))
     };
     if !cli.send_paths.is_empty() {
         port.borrow_mut().command(Command::AddFiles(cli.send_paths.clone()));
@@ -91,14 +121,21 @@ fn main() -> Result<(), slint::PlatformError> {
                 let model = port.borrow().snapshot();
                 scene.borrow_mut().update(&model, arabic.get());
                 bind::apply(&ui, &model, arabic.get());
+                update::refresh(&ui, model.busy(), arabic.get());
                 mini.sync_from_main(&ui);
                 ui.window().request_redraw();
             }
         })
     };
 
+    let presence = Rc::new(Presence::default());
     let ui_weak_for_loop = ui.as_weak();
+    let seen = presence.flag();
     let _ = wakeup_slot.set(Box::new(move || {
+        // Nobody looks: what is new is shown when the window is back.
+        if !seen.load(Ordering::Relaxed) {
+            return;
+        }
         let ui_weak = ui_weak_for_loop.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
@@ -115,6 +152,9 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
     callbacks::wire(&ui, &scene, &run);
+    let now = { let port = port.clone(); move || port.borrow().snapshot() };
+    update::wire(&ui, update_paths, from.failed, { let now = now.clone(); move || now().busy() });
+    update::watch(&ui, &data_dir, from.token, now);
 
     ui.global::<AppState>().on_toggle_language({
         let refresh = refresh.clone();
@@ -128,15 +168,21 @@ fn main() -> Result<(), slint::PlatformError> {
     let last_sheet = Rc::new(Cell::new(Sheet::None));
     let last_selected = Rc::new(RefCell::new(slint::SharedString::new()));
     let last_snapshot = Rc::new(RefCell::new(port.borrow().snapshot()));
-    let poll = slint::Timer::default();
+    let poll = Rc::new(slint::Timer::default());
     poll.start(slint::TimerMode::Repeated, Duration::from_millis(250), {
         let (ui, port, run, refresh) = (ui.as_weak(), port.clone(), run.clone(), refresh.clone());
+        let presence = presence.clone();
         move || {
             let Some(ui) = ui.upgrade() else { return };
+            #[cfg(windows)]
+            fibre::presence::look(&ui, &presence);
+            if !presence.seen() {
+                return;
+            }
             let app = ui.global::<AppState>();
             let cur_sheet = app.get_sheet();
             if cur_sheet != last_sheet.get() {
-                last_sheet.set(cur_sheet);
+                if last_sheet.replace(cur_sheet) == Sheet::Receive { update::left(); }
                 run(Command::SheetChanged(cur_sheet));
             }
             let cur_sel = app.get_selected_id();
@@ -152,9 +198,24 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    presence.on_change({
+        let refresh = refresh.clone();
+        move |seen| {
+            // Out of sight this rests too: each time it wakes, Slint may draw.
+            if !seen {
+                poll.stop();
+                return;
+            }
+            poll.restart();
+            refresh();
+        }
+    });
+
     refresh();
     if let Some(name) = cli.sheet.as_deref() {
         ui.global::<AppState>().set_sheet(sheet(name));
+    } else if from.failed {
+        ui.global::<AppState>().set_sheet(Sheet::Receive);
     }
     if let Some(dir) = cli.browse {
         drop::browser::open(&ui, Some(dir));
@@ -163,7 +224,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.window().set_size(slint::LogicalSize::new(w, h));
     }
 
-    if let Err(error) = fibre::install(ui.as_weak(), scene.clone()) {
+    if let Err(error) = fibre::install(ui.as_weak(), scene.clone(), presence.clone()) {
         eprintln!("no fibre layer: {error}");
     }
     let _drop_target = drop::attach(ui.as_weak(), scene, run);
@@ -171,6 +232,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         lintel_app::icon::attach(ui.as_weak());
         lintel_app::chrome::attach(ui.as_weak());
+        fibre::presence::attach(ui.as_weak(), presence);
     }
 
     ui.run()

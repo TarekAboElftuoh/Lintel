@@ -38,8 +38,9 @@ export component Dock inherits Rectangle {
             }
         }
 
-        if root.ready: Tray { y: 16px; }
-        if root.live: RouteStrip { y: 16px; width: parent.width; height: 48px; }
+        // Not the line above, which moves with the light.
+        if root.ready: Tray { y: 16px; cache-rendering-hint: true; }
+        if root.live: RouteStrip { cache-rendering-hint: true; y: 16px; width: parent.width; height: 48px; }
         if root.ended: Label {
             y: 16px;
             height: 48px;
@@ -53,9 +54,9 @@ export component Dock inherits Rectangle {
             y: 72px;
             height: Theme.primary-height;
             alignment: center;
-            if root.ready: ReadyActions { }
-            if root.live: LiveControls { }
-            if root.ended: EndActions { }
+            if root.ready: ReadyActions { cache-rendering-hint: true; }
+            if root.live: LiveControls { cache-rendering-hint: true; }
+            if root.ended: EndActions { cache-rendering-hint: true; }
         }
     }
 }

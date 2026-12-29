@@ -1,7 +1,7 @@
 //! Noise TCP accept loop: on-link only, capped pre-auth, per-source backoff.
 //! A failed `accept` never ends the listener; only its adapter going away does.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ use crate::runtime::net_if::LocalInterface;
 use crate::runtime::pairing::{self, LinkOrigin, PairingContext};
 use crate::runtime::sas::SasPrompt;
 
-pub(crate) type LinkSender = mpsc::UnboundedSender<(SecureLink, LinkOrigin)>;
+pub(crate) type LinkSender = mpsc::UnboundedSender<(SecureLink, LinkOrigin, Option<IpAddr>)>;
 
 /// Whether `from` may start a handshake now.
 fn admitted(ctx: &PairingContext, from: SocketAddr) -> bool {
@@ -70,12 +70,13 @@ pub(crate) async fn serve(
                         continue;
                     }
                     let (ctx, link_tx, sas_tx) = (ctx.clone(), link_tx.clone(), sas_tx.clone());
+                    let local_ip = iface.ip;
                     handshakes.spawn(async move {
                         let done = pairing::accept_connection(stream, kind, ctx.clone(), sas_tx).await;
                         judge(&ctx, from, done.as_ref().err());
-                        if let Ok(pair) = done {
-                            ctx.remember(from.ip(), pair.0.peer_static);
-                            let _ = link_tx.send(pair);
+                        if let Ok((link, origin)) = done {
+                            ctx.remember(from.ip(), link.peer_static);
+                            let _ = link_tx.send((link, origin, Some(local_ip)));
                         }
                     });
                 }

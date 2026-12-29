@@ -4,6 +4,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// One version for everything: `[workspace.package]` in the root Cargo.toml.
+val lintelVersion: String = providers.fileContents(rootProject.layout.projectDirectory.file("../Cargo.toml")).asText.map {
+    checkNotNull(Regex("""(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"""").find(it)) { "no version in Cargo.toml" }.groupValues[1]
+}.get()
+
+/** The same sum as `build_number` in lintel-update: the updater compares the two. */
+val lintelBuild: Int = lintelVersion.split('.').map(String::toInt).let { (major, minor, patch) ->
+    check(minor < 1_000 && patch < 1_000) { "version part above 999" }
+    major * 1_000_000 + minor * 1_000 + patch
+}
+
 android {
     namespace = "online.ta13.lintel"
     compileSdk = 36
@@ -13,8 +24,8 @@ android {
         applicationId = "online.ta13.lintel"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = lintelBuild
+        versionName = lintelVersion
     }
 
     buildTypes {

@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::session::LinkId;
+use crate::wire::PeerPath;
 
 const QUEUE: usize = 1024;
 
@@ -88,6 +89,10 @@ pub enum Event {
         kind: u8,
         bytes: Zeroizing<Vec<u8>>,
     },
+    /// Authenticated peer listening addresses from `PATHS` (protocol §6).
+    PeerPaths {
+        paths: Vec<PeerPath>,
+    },
 }
 
 impl Event {
@@ -146,6 +151,11 @@ impl Events {
             }
             self.waiting.push_back(event);
         }
+    }
+
+    /// Events wait for room in the channel.
+    pub fn backlogged(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     pub fn flush(&mut self) {

@@ -11,10 +11,12 @@ mod orphan;
 mod slot;
 #[cfg(test)]
 mod tests;
+mod tombstones;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::error::{Code, CoreError};
 use crate::events::{Event, Events};
@@ -25,11 +27,10 @@ use crate::wire::{Body, Message, ack};
 pub use commit::SyncTicket;
 use file::RxFile;
 use slot::{Rx, Slot};
+use tombstones::Tombstones;
 
 /// Transfers in progress per peer.
 const MAX_ACTIVE: usize = 16;
-/// Finished transfers still answered after a late retry.
-const TOMBSTONES: usize = 64;
 /// Part files held open at once.
 const MAX_OPEN: usize = 32;
 
@@ -41,8 +42,7 @@ pub struct Receiver {
     owner: u64,
     auto_accept: Option<Conflict>,
     active: HashMap<u32, Rx>,
-    /// `(id, failure code)`; `None` means completed.
-    finished: VecDeque<(u32, Option<u16>)>,
+    finished: Tombstones,
     open: VecDeque<(u32, u32)>,
     /// Verified files whose rename failed: `(link, id, index, root)`.
     retry: Vec<SyncTicket>,
@@ -80,15 +80,11 @@ impl Receiver {
             owner,
             auto_accept,
             active: HashMap::new(),
-            finished: VecDeque::new(),
+            finished: Tombstones::default(),
             open: VecDeque::new(),
             retry: Vec::new(),
             unsynced: VecDeque::new(),
         }
-    }
-
-    fn tombstone(&self, id: u32) -> Option<Option<u16>> {
-        self.finished.iter().find(|t| t.0 == id).map(|t| t.1)
     }
 
     /// The answer to any late frame of a finished transfer.
@@ -109,10 +105,7 @@ impl Receiver {
         };
         rx.discard_unfinished();
         self.open.retain(|o| o.0 != id);
-        if self.finished.len() >= TOMBSTONES {
-            self.finished.pop_front();
-        }
-        self.finished.push_back((id, failed));
+        self.finished.push(id, failed, Instant::now());
         self.leases.release(self.lease_owner(id));
         if self.active.is_empty() {
             self.inbox.release();
@@ -137,6 +130,16 @@ impl Receiver {
         self.active.contains_key(&id)
     }
 
+    /// A transfer is offered or arriving.
+    pub fn in_progress(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    /// A failed flush or rename waits for the next tick.
+    pub fn retrying(&self) -> bool {
+        !self.retry.is_empty()
+    }
+
     pub fn abort(&mut self, id: u32, out: &mut Outbox, events: &mut Events) {
         let code = Code::Cancelled as u16;
         out.push((None, Message::new(id, 0, 0, Body::Abort { code })));
@@ -152,7 +155,10 @@ impl Receiver {
     ) -> Result<(), CoreError> {
         let id = msg.transfer;
         check_offered_id(id, &self.local, &self.peer)?;
-        if let Some(failed) = self.tombstone(id) {
+        // An active id has none, so ordinary data does not look.
+        if !self.active.contains_key(&id)
+            && let Some(failed) = self.finished.get(id)
+        {
             // Data for a completed transfer is a duplicate; for a failed one
             // the sender may not know yet.
             let silent = match msg.body {

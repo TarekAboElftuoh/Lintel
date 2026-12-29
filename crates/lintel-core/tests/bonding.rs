@@ -46,14 +46,9 @@ async fn two_links_fail_over_to_one() {
         events.last(),
         Some(Event::TransferComplete { .. })
     ));
-    let lost = events.iter().find_map(|e| match e {
-        Event::LinkDown { link, requeued, .. } if *link == ids[1] => Some(*requeued),
-        _ => None,
-    });
-    assert!(
-        lost.expect("USB link died") > 0,
-        "unacknowledged data moved over"
-    );
+    // What was stuck on USB is copied long before that link counts as dead.
+    let down = |e: &Event| matches!(e, Event::LinkDown { .. });
+    assert!(!events.iter().any(down));
     let carried = events.iter().any(
         |e| matches!(e, Event::Throughput { link, total, .. } if *link == ids[0] && *total > 0),
     );
@@ -145,4 +140,52 @@ async fn thousands_of_small_files() {
         let got = std::fs::read_to_string(dir.join(format!("in/many/{i:05}.txt"))).unwrap();
         assert_eq!(got, i.to_string());
     }
+}
+
+/// Keys last an hour, so a long transfer swaps its lanes while it runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lane_is_swapped_mid_transfer_without_a_pause() {
+    let dir = scratch("swap");
+    let src = source_tree(&dir, BIG);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    let (pc, phone) = (Device::new(), Device::new());
+    let config = Config {
+        rate_limit: Some(12 * MIB),
+        ..Config::new(dir.join("none"))
+    };
+    let (send, mut sent) = Engine::start(config, pc.public(), phone.public());
+    let (recv, mut got) = Engine::start(receiving(dir.join("in")), phone.public(), pc.public());
+    let (a, b, _) = link((&pc, 1), (&phone, 2), WifiLan, u64::MAX).await;
+    recv.add_link(b).await.unwrap();
+    let old = send.add_link(a).await.unwrap();
+    send.send("t", vec![src]).await.unwrap();
+    until(
+        &mut sent,
+        |e| matches!(e, Event::Progress { done, .. } if *done > BIG / 4),
+    )
+    .await;
+
+    let (a, b, _) = link((&pc, 1), (&phone, 2), WifiLan, u64::MAX).await;
+    recv.add_link(b).await.unwrap();
+    let new = send.add_link(a).await.unwrap();
+    let (mut last, mut gap) = (std::time::Instant::now(), std::time::Duration::ZERO);
+    let (mut downs, mut carried) = (Vec::new(), 0);
+    until(&mut sent, |e| {
+        match e {
+            Event::Progress { .. } => {
+                gap = gap.max(last.elapsed());
+                last = std::time::Instant::now();
+            }
+            Event::LinkDown { link, .. } => downs.push(*link),
+            Event::Throughput { link, total, .. } if *link == new => carried = *total,
+            _ => {}
+        }
+        complete(e)
+    })
+    .await;
+    assert_eq!(downs, [old]);
+    assert!(carried > 0, "the new lane took over");
+    assert!(gap.as_millis() < 500, "stalled for {gap:?}");
+    until(&mut got, complete).await;
+    assert_received(&dir.join("in"), BIG);
 }

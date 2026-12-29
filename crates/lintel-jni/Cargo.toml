@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 lintel-core = { path = "../lintel-core" }
 lintel-crypto = { path = "../lintel-crypto" }
 lintel-proto = { path = "../lintel-proto" }
+lintel-update = { path = "../lintel-update" }
 zeroize.workspace = true
 # Native methods only: no `invocation` feature, so libjvm is never loaded.
 jni = { version = "0.22", default-features = false }

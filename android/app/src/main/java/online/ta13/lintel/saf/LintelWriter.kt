@@ -12,7 +12,10 @@ import java.io.File
 import java.util.UUID
 
 /** Common target handle for both direct `Lintel/` writes and SAF fallback writes. */
-interface ReceiveTarget
+interface ReceiveTarget {
+    /** A new path the received bytes may be renamed to, instead of copied. */
+    val movePath: String? get() = null
+}
 
 /** Common writer interface used by `Incoming` for received files. */
 interface ReceiveWriter {
@@ -25,7 +28,9 @@ internal class LocalTarget(
     val tempFile: File,
     val finalFile: File,
     val replaceExisting: Boolean,
-) : ReceiveTarget
+) : ReceiveTarget {
+    override val movePath: String get() = tempFile.absolutePath
+}
 
 /**
  * Writes received files directly into `/storage/emulated/0/Lintel` (preserving relative
@@ -45,9 +50,7 @@ class LintelFileWriter(
     }
 
     override fun create(path: String): ReceiveTarget? {
-        require(isValidRelPath(path)) { "bad path" }
-        val parts = path.split('/').map(SafNames::clean)
-        require(parts.none { it.isEmpty() || it == "." || it == ".." }) { "bad path" }
+        val parts = validateReceiveParts(path)
 
         var parent = rootCanon
         for (dirName in parts.dropLast(1)) {
@@ -143,4 +146,12 @@ class LintelFileWriter(
 
     private fun isInsideRoot(canon: File): Boolean =
         canon.path.startsWith(rootPrefix) && !ShareIntent.isPrivate(context, canon.path)
+}
+
+internal fun validateReceiveParts(path: String): List<String> {
+    require(isValidRelPath(path)) { "bad path" }
+    val parts = path.split('/').map(SafNames::clean)
+    require(parts.none { it.isEmpty() || it == "." || it == ".." }) { "bad path" }
+    require(!parts.first().equals(StorageAccess.SPOOL_NAME, ignoreCase = true)) { "reserved path" }
+    return parts
 }

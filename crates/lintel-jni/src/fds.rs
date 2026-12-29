@@ -157,6 +157,27 @@ impl Fds {
         })
     }
 
+    /// Renames a ready file to `to`, a new name on the same filesystem, so that
+    /// its bytes are not written twice. `false` leaves it spooled, to be copied.
+    pub fn move_to(&self, transfer: u32, file: u32, to: &Path) -> bool {
+        let Some(spool) = lock(&self.spools).get(&transfer).cloned() else {
+            return false;
+        };
+        let empty = {
+            let mut docs = lock(&spool.docs);
+            let ready = docs.get(&file).is_some_and(|d| d.state == State::Ready);
+            if !ready || !move_no_replace(&spool.at(file), to) {
+                return false;
+            }
+            docs.remove(&file);
+            docs.is_empty() && spool.is_finished()
+        };
+        if empty {
+            self.prune(transfer, &spool);
+        }
+        true
+    }
+
     /// Removes one spooled file (on Skip or cancel) and deletes it from disk.
     pub fn discard(&self, transfer: u32, file: u32) {
         let Some(spool) = lock(&self.spools).get(&transfer).cloned() else {
@@ -180,6 +201,27 @@ impl Fds {
         lock(&self.staged).clear();
         lock(&self.spools).drain().for_each(|(_, s)| s.close());
         let _ = fs::remove_dir_all(&self.spool_dir);
+    }
+}
+
+/// Moves `from` to `to` without overwriting an existing path or symlink.
+/// Uses atomic `hard_link` + `remove_file`; falls back to `rename` only when
+/// the filesystem forbids hard links (Android FUSE shared storage).
+fn move_no_replace(from: &Path, to: &Path) -> bool {
+    match fs::hard_link(from, to) {
+        Ok(()) => {
+            let _ = fs::remove_file(from);
+            true
+        }
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+            ) =>
+        {
+            fs::symlink_metadata(to).is_err() && fs::rename(from, to).is_ok()
+        }
+        Err(_) => false,
     }
 }
 

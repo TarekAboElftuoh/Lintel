@@ -83,18 +83,13 @@ impl RuntimeActor {
     fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
 
     pub(crate) fn pair_with(&mut self, nearby_id: [u8; 16]) {
-        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else {
-            return;
-        };
+        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else { return };
         let dialing = self.sas_dial.as_ref().is_some_and(|d| !d.is_finished());
-        if dialing || self.sas_pending() || !self.ifaces.iter().any(|i| i.on_link(disc.addr.ip())) {
-            return;
-        }
-        self.sas = None;
-        self.active_sheet = Sheet::Sas;
+        let Some(local_ip) = self.ifaces.iter().find(|i| i.on_link(disc.addr.ip())).map(|i| i.ip) else { return };
+        if dialing || self.sas_pending() { return; }
+        (self.sas, self.active_sheet) = (None, Sheet::Sas);
         self.open_pairing_mode();
-        let seen = self.ctx.clone();
-        let (ctx, sas_tx, link_tx) = (self.ctx.clone(), self.sas_tx.clone(), self.link_tx.clone());
+        let (seen, ctx, sas_tx, link_tx) = (self.ctx.clone(), self.ctx.clone(), self.sas_tx.clone(), self.link_tx.clone());
         self.dial_seq += 1;
         let dial = self.dial_seq;
         self.sas_dial = Some(tokio::spawn(async move {
@@ -102,7 +97,7 @@ impl RuntimeActor {
             match dial_sas(disc.addr, kind, ctx, sas_tx.clone()).await {
                 Ok((link, id)) => {
                     seen.remember(disc.addr.ip(), link.peer_static);
-                    let _ = link_tx.send((link, LinkOrigin::Sas(id)));
+                    let _ = link_tx.send((link, LinkOrigin::Sas(id), Some(local_ip)));
                 }
                 Err(_) => { let _ = sas_tx.send(SasPrompt::Unreachable { dial }); }
             }
@@ -114,9 +109,7 @@ impl RuntimeActor {
             SasPrompt::Show { attempt_id, code, channel, deadline, answer_tx } => {
                 let open = self.ctx.mode.lock().is_ok_and(|m| m.is_open());
                 // The first code stays; dropping `answer_tx` refuses the newcomer.
-                if self.sas_pending() || !open {
-                    return;
-                }
+                if self.sas_pending() || !open { return; }
                 self.sas = Some(SasSession {
                     id: attempt_id, code, channel, deadline, phase: 0,
                     peer: None, answer: Some(answer_tx),
@@ -152,33 +145,36 @@ impl RuntimeActor {
         s.phase = if matched { 1 } else { 3 };
     }
 
+    #[cfg(test)]
     pub(crate) async fn on_link(&mut self, link: SecureLink, origin: LinkOrigin) {
-        let peer_key = link.peer_static;
-        let peer_name = link.peer.name.clone();
-        let channel = from_transport(link.reader.kind);
+        self.on_link_from(link, origin, None).await;
+    }
+
+    pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<std::net::IpAddr>) {
+        let (peer_key, peer_name, channel) = (link.peer_static, link.peer.name.clone(), from_transport(link.reader.kind));
+        let peer_aes = link.peer.caps & lintel_proto::message::caps::AES_HW != 0;
         match origin {
-            // A reconnect that raced an unpair is dropped.
             LinkOrigin::Ik if !self.is_paired(&peer_key) => return,
-            // It may have a new name of its own by now.
             LinkOrigin::Ik => self.save_failed |= self.store.upsert_peer(peer_key, peer_name).is_err(),
-            // Only the attempt the user confirmed may be stored.
             LinkOrigin::Sas(id) => {
-                let Some(s) = self.sas.as_mut().filter(|s| s.id == id && s.phase == 1) else {
-                    return;
-                };
+                let Some(s) = self.sas.as_mut().filter(|s| s.id == id && s.phase == 1) else { return };
                 (s.phase, s.peer) = (2, Some(peer_key));
                 self.close_pairing_mode();
                 self.trust(peer_key, &peer_name);
             }
             LinkOrigin::Qr => {
                 self.trust(peer_key, &peer_name);
-                // As after a compared code: the new device is the chosen one.
                 let id = DeviceId::Paired(peer_key);
-                self.choice = (self.choice.0.wrapping_add(1), id.encode());
-                self.selected = Some(id);
+                (self.choice, self.selected) = ((self.choice.0.wrapping_add(1), id.encode()), Some(id));
             }
         }
-        let _ = self.ensure_engine(peer_key, channel).add_link(link).await;
+        self.save_failed |= self.store.set_peer_aes_hw(&peer_key, peer_aes).is_err();
+        let engine = self.ensure_engine(peer_key, channel);
+        let paths = self.local_peer_paths();
+        if !paths.is_empty() { let _ = engine.set_paths(paths).await; }
+        if let Ok(link_id) = engine.add_link(link).await && let Some(ip) = local_ip && let Some(p) = self.peers.get_mut(&peer_key) {
+            p.link_ips.insert(link_id, ip);
+        }
         self.publish();
     }
 
@@ -196,8 +192,7 @@ impl RuntimeActor {
         // are rejected with protocol §6 ERROR(11) while sync is disabled.
         let clipboard = self.store.prefs().clipboard;
         let mut cfg = Config::new(self.inbox.clone());
-        (cfg.leases, cfg.clipboard) = (self.leases.clone(), clipboard);
-        cfg.auto_accept = None;
+        (cfg.leases, cfg.clipboard, cfg.auto_accept) = (self.leases.clone(), clipboard, None);
         let (engine, mut events) = Engine::start(cfg, *self.ctx.keys.public(), peer_key);
         let tx = self.core_tx.clone();
         tokio::spawn(async move {
@@ -205,6 +200,7 @@ impl RuntimeActor {
         });
         self.peers.insert(peer_key, PeerHandle {
             engine: engine.clone(), channel, active_transfer: None, clipboard, routes: Vec::new(),
+            link_ips: std::collections::HashMap::new(),
         });
         engine
     }
@@ -219,8 +215,9 @@ impl RuntimeActor {
     pub(crate) fn unpair(&mut self, peer_key: [u8; 32]) {
         if !self.is_paired(&peer_key) { return; }
         if let Ok(mut paired) = self.ctx.peers.lock() { paired.remove(&peer_key); }
+        self.lanes.forget(&peer_key);
         self.save_failed = self.store.remove_peer(&peer_key).is_err();
-        // Dropping the last handle stops the engine; its late events are ignored.
+        // The last handle stops the engine; its late events are ignored.
         if let Some(handle) = self.peers.remove(&peer_key) {
             for (channel, link) in handle.routes {
                 self.model.apply(PortEvent::LinkDown { link, channel });

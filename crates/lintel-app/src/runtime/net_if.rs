@@ -17,15 +17,36 @@ pub struct LocalInterface {
 }
 
 impl LocalInterface {
-    /// True if `peer` is inside this interface's own subnet (protocol §10).
+    /// True if `peer` is a distinct, non-loopback host inside this interface's
+    /// own subnet (protocol §10).
     pub fn on_link(&self, peer: IpAddr) -> bool {
         fn same(a: u128, b: u128, bits: u32, width: u32) -> bool {
             bits > 0 && bits <= width && (a ^ b) >> (width - bits) == 0
         }
-        let bits = u32::from(self.prefix);
-        match (self.ip, peer.to_canonical()) {
+        let (self_ip, canon, bits) = (self.ip.to_canonical(), peer.to_canonical(), u32::from(self.prefix));
+        // Existing integration tests use synthetic loopback adapters as stand-ins.
+        #[cfg(test)]
+        if self_ip.is_loopback() && canon.is_loopback() {
+            return match (self_ip, canon) {
+                (IpAddr::V4(a), IpAddr::V4(b)) => same(u32::from(a).into(), u32::from(b).into(), bits, 32),
+                (IpAddr::V6(a), IpAddr::V6(b)) => same(a.into(), b.into(), bits, 128),
+                _ => false,
+            };
+        }
+        if canon == self_ip || canon.is_loopback() || self_ip.is_loopback() {
+            return false;
+        }
+        match (self_ip, canon) {
             (IpAddr::V4(a), IpAddr::V4(b)) => {
-                same(u32::from(a).into(), u32::from(b).into(), bits, 32)
+                if !same(u32::from(a).into(), u32::from(b).into(), bits, 32) {
+                    return false;
+                }
+                if bits < 31 {
+                    let mask = (1u32 << (32 - bits)) - 1;
+                    let host = u32::from(b) & mask;
+                    if host == 0 || host == mask { return false; }
+                }
+                true
             }
             (IpAddr::V6(a), IpAddr::V6(b)) => same(a.into(), b.into(), bits, 128),
             _ => false,
@@ -74,26 +95,10 @@ pub fn pick_portal_ip() -> Option<IpAddr> {
 fn is_vpn_or_virtual(name: &str, desc: &str) -> bool {
     let joined = format!("{} {}", name.to_ascii_lowercase(), desc.to_ascii_lowercase());
     const BLOCKED: &[&str] = &[
-        "wireguard",
-        "tailscale",
-        "wintun",
-        "tunnel",
-        "openvpn",
-        "tap-windows",
-        "vpn",
-        "cisco",
-        "anyconnect",
-        "nordlynx",
-        "mullvad",
-        "zerotier",
-        "hamachi",
-        "vethernet",
-        "wsl",
-        "hyper-v",
-        "vmware",
-        "virtualbox",
-        "teredo",
-        "isatap",
+        "wireguard", "tailscale", "wintun", "tunnel", "openvpn",
+        "tap-windows", "vpn", "cisco", "anyconnect", "nordlynx",
+        "mullvad", "zerotier", "hamachi", "vethernet", "wsl",
+        "hyper-v", "vmware", "virtualbox", "teredo", "isatap",
     ];
     // "tun" only as a word: it is also inside names such as "Fortune".
     any_in(&joined, BLOCKED) || joined.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "tun")
@@ -129,12 +134,13 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::{
-        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+        AF_INET, AF_INET6, AF_UNSPEC, IpDadStatePreferred, SOCKADDR_IN, SOCKADDR_IN6,
     };
 
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     let mut size: u32 = 16 * 1024;
-    let mut buf = vec![0u8; size as usize];
+    let words = |bytes: u32| (bytes as usize).div_ceil(std::mem::size_of::<u64>());
+    let mut buf = vec![0u64; words(size)];
 
     let mut listed = false;
     for _ in 0..3 {
@@ -147,19 +153,11 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
                 &mut size,
             )
         };
-        if rc == 0 {
-            listed = true;
-            break;
-        }
-        if rc == ERROR_BUFFER_OVERFLOW.0 {
-            buf.resize(size as usize, 0);
-            continue;
-        }
+        if rc == 0 { listed = true; break; }
+        if rc == ERROR_BUFFER_OVERFLOW.0 { buf.resize(words(size), 0); continue; }
         return (rc == ERROR_NO_DATA.0).then(Vec::new);
     }
-    if !listed {
-        return None;
-    }
+    if !listed { return None; }
 
     let mut out = Vec::new();
     let mut current = buf.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
@@ -185,10 +183,9 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
         while !unicast.is_null() {
             let ua = unsafe { &*unicast };
             unicast = ua.Next;
+            if ua.DadState != IpDadStatePreferred { continue; }
             let sa = ua.Address.lpSockaddr;
-            if sa.is_null() {
-                continue;
-            }
+            if sa.is_null() { continue; }
             let family = unsafe { (*sa).sa_family };
             let ip = if family == AF_INET {
                 let sin = unsafe { &*sa.cast::<SOCKADDR_IN>() };

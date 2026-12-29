@@ -1,11 +1,11 @@
 //! QR `XXpsk3` payload + responder, `IK` reconnect, and the preface dispatcher of every transport.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use lintel_core::connect::{Identity, accept_ik, dial_ik, exchange_hello, with_deadline};
+use lintel_core::connect::{Identity, accept_ik, exchange_hello, with_deadline};
 use lintel_core::error::CoreError;
 use lintel_core::transport::{SecureLink, Transport};
 use lintel_crypto::handshake::{MAX_HANDSHAKE_MESSAGE, PairedPeers, QrOffer, QrResponder};
@@ -58,7 +58,7 @@ pub fn build_qr_payload(
     out.push(1); // ver = 1
     out.extend_from_slice(pc_static);
     out.extend_from_slice(psk.expose());
-    out.push(0); // aes_hw = 0
+    out.push(u8::from(lintel_crypto::has_aes_hw())); // aes_hw
     out.push(addrs.len() as u8);
     for ip in addrs {
         match ip {
@@ -215,15 +215,4 @@ async fn accept_qr(
         ).await
     })
     .await
-}
-
-/// Dials an already paired peer using `IK`.
-pub async fn dial_ik_peer(
-    addr: SocketAddr,
-    kind: TransportChannel,
-    ctx: &PairingContext,
-    peer_static: [u8; 32],
-) -> Result<SecureLink, CoreError> {
-    let stream = lintel_core::net::connect(addr).await?;
-    dial_ik(Box::new(stream), kind, &ctx.keys, peer_static, &ctx.identity()).await
 }

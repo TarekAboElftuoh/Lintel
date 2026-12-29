@@ -17,7 +17,7 @@ use super::ffi::wait_readable;
 const CHUNK: usize = 8 * 1024;
 const PIPE: usize = 32 * 1024;
 /// How soon the receiving thread notices that the link was closed.
-const POLL: Duration = Duration::from_millis(200);
+const POLL: Duration = Duration::from_secs(1);
 /// A peer that takes nothing for this long is gone.
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 

@@ -1,0 +1,75 @@
+// Updates: one row, and a panel that says what a check means before it can be
+// started. Opening the panel asks nothing online; "Check now" does, once.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, UpdatePress, UpdateStep } from "../model.slint";
+import { ActionButton, Label } from "../widgets.slint";
+import { Icons } from "../icons.slint";
+import { SheetRow } from "frame.slint";
+
+export component UpdateRow inherits VerticalLayout {
+    property <int> way: Theme.rtl ? -1 : 1;
+    property <bool> asked: false;
+    property <UpdateStep> step: AppState.update-step;
+    property <bool> shown: root.asked || root.step != UpdateStep.idle;
+    property <bool> working: root.step == UpdateStep.checking || root.step == UpdateStep.loading;
+
+    SheetRow {
+        icon: Icons.history;
+        label: Tr.t("update.title");
+        hint: AppState.update-version;
+        if !root.shown: ActionButton {
+            text: Tr.t("update.open");
+            clicked => { root.asked = true; AppState.update-press(UpdatePress.open); }
+        }
+    }
+    if root.shown: Rectangle {
+        background: Theme.pick;
+        border-radius: Theme.radius-control;
+        border-width: Theme.edge-width;
+        border-color: Theme.edge-quiet;
+        VerticalLayout {
+            padding: Theme.space-l;
+            spacing: Theme.space-m;
+            if AppState.update-line != "": Label {
+                text: AppState.update-line;
+                font-weight: Theme.label;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            // Said wherever a press could contact GitHub for the first time.
+            if root.step == UpdateStep.idle || root.step == UpdateStep.failed: Label {
+                text: Tr.t("update.ask");
+                color: root.step == UpdateStep.idle ? Theme.text : Theme.text-dim;
+                font-size: Theme.type-small-large;
+            }
+            if !root.working: HorizontalLayout {
+                spacing: Theme.space-s;
+                alignment: Theme.rtl ? end : start;
+                if root.step == UpdateStep.idle || root.step == UpdateStep.failed: ActionButton {
+                    layout-order: 1 * root.way;
+                    primary: true;
+                    text: Tr.t("update.check");
+                    clicked => { AppState.update-press(UpdatePress.check); }
+                }
+                if root.step == UpdateStep.found: ActionButton {
+                    layout-order: 1 * root.way;
+                    primary: true;
+                    text: AppState.update-local ? Tr.t("update.use") : Tr.t("update.get");
+                    clicked => { AppState.update-press(UpdatePress.get); }
+                }
+                if root.step == UpdateStep.ready: ActionButton {
+                    layout-order: 1 * root.way;
+                    primary: true;
+                    text: Tr.t("update.install");
+                    clicked => { AppState.update-press(UpdatePress.install); }
+                }
+                if root.step != UpdateStep.ready: ActionButton {
+                    layout-order: 2 * root.way;
+                    text: Tr.t("update.file");
+                    clicked => { AppState.update-press(UpdatePress.file); }
+                }
+            }
+        }
+    }
+    Rectangle { height: root.shown ? Theme.space-m : 0px; }
+}

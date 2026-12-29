@@ -13,12 +13,14 @@ internal class ServiceBinding(
     private val shouldDiscover: () -> Boolean,
 ) {
     private var bound = false
+    private var busy = false
     private var binder: TransferService.LocalBinder? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             binder = service as? TransferService.LocalBinder
             binder?.setDiscovering(shouldDiscover())
+            binder?.setBusy(busy)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -26,13 +28,15 @@ internal class ServiceBinding(
         }
     }
 
-    fun ensure() {
+    fun ensure(transferring: Boolean) {
+        busy = transferring
         val discovering = shouldDiscover()
         binder?.let {
             it.setDiscovering(discovering)
+            it.setBusy(busy)
             return
         }
-        if (TransferService.start(context, discovering = discovering) && !bound) {
+        if (TransferService.start(context, discovering = discovering, busy = busy) && !bound) {
             bound = context.bindService(
                 Intent(context, TransferService::class.java),
                 connection,

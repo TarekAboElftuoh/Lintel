@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use crate::session::{self, Session};
@@ -14,12 +15,15 @@ use crate::session::{self, Session};
 /// Bytes buffered each way, and the most one call moves.
 pub const CAPACITY: usize = 64 * 1024;
 const MAX_LINKS: usize = 4;
-/// How long a call waits, for bytes or for room, before returning 0.
+/// How long a call waits for room before returning 0.
 const IDLE: Duration = Duration::from_millis(50);
+/// How long a call waits for bytes to send. Closing the link ends it at once.
+const REST: Duration = Duration::from_secs(10);
 
 pub struct Pipe {
     write: tokio::sync::Mutex<WriteHalf<DuplexStream>>,
     read: tokio::sync::Mutex<ReadHalf<DuplexStream>>,
+    closed: watch::Sender<bool>,
 }
 
 #[derive(Default)]
@@ -62,6 +66,7 @@ impl Pipes {
         let pipe = Arc::new(Pipe {
             write: tokio::sync::Mutex::new(write),
             read: tokio::sync::Mutex::new(read),
+            closed: watch::Sender::new(false),
         });
         let handle = PipeRef {
             pipes: Arc::clone(self),
@@ -73,7 +78,12 @@ impl Pipes {
     }
 
     pub fn close(&self, link: u32) -> bool {
-        self.lock().remove(&link).is_some()
+        // A call waiting for bytes holds the pipe, so it is told to let go.
+        let gone = self.lock().remove(&link);
+        gone.inspect(|pipe| {
+            pipe.closed.send_replace(true);
+        })
+        .is_some()
     }
 
     pub fn clear(&self) {
@@ -102,13 +112,13 @@ enum Pumped {
 }
 
 impl Session {
-    fn pump(&self, io: impl Future<Output = std::io::Result<usize>>) -> Pumped {
+    fn pump(&self, wait: Duration, io: impl Future<Output = std::io::Result<usize>>) -> Pumped {
         let mut cancelled = self.cancel.subscribe();
         self.runtime.block_on(async {
             tokio::select! {
                 biased;
                 _ = cancelled.wait_for(|&stopped| stopped) => Pumped::Stopped,
-                done = tokio::time::timeout(IDLE, io) => match done {
+                done = tokio::time::timeout(wait, io) => match done {
                     Ok(Ok(n)) if n > 0 => Pumped::Moved(n),
                     Ok(_) => Pumped::Dead,
                     Err(_) => Pumped::Moved(0),
@@ -139,7 +149,7 @@ pub fn received(id: u64, link: u32, data: impl FnOnce() -> Zeroizing<Vec<u8>>) -
     if data.is_empty() {
         return Some(0);
     }
-    let pumped = session.pump(async { pipe.write.lock().await.write(&data).await });
+    let pumped = session.pump(IDLE, async { pipe.write.lock().await.write(&data).await });
     session.moved(link, &pipe, pumped)
 }
 
@@ -151,7 +161,13 @@ pub fn to_send(id: u64, link: u32, max: usize) -> Option<Zeroizing<Vec<u8>>> {
     if out.is_empty() {
         return Some(out);
     }
-    let pumped = session.pump(async { pipe.read.lock().await.read(&mut out).await });
+    let mut closed = pipe.closed.subscribe();
+    let pumped = session.pump(REST, async {
+        tokio::select! {
+            _ = closed.wait_for(|&gone| gone) => Ok(0),
+            done = async { pipe.read.lock().await.read(&mut out).await } => done,
+        }
+    });
     let count = session.moved(link, &pipe, pumped)?;
     out.truncate(count);
     Some(out)

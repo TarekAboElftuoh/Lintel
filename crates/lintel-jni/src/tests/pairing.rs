@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lintel_core::connect::{Identity, exchange_hello};
 use lintel_core::{SecureLink, Transport};
@@ -13,9 +13,9 @@ use lintel_crypto::{HandshakeSlots, PairingMode, StaticKeypair};
 use lintel_proto::{Pattern, TransportChannel};
 
 use super::support::{bluetooth_open, pump};
-use super::{command, keypair, raw_config, tcp, text, wait_for};
+use super::{Pair, command, keypair, raw_config, tcp, text, wait_for};
 use crate::pairing::wire;
-use crate::session;
+use crate::{poll, session};
 
 /// A session on a pairing screen, and its public key.
 fn screen() -> (u64, [u8; 32]) {
@@ -177,4 +177,28 @@ fn a_phone_pairs_from_scratch() {
     sas_over_bluetooth();
     sas_over_tcp_then_a_mismatch();
     stop_listening_mid_comparison();
+}
+
+/// Only a refusal has counted against us over there, so Kotlin must know which
+/// it was. A bare socket stands in for the other device: a real session would
+/// remember the failure and delay the tests beside this one.
+#[test]
+fn a_refusal_is_told_apart_from_nobody_there() {
+    let pair = Pair::new("refuse");
+    let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dial = tcp(1, 7, &device.local_addr().unwrap().to_string());
+    assert!(session::command(pair.a, &dial));
+    drop(device.accept().unwrap());
+    assert_eq!(wait_for(pair.a, 22), [0, 0, 0, 7, 0], "refused, not silent");
+    assert_eq!(wait_for(pair.a, 15), 7u32.to_be_bytes());
+
+    // Nobody answers here any more, and nobody counts.
+    drop(device);
+    let dial = [&dial[..2], &8u32.to_be_bytes(), &dial[6..]].concat();
+    assert!(session::command(pair.a, &dial));
+    let next = (0..200).find_map(|_| poll::poll(pair.a, Duration::from_millis(100)));
+    assert_eq!(
+        next.unwrap()[1..],
+        [&[15][..], &8u32.to_be_bytes()].concat()
+    );
 }

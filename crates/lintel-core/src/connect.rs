@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use lintel_crypto::handshake::{HANDSHAKE_DEADLINE, IkInitiator, IkResponder, PairedPeers};
-use lintel_crypto::{Channel, HandshakeSlots, Prologue, Secret, StaticKeypair, SuiteSet};
-use lintel_proto::message::PREFACE_LEN;
+use lintel_crypto::{
+    Channel, HandshakeSlots, Prologue, Secret, StaticKeypair, SuiteSet, has_aes_hw, preferred_suite,
+};
+use lintel_proto::message::{PREFACE_LEN, caps};
 use lintel_proto::{Pattern, Preface, Suite, TransportChannel};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -16,6 +18,11 @@ use crate::transport::{
     LinkReader, LinkWriter, SecureLink, Transport, max_record_len, read_record,
 };
 use crate::wire::{Body, Hello, Message};
+
+/// Capabilities advertised by a v2 endpoint on this CPU.
+pub fn local_caps() -> u32 {
+    caps::PATHS | caps::CADENCE | if has_aes_hw() { caps::AES_HW } else { 0 }
+}
 
 /// What this side says about itself in `HELLO`.
 #[derive(Clone)]
@@ -27,6 +34,11 @@ pub struct Identity {
 }
 
 impl Identity {
+    /// Selects AES-256-GCM only when both this identity and the peer advertise `AES_HW`.
+    pub fn suite_for(&self, peer_aes_hw: bool) -> Suite {
+        preferred_suite(self.caps & caps::AES_HW != 0, peer_aes_hw)
+    }
+
     fn hello(&self, session_id: [u8; 16], kind: TransportChannel) -> Message {
         Message::bare(Body::Hello(Hello {
             session_id,
@@ -79,16 +91,8 @@ fn halves(io: Box<dyn Transport>, channel: Channel, kind: TransportChannel) -> P
     let channel = Arc::new(channel);
     let (r, w) = tokio::io::split(io);
     Parts {
-        reader: LinkReader {
-            io: r,
-            channel: Arc::clone(&channel),
-            kind,
-        },
-        writer: LinkWriter {
-            io: w,
-            channel,
-            kind,
-        },
+        reader: LinkReader { io: r, channel: Arc::clone(&channel), kind },
+        writer: LinkWriter { io: w, channel, kind },
     }
 }
 
@@ -99,14 +103,8 @@ fn check_hello(
     kind: TransportChannel,
 ) -> Result<Hello, CoreError> {
     match <[Message; 1]>::try_from(messages) {
-        Ok(
-            [
-                Message {
-                    body: Body::Hello(h),
-                    ..
-                },
-            ],
-        ) if h.session_id == *session_id && h.channel_type == kind.id() => Ok(h),
+        Ok([Message { body: Body::Hello(h), .. }])
+            if h.session_id == *session_id && h.channel_type == kind.id() => Ok(h),
         _ => Err(CoreError::Violation("HELLO expected")),
     }
 }
@@ -123,10 +121,7 @@ pub async fn exchange_hello(
     peer_static: [u8; 32],
     me: &Identity,
 ) -> Result<SecureLink, CoreError> {
-    let Parts {
-        mut reader,
-        mut writer,
-    } = halves(io, channel, kind);
+    let Parts { mut reader, mut writer } = halves(io, channel, kind);
     let mine = me.hello(session_id, kind);
     // QR and SAS callers come here directly, so the deadline is applied here.
     with_deadline(async move {
@@ -138,32 +133,51 @@ pub async fn exchange_hello(
         if !initiator {
             writer.send(&mine).await?;
         }
-        Ok(SecureLink {
-            reader,
-            writer,
-            peer_static,
-            local_static,
-            initiator,
-            peer,
-        })
+        Ok(SecureLink { reader, writer, peer_static, local_static, initiator, peer })
     })
     .await
 }
 
-/// Dials a paired peer.
+/// Whether a failed [`dial_ik`] ended in silence, as at the edge of a radio's
+/// range. A device that refuses closes the connection instead.
+pub fn went_silent(error: &CoreError) -> bool {
+    use std::io::ErrorKind::{HostUnreachable, NetworkDown, NetworkUnreachable, TimedOut};
+    match error {
+        CoreError::Deadline => true,
+        CoreError::Io(e) => matches!(
+            e.kind(),
+            TimedOut | HostUnreachable | NetworkUnreachable | NetworkDown
+        ),
+        _ => false,
+    }
+}
+
+/// Dials a paired peer using `ChaChaPoly` (safe default for unknown/v1 peers).
 pub async fn dial_ik(
+    io: Box<dyn Transport>,
+    kind: TransportChannel,
+    keys: &StaticKeypair,
+    peer_static: [u8; 32],
+    me: &Identity,
+) -> Result<SecureLink, CoreError> {
+    dial_ik_with_suite(io, kind, keys, peer_static, me, Suite::ChaChaPoly).await
+}
+
+/// Dials a paired peer using the chosen AEAD `suite` (`AesGcm` only when both peers have AES-HW).
+pub async fn dial_ik_with_suite(
     mut io: Box<dyn Transport>,
     kind: TransportChannel,
     keys: &StaticKeypair,
     peer_static: [u8; 32],
     me: &Identity,
+    suite: Suite,
 ) -> Result<SecureLink, CoreError> {
     with_deadline(async move {
         let session_id = *Secret::<16>::random()?.expose();
         let preface = Preface {
             pattern: Pattern::Ik,
             offered_suites: Suite::ALL_MASK,
-            suite: Suite::ChaChaPoly,
+            suite,
             channel_type: kind.id(),
             session_id,
         };
@@ -173,18 +187,8 @@ pub async fn dial_ik(
         write_message(&mut io, &m1).await?;
         let m2 = read_message(&mut io).await?;
         let done = state.read(&m2, Instant::now())?;
-        let local = *keys.public();
-        exchange_hello(
-            io,
-            done.channel,
-            kind,
-            session_id,
-            true,
-            local,
-            peer_static,
-            me,
-        )
-        .await
+        exchange_hello(io, done.channel, kind, session_id, true, *keys.public(), peer_static, me)
+            .await
     })
     .await
 }
@@ -221,14 +225,7 @@ pub async fn accept_ik(
         let Parts { reader, mut writer } = halves(io, done.channel, kind);
         writer.send(&me.hello(preface.session_id, kind)).await?;
         let (peer_static, local_static) = (done.remote_static, *keys.public());
-        Ok(SecureLink {
-            reader,
-            writer,
-            peer_static,
-            local_static,
-            initiator: false,
-            peer,
-        })
+        Ok(SecureLink { reader, writer, peer_static, local_static, initiator: false, peer })
     })
     .await
 }

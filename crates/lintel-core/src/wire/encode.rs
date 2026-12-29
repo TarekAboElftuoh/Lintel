@@ -1,6 +1,6 @@
 use lintel_proto::{Frame, TransportChannel};
 
-use super::{Body, Done, Message};
+use super::{Body, Done, Message, paths};
 use crate::error::CoreError;
 
 fn str8(out: &mut Vec<u8>, s: &str) -> Result<(), CoreError> {
@@ -78,6 +78,8 @@ impl Message {
                 o.push(*kind);
                 o.extend_from_slice(bytes);
             }
+            Body::Paths { seq, paths } => paths::encode_paths(*seq, paths, &mut o)?,
+            Body::Cadence { max_silence_ms } => paths::encode_cadence(*max_silence_ms, &mut o)?,
         }
         Ok(o)
     }

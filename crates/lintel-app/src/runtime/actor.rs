@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lintel_core::connect::Identity;
+use lintel_core::connect::{Identity, local_caps};
 use lintel_core::leases::LeaseTable;
 use lintel_core::Event;
 use lintel_crypto::handshake::PairedPeers;
@@ -22,6 +22,7 @@ use crate::runtime::clipboard::ClipboardBridge;
 use crate::runtime::discovery::DiscoveredPeer;
 use crate::runtime::discovery_run::run_discovery;
 use crate::runtime::history::History;
+use crate::runtime::lanes::{Job, Lanes, Outcome};
 use crate::runtime::listen::LinkSender;
 use crate::runtime::net_if::{LocalInterface, pick_portal_ip};
 use crate::runtime::net_watch::{Network, scan_interfaces};
@@ -38,6 +39,7 @@ pub struct RuntimeActor {
     pub(crate) ifaces: Vec<LocalInterface>,
     pub(crate) tcp_port: u16,
     pub(crate) net: Network,
+    pub(crate) lanes: Lanes,
     pub(crate) peers: HashMap<[u8; 32], PeerHandle>,
     pub(crate) discovered: Vec<DiscoveredPeer>,
     pub(crate) clipboard: ClipboardBridge,
@@ -67,8 +69,9 @@ pub struct RuntimeActor {
     pub(crate) core_tx: mpsc::UnboundedSender<([u8; 32], Event)>,
     pub(crate) link_tx: LinkSender,
     pub(crate) sas_tx: mpsc::UnboundedSender<SasPrompt>,
+    pub(crate) dialed_tx: mpsc::UnboundedSender<(Job, Outcome)>,
     pub(crate) sized_tx: mpsc::UnboundedSender<(PathBuf, u64)>,
-    /// Paired peers on an IP link but not on Bluetooth, for the RFCOMM dialer.
+    /// Paired peers in use but not on Bluetooth, for the RFCOMM dialer.
     pub(crate) bt_wanted: watch::Sender<Vec<[u8; 32]>>,
 }
 
@@ -91,7 +94,8 @@ impl RuntimeActor {
         let group_id = Secret::<16>::random().map(|s| *s.expose()).unwrap_or([1; 16]);
         let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Lintel PC".into());
         let ctx = Arc::new(PairingContext {
-            keys, identity: Mutex::new(Identity { group_id, caps: 0, name: host }),
+            keys,
+            identity: Mutex::new(Identity { group_id, caps: local_caps(), name: host }),
             peers: Arc::new(Mutex::new(paired)), slots: Arc::new(HandshakeSlots::default()),
             mode: Arc::new(Mutex::new(PairingMode::default())), qr_offer: Arc::new(Mutex::new(None)),
             sas_gate: Semaphore::new(1), backoff: Mutex::default(), known_ips: Mutex::default(),
@@ -101,21 +105,22 @@ impl RuntimeActor {
         let (sas_tx, sas) = mpsc::unbounded_channel();
         let (clip_tx, clip) = mpsc::unbounded_channel();
         let (sized_tx, sized) = mpsc::unbounded_channel();
+        let (dialed_tx, dialed) = mpsc::unbounded_channel();
         let mut clipboard = ClipboardBridge::new(clip_tx);
         clipboard.set_enabled(store.prefs().clipboard);
         let portal = PortalManager::new(inbox.clone(), notify.clone());
         let history = History::load(store.beside("history.dpapi"));
         let actor = Self {
-            store, ctx, leases: Arc::default(), inbox, ifaces, tcp_port: 0, net: Network::default(),
+            store, ctx, leases: Arc::default(), inbox, ifaces, tcp_port: 0, net: Network::default(), lanes: Lanes::default(),
             peers: HashMap::new(), discovered: Vec::new(), clipboard,
             selected: None, tray: Vec::new(), history, held: None,
             regroup: false, choice: Default::default(), qr_payload: None,
             qr_expires: None, sas: None, sas_dial: None, dial_seq: 0, offers: VecDeque::new(), portal,
             active_sheet: Sheet::None, sheet_request: None, sheet_seq: 0, save_failed: false,
-            model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx,
+            model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx, dialed_tx,
             bt_wanted: watch::channel(Vec::new()).0,
         };
-        (actor, Inbound { core, link, sas, clip, sized })
+        (actor, Inbound { core, link, sas, clip, sized, dialed })
     }
 
     pub async fn run(
@@ -152,14 +157,16 @@ impl RuntimeActor {
             tokio::select! {
                 cmd = cmd_rx.recv() => { let Some(cmd) = cmd else { break }; actor.on_command(cmd).await; }
                 Some((peer_key, ev)) = rx.core.recv() => actor.on_core_event(peer_key, ev),
-                Some((link, origin)) = rx.link.recv() => actor.on_link(link, origin).await,
+                Some((link, origin, local_ip)) = rx.link.recv() => actor.on_link_from(link, origin, local_ip).await,
                 Some(scan) = scans.recv() => actor.sync_interfaces(scan),
                 Some(prompt) = rx.sas.recv() => actor.on_sas_prompt(prompt),
                 Ok(()) = disc_rx.changed() => {
                     actor.discovered = disc_rx.borrow_and_update().clone();
+                    actor.dial_lanes();
                     actor.publish();
                 }
                 Some((k, b)) = rx.clip.recv() => actor.on_local_clip(k, b),
+                Some((job, outcome)) = rx.dialed.recv() => actor.on_dialed(job, outcome),
                 Some((path, bytes)) = rx.sized.recv() => actor.on_sized(&path, bytes),
                 _ = tick.tick() => actor.on_tick().await,
             }
@@ -168,11 +175,11 @@ impl RuntimeActor {
     }
 
     pub(crate) fn bluetooth_wanted(&self) -> Vec<[u8; 32]> {
-        // Never first: the phone stops dialing IP once it holds any link.
+        // Not first, unless a transfer has lost every lane and waits.
         let wants = |key: &[u8; 32]| {
             self.peers.get(key).is_some_and(|p| {
                 let radio = |r: &(Channel, u32)| r.0 == Channel::Bluetooth;
-                !p.routes.iter().any(radio) && p.routes.iter().any(|r| !radio(r))
+                !p.routes.iter().any(radio) && (!p.routes.is_empty() || p.active_transfer.is_some())
             })
         };
         self.store.peers().iter().map(|p| p.static_key).filter(|k| wants(k)).collect()
@@ -180,6 +187,7 @@ impl RuntimeActor {
 
     async fn on_tick(&mut self) {
         self.expire_clip();
+        self.dial_lanes();
         let relinking = self.sync_consent();
         let wanted = self.bluetooth_wanted();
         self.bt_wanted.send_if_modified(|old| {

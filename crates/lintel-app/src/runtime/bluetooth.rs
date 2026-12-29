@@ -5,6 +5,8 @@
 
 pub(crate) mod ffi;
 pub(crate) mod pump;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 use std::io;
@@ -115,10 +117,10 @@ async fn listen(
                             Err(_) => { backoff.record_failure(address, Instant::now()); }
                             Ok(_) => backoff.record_success(&address),
                         }
-                        if let Ok(pair) = done {
+                        if let Ok((link, origin)) = done {
                             // Only an authenticated link may claim the address.
                             keep(&live, address, alive);
-                            let _ = link_tx.send(pair);
+                            let _ = link_tx.send((link, origin, None));
                         }
                     });
                 }
@@ -197,13 +199,13 @@ async fn attempt(
         return false;
     };
     keep(live, address, alive);
-    link_tx.send((link, LinkOrigin::Ik)).is_ok()
+    link_tx.send((link, LinkOrigin::Ik, None)).is_ok()
 }
 
 async fn dial(
     ctx: Arc<PairingContext>,
     link_tx: LinkSender,
-    watched: watch::Receiver<Vec<[u8; 32]>>,
+    mut watched: watch::Receiver<Vec<[u8; 32]>>,
     live: Live,
 ) {
     let mut plan = DialPlan::default();
@@ -211,11 +213,9 @@ async fn dial(
     let mut tick = tokio::time::interval(DIAL_TICK);
     loop {
         tokio::select! {
-            _ = tick.tick() => {
+            changed = watched.changed() => if changed.is_ok() { tick.reset_immediately() } else { return },
+            _ = tick.tick(), if !watched.borrow().is_empty() => {
                 let wanted = watched.borrow().clone();
-                if wanted.is_empty() {
-                    continue;
-                }
                 for address in off_runtime(ffi::paired_devices).await.unwrap_or_default() {
                     if is_live(&live, address) {
                         continue;

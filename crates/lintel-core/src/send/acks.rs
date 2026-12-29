@@ -3,7 +3,6 @@ use lintel_proto::resume::LEAF_SIZE;
 use super::{Phase, Sender, WHOLE_TRANSFER};
 use crate::error::CoreError;
 use crate::events::{Event, Events};
-use crate::integrity::leaf_range;
 use crate::scheduler::{Scheduler, Span};
 use crate::session::{LinkId, Outbox};
 use crate::wire::{Body, Done, Message, ack};
@@ -106,21 +105,51 @@ impl Sender {
                 if partial || offset.checked_add(len).is_none_or(|end| end > size) {
                     return Err(Self::violation());
                 }
+                // Digests cover whole leaves, so `ACK(2)` and `ACK(3)` do too.
+                // Anything finer would only cut the queues into crumbs.
+                let leaves = offset.is_multiple_of(LEAF_SIZE)
+                    && len > 0
+                    && ((offset + len).is_multiple_of(LEAF_SIZE) || offset + len == size);
+                if matches!(status, ack::VERIFIED | ack::RESEND)
+                    && (!leaves || (status == ack::RESEND && len > LEAF_SIZE))
+                {
+                    return Err(Self::violation());
+                }
                 let span = Span {
                     transfer: self.id,
                     file,
                     offset,
                     len,
                 };
+                let active = self.files.get(file as usize).is_some_and(|f| f.active);
+                let in_batch = self
+                    .batch
+                    .is_some_and(|(first, n)| file >= first && file < first.saturating_add(n));
                 match status {
-                    ack::STORED => sched.acked(span, self.now_hint(sched)),
-                    ack::VERIFIED => sched.cancel(span),
+                    // Bytes that were never queued or sent are not noted, so a
+                    // made-up `ACK(1)` cannot riddle the books with holes.
+                    ack::STORED => {
+                        if !sched.acked(link, span, self.now_hint(sched)) {
+                            return Ok(());
+                        }
+                    }
+                    ack::VERIFIED => {
+                        if !active && !in_batch {
+                            return Ok(());
+                        }
+                        sched.cancel(span);
+                    }
+                    // A late one must not undo what has been verified since.
+                    ack::RESEND if self.settled(file, offset, len) => return Ok(()),
                     ack::RESEND => {
                         sched.cancel(span);
                         sched.back_off(link);
                         sched.push_front(span);
                     }
                     _ => {
+                        if status == ack::COMMITTED && !active {
+                            return Ok(());
+                        }
                         self.finish(file, status == ack::COMMITTED, sched, events);
                         self.advance(Some(link), out);
                         return Ok(());
@@ -131,91 +160,30 @@ impl Sender {
         }
         Ok(())
     }
+}
 
-    /// Updates what the receiver holds and queues leaves that became whole.
-    fn note(&mut self, index: u32, offset: u64, len: u64, status: u8, events: &mut Events) {
-        let Some(file) = self.files.get_mut(index as usize) else {
-            return;
-        };
-        if status == ack::RESEND {
-            // A stale digest must not be resent ahead of the new bytes.
-            if len > 0 {
-                for leaf in offset / LEAF_SIZE..=(offset + len - 1) / LEAF_SIZE {
-                    file.digests.remove(&leaf);
-                }
-            }
-            file.stored.remove(offset, len);
-            file.verified.remove(offset, len);
-            return;
-        }
-        let new: u64 = file.stored.gaps(offset, len).iter().map(|g| g.1).sum();
-        file.stored.insert(offset, len);
-        if status == ack::VERIFIED {
-            file.verified.insert(offset, len);
-        }
-        self.progress(new, events);
-        if len > 0 {
-            for leaf in offset / LEAF_SIZE..=(offset + len - 1) / LEAF_SIZE {
-                self.queue_leaf(index, leaf);
-            }
-        }
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::walk::{Origin, Source};
+    use lintel_proto::RelPath;
 
-    fn progress(&mut self, new: u64, events: &mut Events) {
-        if new > 0 {
-            self.done += new;
-            let (transfer, done, total) = (self.id, self.done, self.total);
-            events.emit(Event::Progress {
-                transfer,
-                done,
-                total,
-            });
-        }
-    }
-
-    pub(super) fn queue_leaf(&mut self, index: u32, leaf: u64) {
-        let size = self.sources.get(index as usize).and_then(|s| s.file);
-        let Some(file) = self.files.get_mut(index as usize) else {
-            return;
+    #[test]
+    fn ignores_verified_and_committed_for_inactive_files() {
+        let size = LEAF_SIZE;
+        let src = Source {
+            rel: RelPath::parse("a.bin").unwrap(),
+            origin: Origin::Released,
+            file: Some((size, 0)),
         };
-        let whole = size
-            .and_then(|(size, _)| leaf_range(size, leaf))
-            .is_some_and(|(start, len)| file.stored.covers(start, len));
-        if file.active && !file.finished && whole && file.queued.insert(leaf) {
-            self.hash_queue.push_back((index, leaf));
-        }
-    }
-
-    fn finish(&mut self, index: u32, ok: bool, sched: &mut Scheduler, events: &mut Events) {
-        let Some(file) = self.files.get_mut(index as usize) else {
-            return;
-        };
-        if std::mem::replace(&mut file.finished, true) {
-            return;
-        }
-        file.digests.clear();
-        self.release_source(index);
-        let Some(file) = self.files.get_mut(index as usize) else {
-            return;
-        };
-        self.unfinished -= 1;
-        let size = self.sources[index as usize].file.map_or(0, |f| f.0);
-        let transfer = self.id;
-        // Already committed or skipped there: nothing left to move.
-        let left = file.stored.gaps(0, size).iter().map(|g| g.1).sum();
-        file.stored.insert(0, size);
-        self.progress(left, events);
-        sched.cancel(Span {
-            transfer,
-            file: index,
-            offset: 0,
-            len: size,
-        });
-        if ok {
-            events.emit(Event::FileVerified {
-                transfer,
-                file: index,
-            });
-        }
+        let mut sender = Sender::new(1, "t".into(), vec![src]);
+        let (mut sched, (mut events, mut rx), mut out) =
+            (Scheduler::default(), Events::new(), Outbox::default());
+        let verified = Message::new(1, 0, 0, Body::Ack { len: size, status: ack::VERIFIED });
+        let committed = Message::new(1, 0, 0, Body::Ack { len: size, status: ack::COMMITTED });
+        assert!(sender.on_message(1, &verified, &mut sched, &mut events, &mut out).is_ok());
+        assert!(sender.on_message(1, &committed, &mut sched, &mut events, &mut out).is_ok());
+        assert!(!sender.files[0].finished);
+        assert!(rx.try_recv().is_err());
     }
 }

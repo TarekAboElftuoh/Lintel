@@ -6,7 +6,7 @@
 use std::net::{IpAddr, SocketAddr};
 
 use socket2::{Domain, Protocol, Socket, Type};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 use crate::error::CoreError;
 
@@ -22,6 +22,19 @@ pub fn is_local(ip: IpAddr) -> bool {
                 || ((s[0] & 0xfe00) == 0xfc00 && s[..3] != [0xfd7a, 0x115c, 0xa1e0])
         }
     }
+}
+
+/// Local non-loopback unicast address (RFC1918, link-local, or non-Tailscale
+/// ULA) after unmapping `::ffff:0:0/96`. Used for `PATHS` validation.
+pub fn is_local_unicast(ip: IpAddr) -> bool {
+    let canon = ip.to_canonical();
+    !canon.is_loopback()
+        && !canon.is_unspecified()
+        && !canon.is_multicast()
+        && match canon {
+            IpAddr::V4(v4) => !v4.is_broadcast() && is_local(canon),
+            IpAddr::V6(_) => is_local(canon),
+        }
 }
 
 /// Listens on one local address, never `0.0.0.0` or `[::]`. On Windows the
@@ -55,6 +68,21 @@ pub async fn connect(addr: SocketAddr) -> Result<TcpStream, CoreError> {
         return Err(CoreError::NotLocal);
     }
     let stream = TcpStream::connect(addr).await?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
+}
+
+/// Binds a lane's own local source address before connecting (protocol §10).
+pub async fn connect_from(source: IpAddr, dest: SocketAddr) -> Result<TcpStream, CoreError> {
+    if !is_local(source) || !is_local(dest.ip()) || source.is_ipv4() != dest.is_ipv4() {
+        return Err(CoreError::NotLocal);
+    }
+    let socket = match dest {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    socket.bind(SocketAddr::new(source, 0))?;
+    let stream = socket.connect(dest).await?;
     stream.set_nodelay(true)?;
     Ok(stream)
 }

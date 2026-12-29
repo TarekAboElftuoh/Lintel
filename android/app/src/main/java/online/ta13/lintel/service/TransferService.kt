@@ -17,7 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import online.ta13.lintel.R
 
-/** Keeps transfers alive with the screen off. Holds locks only while running. */
+/** Keeps transfers alive with the screen off. Wake and Wi-Fi locks only while bytes are due. */
 class TransferService : Service() {
     /** Guards the three locks and [destroyed]; the engine renews from its own thread. */
     private val lockGuard = Any()
@@ -29,6 +29,11 @@ class TransferService : Service() {
     /** In-process hook for the engine; the service is not exported. */
     inner class LocalBinder : Binder() {
         fun renewWakeLock() = this@TransferService.renewWakeLock()
+        fun setBusy(busy: Boolean) {
+            synchronized(lockGuard) {
+                if (!destroyed) applyBusy(busy)
+            }
+        }
         fun setDiscovering(discovering: Boolean) {
             synchronized(lockGuard) {
                 if (!destroyed) this@TransferService.setDiscovering(discovering)
@@ -65,7 +70,7 @@ class TransferService : Service() {
     private fun applyLocks(intent: Intent?): Boolean = synchronized(lockGuard) {
         if (destroyed) return false
         try {
-            acquireTransferLocks()
+            applyBusy(intent?.getBooleanExtra(EXTRA_BUSY, false) == true)
             // A start without the extra leaves discovery as it is.
             if (intent?.hasExtra(EXTRA_DISCOVERING) == true) {
                 setDiscovering(intent.getBooleanExtra(EXTRA_DISCOVERING, false))
@@ -106,6 +111,11 @@ class TransferService : Service() {
             .build()
     }
 
+    /** Call with [lockGuard] held. Waiting for a transfer costs no lock. */
+    private fun applyBusy(busy: Boolean) {
+        if (busy) acquireTransferLocks() else releaseTransferLocks()
+    }
+
     /** Call with [lockGuard] held. Each lock is stored before it is acquired. */
     private fun acquireTransferLocks() {
         val wake = wakeLock ?: getSystemService(PowerManager::class.java)
@@ -144,6 +154,10 @@ class TransferService : Service() {
     /** Call with [lockGuard] held. */
     private fun releaseLocks() {
         setDiscovering(false)
+        releaseTransferLocks()
+    }
+
+    private fun releaseTransferLocks() {
         wifiLock?.let { if (it.isHeld) it.release() }
         wifiLock = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -159,14 +173,16 @@ class TransferService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val WAKE_TIMEOUT_MS = 10 * 60 * 1000L
         private const val EXTRA_DISCOVERING = "discovering"
+        private const val EXTRA_BUSY = "busy"
 
         /**
          * [discovering] null keeps the current discovery state. Returns false if the
          * system refused a start from the background.
          */
-        fun start(context: Context, discovering: Boolean? = null): Boolean = try {
+        fun start(context: Context, discovering: Boolean? = null, busy: Boolean = false): Boolean = try {
             val intent = Intent(context, TransferService::class.java)
             if (discovering != null) intent.putExtra(EXTRA_DISCOVERING, discovering)
+            intent.putExtra(EXTRA_BUSY, busy)
             ContextCompat.startForegroundService(context, intent)
             true
         } catch (_: IllegalStateException) {

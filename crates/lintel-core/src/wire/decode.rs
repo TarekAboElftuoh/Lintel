@@ -2,7 +2,7 @@
 
 use lintel_proto::{Frame, FrameType, TransportChannel};
 
-use super::{Body, Done, Hello, Message, WireEntry, ack};
+use super::{Body, Done, Hello, Message, WireEntry, ack, paths};
 use crate::error::CoreError;
 
 const BAD: CoreError = CoreError::Violation("malformed frame");
@@ -144,6 +144,14 @@ impl Message {
                     bytes: zeroize::Zeroizing::new(c.rest()),
                 }
             }
+            FrameType::Paths => {
+                let (seq, paths) = paths::decode_paths(std::mem::take(&mut c.0))?;
+                Body::Paths { seq, paths }
+            }
+            FrameType::Cadence => {
+                let max_silence_ms = paths::decode_cadence(std::mem::take(&mut c.0))?;
+                Body::Cadence { max_silence_ms }
+            }
         };
         if c.0.is_empty() { Ok(body) } else { Err(BAD) }
     }
@@ -158,6 +166,8 @@ impl Message {
                 | Body::Pong(_)
                 | Body::Abort { .. }
                 | Body::Error { .. }
+                | Body::Paths { .. }
+                | Body::Cadence { .. }
         ) || self.transfer != 0
     }
 
@@ -165,7 +175,12 @@ impl Message {
     fn unused_fields_are_zero(&self) -> bool {
         let (t, f, o) = (self.transfer == 0, self.file == 0, self.offset == 0);
         match &self.body {
-            Body::Hello(_) | Body::Credit { .. } | Body::Ping(_) | Body::Pong(_) => t && f && o,
+            Body::Hello(_)
+            | Body::Credit { .. }
+            | Body::Ping(_)
+            | Body::Pong(_)
+            | Body::Paths { .. }
+            | Body::Cadence { .. } => t && f && o,
             Body::Offer { .. } | Body::Accept { .. } | Body::Decline { .. } => f && o,
             Body::Abort { .. } => f && o,
             Body::Manifest(_) | Body::Error { .. } => o,

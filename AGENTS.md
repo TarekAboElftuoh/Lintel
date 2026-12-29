@@ -12,7 +12,7 @@
 
 ## Architecture Constraints (Non-Negotiable)
 - **Rust core**, from-scratch rewrite.
-- **100% offline**: zero internet usage, no telemetry, no cloud endpoints.
+- **100% offline**, except one signed update check that runs only when the user presses the button; no telemetry, no cloud endpoints.
 - **Multi-transport**: Wi-Fi LAN, USB/ADB/RNDIS, Wi-Fi Direct, Bluetooth RFCOMM with simultaneous bonding & single-channel failover.
 - **Encrypted local transfer** across Windows PC, Android, and companion Web portal.
 - Final architecture, security protocol, UI/UX framework, and TA13 Brand Kit identity owned by `Claude Opus 5.6`.

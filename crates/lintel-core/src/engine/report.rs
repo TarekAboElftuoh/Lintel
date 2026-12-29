@@ -16,7 +16,18 @@ pub(super) struct Meter {
 }
 
 impl Actor {
+    pub(super) fn bytes_moved(&mut self) {
+        self.lively_at = self.now();
+    }
+
     pub(super) fn liveness(&mut self, now: u64) {
+        let ports = &self.ports;
+        let unread = |link| ports.get(&link).is_some_and(|p| p.unread());
+        // What a silent link was asked to carry goes out on a healthy one too.
+        let lost = self.sched.mark_silent(now, unread) && self.sched.any_healthy();
+        if lost || self.resend_due {
+            self.resend_soon();
+        }
         for link in self.sched.dead(now) {
             // Judge silence only when nothing of it is waiting to be read.
             if self.ports.get(&link).is_some_and(|p| !p.unread()) {
@@ -75,6 +86,11 @@ impl Actor {
                 idle,
             });
         }
+        self.upkeep();
+    }
+
+    /// What must go on while nothing moves: key age and folder leases.
+    pub(super) fn upkeep(&mut self) {
         for (&link, port) in &mut self.ports {
             if port.rekey_due() {
                 let channel = port.kind;

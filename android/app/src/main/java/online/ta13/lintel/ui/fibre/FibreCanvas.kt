@@ -1,38 +1,23 @@
 package online.ta13.lintel.ui.fibre
 
-import android.content.Context
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 
 /**
- * Optical Fibers Compose Canvas (blueprint §3.2).
- * - Every frame while light or a device moves; 30 a second while strands only drift.
- * - Zero frames with animations off or in battery saver: the strands are there, but still.
- * - The tick is read ONLY in draw and placement, preventing any recomposition while flowing.
- * - Stops automatically below `Lifecycle.State.STARTED`.
+ * The fibres without OpenGL ES 3: built on the main thread, drawn by the window's own
+ * canvas. [FibreLayer] moves them. The tick is read ONLY in draw, so nothing recomposes.
  */
 @Composable
-fun FibreCanvas(state: FibreState, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+internal fun FibreCanvas(state: FibreState, modifier: Modifier = Modifier) {
     val geometry = remember { FibreGeometry() }
     val mesh = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) FibreMesh() else null }
     val lines = remember { if (mesh == null) FibreLines() else null }
@@ -48,23 +33,6 @@ fun FibreCanvas(state: FibreState, modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(lifecycleOwner, state.wakeToken) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Read again on every return: it may have been changed in the meantime.
-            state.resume(isReducedMotion(context))
-            var last = 0L
-            while (state.isBusy || state.isDrifting) {
-                if (!state.isBusy) delay(DRIFT_GAP_MS)
-                val now = withFrameNanos { it }
-                // Skip frames under 15 ms apart (~60 fps cap).
-                if (last != 0L && now - last < MIN_FRAME_NS) continue
-                state.step(if (last == 0L) FIRST_STEP else (now - last) / 1_000_000_000f)
-                last = now
-                state.frame = now
-            }
-        }
-    }
-
     // A layer of its own: a new frame then redraws the strands, not every word above them.
     Canvas(modifier = modifier.graphicsLayer()) {
         // Read tick strictly in draw phase so composition is never triggered.
@@ -77,18 +45,10 @@ fun FibreCanvas(state: FibreState, modifier: Modifier = Modifier) {
             mesh?.draw(target, geometry, tint, state.loose.rgb, density, paint)
             lines?.draw(target, geometry, tint, state.loose.rgb, density, paint)
         }
-        state.reportDrawMs((System.nanoTime() - started) / 1_000_000f)
+        val done = System.nanoTime()
+        state.load.note(late = (done - started) / 1_000_000f > SLOW_MS, done)
     }
 }
 
-private fun isReducedMotion(context: Context): Boolean = try {
-    val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    scale == 0f || context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-} catch (_: RuntimeException) {
-    false
-}
-
-private const val MIN_FRAME_NS = 15_000_000L
-private const val FIRST_STEP = 0.016f
-/** With the wait for the next display frame this comes to 30 frames a second. */
-private const val DRIFT_GAP_MS = 26L
+/** Three quarters of a frame at 60 a second. */
+private const val SLOW_MS = 12f

@@ -13,10 +13,13 @@ import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import online.ta13.lintel.share.ShareIntent
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** All Files Access (API 30+) and legacy storage (API 24-29) helpers for the dedicated `Lintel/` folder. */
 object StorageAccess {
     const val FOLDER_NAME = "Lintel"
+    /** Files still arriving; never browsed or sent. */
+    const val SPOOL_NAME = ".incoming"
     private const val PREFS = "lintel_storage"
     private const val KEY_PROMPTED = "all_files_prompted"
 
@@ -84,6 +87,40 @@ object StorageAccess {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Where received files wait until saved: inside `Lintel/` when we may write
+     * there, so that saving is a rename and not a second copy.
+     */
+    fun inboxDir(context: Context): File {
+        val beside = ensureLintelDir(context)?.let { File(it, SPOOL_NAME) }
+            ?.takeIf { (it.mkdir() || it.isDirectory) && !isSymlink(it) }
+        return beside ?: File(context.filesDir, "inbox").apply { mkdirs() }
+    }
+
+    private val oldSpoolsDropped = AtomicBoolean(false)
+    private val SPOOL_DIR_RE = Regex("""^\.spool-[0-9a-fA-F]{16}-[0-9a-fA-F]{16}$""")
+
+    /**
+     * Removes leftover `.spool-<16hex>-<16hex>` dirs in app-private `inbox/` off the UI thread,
+     * never following symlinks.
+     */
+    fun dropOldSpools(context: Context) {
+        if (!oldSpoolsDropped.compareAndSet(false, true)) return
+        File(context.filesDir, "inbox").listFiles()?.forEach { entry ->
+            if (SPOOL_DIR_RE.matches(entry.name) && !isSymlink(entry) && entry.isDirectory) {
+                deleteNoFollow(entry)
+            }
+        }
+    }
+
+    private fun deleteNoFollow(file: File) {
+        if (isSymlink(file)) return
+        if (file.isDirectory) {
+            file.listFiles()?.forEach(::deleteNoFollow)
+        }
+        runCatching { file.delete() }
     }
 
     fun isSymlink(file: File): Boolean = try {

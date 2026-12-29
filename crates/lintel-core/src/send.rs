@@ -4,6 +4,9 @@
 
 mod acks;
 mod hashing;
+mod note;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;

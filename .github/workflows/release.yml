@@ -1,0 +1,187 @@
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Check tag matches workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME.TrimStart('v')
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($tag -ne $ver) { throw "Tag v$tag != workspace version $ver" }
+      - name: Refuse a release without both update keys
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          foreach ($name in 'current.pub', 'next.pub') {
+            # Raw bytes: Get-Content would silently drop a byte order mark.
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "crates/lintel-update/keys/$name"))
+            $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+            if ($text -notmatch '\A[0-9a-fA-F]{64}(\r?\n)?\z') { throw "$name must hold 64 hex digits, no BOM (found 'unset' or malformed)" }
+          }
+      - name: Setup Rust GNU toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --component clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          gcc --version
+          windres --version
+      - name: Clippy & test workspace (locked)
+        shell: pwsh
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+  windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Setup Rust GNU toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+      - name: Build Windows x64 release (unsigned per D8)
+        shell: pwsh
+        run: cargo build -p lintel-app --release --locked
+      - name: Package standard exe & Portable zip (D3)
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_NAME.StartsWith("v")) { $env:GITHUB_REF_NAME } else { "v0.0.0-dev" }
+          New-Item -ItemType Directory -Force dist, stage-portable | Out-Null
+          $exe = "target/release/lintel-app.exe"
+          Copy-Item $exe "dist/Lintel-$tag-windows-x64.exe"
+          Copy-Item $exe "stage-portable/Lintel.exe"
+          Set-Content -Path "stage-portable/portable.marker" -Value "portable" -NoNewline
+          if (Test-Path LICENSE) { Copy-Item LICENSE "stage-portable/LICENSE" }
+          @"
+          Lintel Portable (Windows x64)
+          - Keep portable.marker beside Lintel.exe; all data stays in Lintel-data\.
+          - Vault keys (D3): set LINTEL_PORTABLE_PASSPHRASE for cross-PC passphrase encryption,
+            or leave unset to lock the vault to this Windows user via DPAPI. Plaintext is refused.
+          - Unsigned binary (D8): Windows SmartScreen may warn on first run.
+          "@ | Set-Content -Path "stage-portable/README-PORTABLE.txt"
+          # Smoke check: portable mode writes only inside Lintel-data\ beside the exe.
+          $p = Start-Process -FilePath "stage-portable/Lintel.exe" -ArgumentList "--smoke-check" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Portable smoke-check exited with $($p.ExitCode)" }
+          if (-not (Test-Path "stage-portable/Lintel-data/vault.dpapi")) { throw "Portable vault missing" }
+          Remove-Item -Recurse -Force "stage-portable/Lintel-data"
+          Compress-Archive -Path "stage-portable/*" -DestinationPath "dist/Lintel-$tag-windows-x64-portable.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: windows, path: "dist/*", if-no-files-found: error }
+
+  android:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "17" }
+      - name: Setup Android NDK 26.1 & Rust ARM64 target
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125" "build-tools;35.0.0" >/dev/null
+          rustup target add aarch64-linux-android
+      - name: Build 16 KB-aligned ARM64 liblintel_jni.so
+        shell: bash
+        run: |
+          NDK="$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/aarch64-linux-android24-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$NDK/llvm-ar"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build -p lintel-jni --target aarch64-linux-android --profile release-android --locked
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release-android/liblintel_jni.so android/app/src/main/jniLibs/arm64-v8a/
+      - name: Test, lint, and assemble release APK
+        working-directory: android
+        run: ./gradlew testReleaseUnitTest lintRelease assembleRelease --no-daemon
+      - name: Sign release APK with GitHub Secrets (D2)
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" == v* ]] || TAG="v0.0.0-dev"
+          mkdir -p dist
+          KS="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="$RUNNER_TEMP/aligned.apk"
+          OUT="dist/Lintel-$TAG-android-arm64.apk"
+          "$BT/zipalign" -p -f -v 4 "$UNSIGNED" "$ALIGNED" >/dev/null
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "${KEY_ALIAS:-lintel}" \
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$OUT" "$ALIGNED"
+          "$BT/apksigner" verify --verbose --print-certs "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: android, path: "dist/*", if-no-files-found: error }
+
+  draft:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: dist, merge-multiple: true }
+      - name: Generate SHA256SUMS.txt & draft manifest.json (D4 local Ed25519 signing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum Lintel-* > SHA256SUMS.txt)
+          python3 - "${GITHUB_REF_NAME}" <<'PY'
+          import hashlib, json, os, sys, datetime
+          tag = sys.argv[1].lstrip("v")
+          parts = (tag.split(".") + ["0", "0", "0"])[:3]
+          build = int(parts[0]) * 1_000_000 + int(parts[1]) * 1_000 + int(parts[2])
+          files = []
+          for name in sorted(os.listdir("dist")):
+              if not name.startswith("Lintel-"): continue
+              p = os.path.join("dist", name)
+              h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+              target = "android-arm64" if name.endswith(".apk") else "windows-x64"
+              kind = "apk" if name.endswith(".apk") else ("portable-zip" if name.endswith(".zip") else "exe")
+              files.append({"target": target, "kind": kind, "name": name, "size": os.path.getsize(p), "sha256": h})
+          m = {"schema": 1, "app": "online.ta13.lintel", "version": tag, "build": build,
+               "released": datetime.date.today().isoformat(), "files": files}
+          open("dist/manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
+          PY
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "dist/*" }
+      - name: Create Draft GitHub Release (sign manifest.json locally per D4 before publishing)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --draft --verify-tag --generate-notes \
+            --notes "Draft release. Sign manifest.json locally with Ed25519 (D4) before publishing. Note: Android release key (D2) requires one uninstall from v1.0.0 debug APK; Windows exe is unsigned (D8)."

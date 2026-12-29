@@ -76,6 +76,17 @@ fn only_physical_lan_adapters_and_their_subnets_qualify() {
     assert!(lan.on_link("192.168.1.200".parse().unwrap()));
     assert!(!lan.on_link("192.168.2.200".parse().unwrap()));
     assert!(!lan.on_link("10.0.0.1".parse().unwrap()));
+    // Reject self-IP, loopback, IPv4 network (host == 0), and subnet broadcast (host == all-1s).
+    for bad in [
+        "192.168.1.10", "::ffff:192.168.1.10", "127.0.0.1", "::1",
+        "::ffff:127.0.0.1", "192.168.1.0", "192.168.1.255",
+    ] {
+        assert!(!lan.on_link(bad.parse().unwrap()), "{bad}");
+    }
+    // RFC 3021 /31 point-to-point allows the other address, still rejects self.
+    let p2p = iface([192, 168, 1, 10], 31);
+    assert!(p2p.on_link("192.168.1.11".parse().unwrap()));
+    assert!(!p2p.on_link("192.168.1.10".parse().unwrap()));
 }
 
 fn iface(ip: [u8; 4], prefix: u8) -> LocalInterface {

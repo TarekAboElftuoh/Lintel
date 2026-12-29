@@ -38,11 +38,14 @@ export component MainWindow inherits Window {
         y: 0px;
         width: root.width;
         height: root.height;
-        TopBar { }
+        // Kept as pictures until something in them changes: the light under
+        // them asks for a new frame up to 120 times a second.
+        TopBar { cache-rendering-hint: true; }
         stage := Stage {
             vertical-stretch: 1;
             window-width: root.width;
             window-height: root.height;
+            cache-rendering-hint: true;
         }
         Dock {
             inset: Theme.inset(root.width);
@@ -57,5 +60,5 @@ export component MainWindow inherits Window {
     if AppState.sheet == Sheet.receive: ReceiveSheet { }
     if AppState.sheet == Sheet.browse: BrowseSheet { }
 
-    WindowControls { x: root.width - self.width; y: 0px; width: self.preferred-width; height: Theme.bar; }
+    WindowControls { cache-rendering-hint: true; x: root.width - self.width; y: 0px; width: self.preferred-width; height: Theme.bar; }
 }

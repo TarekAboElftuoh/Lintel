@@ -100,16 +100,29 @@ internal fun EngineController.onFileReady(session: EngineSession, e: JniEvent.Fi
     io.execute {
         var target: ReceiveTarget? = null
         var skipped = false
+        var moved = false
         val descriptor = try {
             target = writer.create(e.path)
             skipped = target == null
-            target?.let(writer::open)
+            moved = target?.movePath?.let { session.command(JniCodec.moveFile(e.transfer, e.file, it)) } == true
+            target?.takeUnless { moved }?.let(writer::open)
         } catch (_: Exception) {
             // Any provider failure: reported as a disk error below.
             null
         }
         main.post {
             val made = target
+            if (moved && made != null) {
+                // Saved already; `onFileSaved` deletes it if the transfer was cancelled.
+                if (incoming === receive) {
+                    receive.targets[e.file] = made
+                    onFileSaved(JniEvent.FileSaved(e.transfer, e.file, true))
+                } else {
+                    io.execute { writer.finish(made, false) }
+                }
+                finishIncoming(session)
+                return@post
+            }
             if (descriptor != null && made != null && incoming === receive && !receive.cancelled) {
                 receive.targets[e.file] = made
                 val result = NativeBridge.openFd(session.native, e.transfer.toUInt(), e.file.toUInt(), descriptor, true)
