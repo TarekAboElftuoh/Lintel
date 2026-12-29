@@ -1,0 +1,153 @@
+//! The Win32 side: a message-only window that hears about copies, and one write.
+
+use std::ptr;
+use std::time::Duration;
+
+use super::*;
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::DataExchange::{
+    AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
+    IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
+};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
+use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    HWND_MESSAGE, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage,
+    WM_CLIPBOARDUPDATE, WM_CLOSE, WM_DESTROY, WM_TIMER, WNDCLASSW,
+};
+use windows::core::{PCWSTR, w};
+
+fn reg_fmt(name: &str) -> u32 {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { RegisterClipboardFormatW(PCWSTR(wide.as_ptr())) }
+}
+
+fn read_dword(fmt: u32) -> Option<u32> {
+    if fmt == 0 || unsafe { IsClipboardFormatAvailable(fmt) }.is_err() { return None; }
+    let hglobal = HGLOBAL(unsafe { GetClipboardData(fmt) }.ok()?.0);
+    let p = unsafe { GlobalLock(hglobal) };
+    if p.is_null() { return None; }
+    let val = (unsafe { GlobalSize(hglobal) } >= 4).then(|| unsafe { ptr::read_unaligned(p.cast()) });
+    let _ = unsafe { GlobalUnlock(hglobal) };
+    val
+}
+
+struct Guard;
+impl Drop for Guard { fn drop(&mut self) { let _ = unsafe { CloseClipboard() }; } }
+
+/// The app that copied may still hold the clipboard for a moment.
+fn open() -> Option<Guard> {
+    for _ in 0..8 {
+        if unsafe { OpenClipboard(None) }.is_ok() { return Some(Guard); }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    None
+}
+
+fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    let _guard = open()?;
+    let (f_ex, f_ig, f_hi) = (reg_fmt(EXCLUDE_MONITOR_FORMAT), reg_fmt(CLIPBOARD_VIEWER_IGNORE_FORMAT), reg_fmt(CAN_INCLUDE_HISTORY_FORMAT));
+    let snap = ExclusionSnapshot {
+        exclude_monitor: f_ex != 0 && unsafe { IsClipboardFormatAvailable(f_ex) }.is_ok(),
+        viewer_ignore: f_ig != 0 && unsafe { IsClipboardFormatAvailable(f_ig) }.is_ok(),
+        can_include_history: read_dword(f_hi),
+    };
+    if should_exclude(&snap) { return None; }
+    let cf = u32::from(CF_UNICODETEXT.0);
+    if unsafe { IsClipboardFormatAvailable(cf) }.is_err() { return None; }
+    let hglobal = HGLOBAL(unsafe { GetClipboardData(cf) }.ok()?.0);
+    let p = unsafe { GlobalLock(hglobal) };
+    if p.is_null() { return None; }
+    // Far too long already in UTF-16: do not even copy it.
+    if unsafe { GlobalSize(hglobal) } > (MAX_CLIP_BYTES + 1) * 2 {
+        let _ = unsafe { GlobalUnlock(hglobal) };
+        return None;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(p.cast::<u16>(), GlobalSize(hglobal) / 2) };
+    let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+    let utf8 = Zeroizing::new(String::from_utf16_lossy(&slice[..end]).into_bytes());
+    let _ = unsafe { GlobalUnlock(hglobal) };
+    may_sync(CLIP_TEXT, &utf8).then_some((CLIP_TEXT, utf8))
+}
+
+/// Hands a copy of `raw` to the open clipboard.
+fn put(fmt: u32, raw: &[u8]) -> bool {
+    if fmt == 0 { return false; }
+    let Ok(hglobal) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, raw.len()) }) else { return false };
+    let p = unsafe { GlobalLock(hglobal) };
+    if !p.is_null() {
+        unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), p.cast::<u8>(), raw.len()) };
+        let _ = unsafe { GlobalUnlock(hglobal) };
+        // The clipboard owns the memory once this succeeds.
+        if unsafe { SetClipboardData(fmt, Some(HANDLE(hglobal.0))) }.is_ok() { return true; }
+    }
+    let _ = unsafe { GlobalFree(Some(hglobal)) };
+    false
+}
+
+/// Kept out of Windows' clipboard history and cloud clipboard: the text came
+/// over an offline link and must not leave through either.
+pub fn write_text(utf8: &[u8]) {
+    let Ok(text) = std::str::from_utf8(utf8) else { return };
+    let mut raw = Zeroizing::new(Vec::with_capacity((text.len() + 1) * 2));
+    for unit in text.encode_utf16().chain(std::iter::once(0)) { raw.extend_from_slice(&unit.to_ne_bytes()); }
+    let Some(_guard) = open() else { return };
+    if unsafe { EmptyClipboard() }.is_err() { return; }
+    for name in [CAN_INCLUDE_HISTORY_FORMAT, CAN_UPLOAD_CLOUD_FORMAT] { put(reg_fmt(name), &0u32.to_ne_bytes()); }
+    put(u32::from(CF_UNICODETEXT.0), &raw);
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_CLOSE => {
+            let _ = unsafe { RemoveClipboardFormatListener(hwnd) };
+            let _ = unsafe { DestroyWindow(hwnd) };
+            LRESULT(0)
+        }
+        WM_DESTROY => { unsafe { PostQuitMessage(0) }; LRESULT(0) }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
+
+pub fn stop_watcher_hwnd(raw: isize) {
+    let _ = unsafe { PostMessageW(Some(HWND(raw as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+}
+
+const QUIET_TIMER: usize = 1;
+const QUIET_MS: u32 = 150;
+
+pub fn run_watcher(
+    enabled: Arc<AtomicBool>,
+    tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>,
+    hwnd_tx: std::sync::mpsc::SyncSender<isize>,
+) {
+    let cls = w!("LintelClipboardWatcher");
+    let wc = WNDCLASSW { lpfnWndProc: Some(wnd_proc), lpszClassName: cls, ..Default::default() };
+    unsafe { RegisterClassW(&wc) };
+    let Ok(hwnd) = (unsafe {
+        CreateWindowExW(Default::default(), cls, PCWSTR::null(), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
+    }) else { let _ = hwnd_tx.send(0); return; };
+    if unsafe { AddClipboardFormatListener(hwnd) }.is_err() {
+        let _ = unsafe { DestroyWindow(hwnd) };
+        let _ = hwnd_tx.send(0);
+        return;
+    }
+    let _ = hwnd_tx.send(hwnd.0 as isize);
+    let mut msg = MSG::default();
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        // Opening the clipboard at once makes the copying app's own next step fail.
+        // Every update starts the wait again, so only the last one is read.
+        if msg.message == WM_CLIPBOARDUPDATE {
+            unsafe { SetTimer(Some(hwnd), QUIET_TIMER, QUIET_MS, None) };
+        } else if msg.message == WM_TIMER && msg.wParam.0 == QUIET_TIMER {
+            let _ = unsafe { KillTimer(Some(hwnd), QUIET_TIMER) };
+            if enabled.load(Ordering::SeqCst) && let Some(item) = read_payload() { let _ = tx.send(item); }
+        }
+        let _ = unsafe { TranslateMessage(&msg) };
+        unsafe { DispatchMessageW(&msg) };
+    }
+}

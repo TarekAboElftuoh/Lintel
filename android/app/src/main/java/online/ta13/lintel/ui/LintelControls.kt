@@ -52,7 +52,7 @@ fun LintelLogoMark(modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(R.drawable.ic_lintel),
         contentDescription = null,
-        modifier = modifier.size(28.dp),
+        modifier = modifier.size(26.dp),
     )
 }
 
@@ -98,12 +98,12 @@ fun PrimaryButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 28.dp, vertical = LintelSpace.M),
+            .padding(horizontal = LintelSpace.Xl, vertical = LintelSpace.S),
         contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) LintelIcon(icon, fg)
-            BasicText(text = label, style = LintelType.body(color = fg, weight = FontWeight.Bold))
+        Row(horizontalArrangement = Arrangement.spacedBy(LintelSpace.S), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) LintelIcon(icon, fg, size = 18.dp)
+            BasicText(text = label, style = LintelType.body(color = fg, weight = FontWeight.Bold, size = 14.sp))
         }
     }
 }
@@ -132,7 +132,7 @@ fun SecondaryButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .widthIn(min = 64.dp)
+            .widthIn(min = 88.dp)
             .heightIn(min = LintelSize.PrimaryHeight)
             .clip(shape)
             .background(fillColor)

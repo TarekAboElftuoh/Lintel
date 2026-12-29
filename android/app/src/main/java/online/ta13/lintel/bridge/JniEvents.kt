@@ -25,8 +25,8 @@ sealed interface JniEvent {
     data class FileFailed(val transfer: Int, val file: Int, val code: Int, val path: String) : JniEvent
     data class Complete(val transfer: Int) : JniEvent
     data class TransferFailed(val transfer: Int, val code: Int) : JniEvent
-    /** Clipboard sync is not wired, so the text is never copied out of the buffer. */
-    data class Clip(val kind: Int) : JniEvent
+    /** Not a data class: nothing may print [bytes]. Too long to sync arrives empty. */
+    class Clip(val kind: Int, val bytes: ByteArray) : JniEvent
     data class Listening(val request: Int, val port: Int) : JniEvent
     data class SendStarted(val request: Int, val transfer: Int) : JniEvent
     data class RequestFailed(val request: Int) : JniEvent
@@ -72,7 +72,13 @@ sealed interface JniEvent {
             }
             10 -> Complete(b.int)
             11 -> TransferFailed(b.int, b.u16())
-            12 -> Clip(b.u8()).also { b.position(b.limit()) }
+            12 -> {
+                val kind = b.u8()
+                val fits = b.remaining() <= ClipGuard.MAX_BYTES
+                val bytes = ByteArray(if (fits) b.remaining() else 0).also { b.get(it) }
+                b.position(b.limit())
+                Clip(kind, bytes)
+            }
             13 -> Listening(b.int, b.u16())
             14 -> SendStarted(b.int, b.int)
             15 -> RequestFailed(b.int)

@@ -1,18 +1,20 @@
-//! Opt-in Windows OS clipboard bridge with zeroization and exclusion filtering.
-//! Received bytes stay `Zeroizing<Vec<u8>>` until written to the OS clipboard
-//! and wiped on drop; watcher runs ONLY when `receive-clipboard` is enabled.
+//! Opt-in clipboard sync: text only, size-capped, and never logged or stored.
+//! Nothing is read or written while it is off. Received bytes stay `Zeroizing`
+//! until they are on the OS clipboard, and are wiped on drop.
 
+use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 pub const CLIP_TEXT: u8 = 1;
-pub const CLIP_PNG: u8 = 2;
-pub const MAX_CLIP_BYTES: usize = 1 << 20;
+/// UTF-8 bytes. The same on Android, where a longer text may not fit through Binder.
+pub const MAX_CLIP_BYTES: usize = 128 * 1024;
 pub const EXCLUDE_MONITOR_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
 pub const CAN_INCLUDE_HISTORY_FORMAT: &str = "CanIncludeInClipboardHistory";
+pub const CAN_UPLOAD_CLOUD_FORMAT: &str = "CanUploadToCloudClipboard";
 pub const CLIPBOARD_VIEWER_IGNORE_FORMAT: &str = "Clipboard Viewer Ignore";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,9 +29,36 @@ pub fn should_exclude(snap: &ExclusionSnapshot) -> bool {
     snap.exclude_monitor || snap.viewer_ignore || snap.can_include_history == Some(0)
 }
 
+/// What may cross in either direction: UTF-8 text within the cap. A NUL would
+/// cut the text short on Windows, so the two sides would no longer agree.
+pub fn may_sync(kind: u8, bytes: &[u8]) -> bool {
+    kind == CLIP_TEXT
+        && (1..=MAX_CLIP_BYTES).contains(&bytes.len())
+        && !bytes.contains(&0)
+        && std::str::from_utf8(bytes).is_ok()
+}
+
+/// Remembers which text both sides hold, as a keyed hash and never as text.
+/// Whatever arrived is not sent back, and whatever was sent is not applied.
+#[derive(Default)]
+struct EchoGuard {
+    key: RandomState,
+    shared: Option<u64>,
+}
+
+impl EchoGuard {
+    fn knows(&self, peer: &[u8; 32], text: &[u8]) -> bool {
+        self.shared == Some(self.key.hash_one((peer, text)))
+    }
+
+    fn remember(&mut self, peer: &[u8; 32], text: &[u8]) {
+        self.shared = Some(self.key.hash_one((peer, text)));
+    }
+}
+
 pub struct ClipboardBridge {
     enabled: Arc<AtomicBool>,
-    last_written_seq: Arc<AtomicU32>,
+    guard: EchoGuard,
     tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>,
     #[cfg(windows)]
     watcher_hwnd: Option<isize>,
@@ -40,7 +69,7 @@ impl ClipboardBridge {
     pub fn new(tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>) -> Self {
         Self {
             enabled: Arc::new(AtomicBool::new(false)),
-            last_written_seq: Arc::new(AtomicU32::new(0)),
+            guard: EchoGuard::default(),
             tx,
             #[cfg(windows)]
             watcher_hwnd: None,
@@ -50,27 +79,44 @@ impl ClipboardBridge {
 
     pub fn set_enabled(&mut self, enable: bool) {
         let was = self.enabled.swap(enable, Ordering::SeqCst);
-        if enable && !was { self.start_watcher(); } else if !enable && was { self.stop_watcher(); }
+        if enable && !was {
+            self.start_watcher();
+        } else if !enable && was {
+            self.stop_watcher();
+            self.guard.shared = None;
+        }
     }
 
-    pub fn apply_remote(&self, kind: u8, bytes: Zeroizing<Vec<u8>>) {
-        if !self.enabled.load(Ordering::SeqCst) || bytes.is_empty() || bytes.len() > MAX_CLIP_BYTES {
-            drop(bytes);
-            return;
+    /// Whether text copied here may go to `peer` now: allowed, and news to it.
+    pub fn may_send(&self, peer: &[u8; 32], kind: u8, bytes: &[u8]) -> bool {
+        self.enabled.load(Ordering::SeqCst) && may_sync(kind, bytes) && !self.guard.knows(peer, bytes)
+    }
+
+    pub fn sent(&mut self, peer: &[u8; 32], bytes: &[u8]) {
+        self.guard.remember(peer, bytes);
+    }
+
+    /// Puts text from `peer` on the clipboard. Returns whether it was taken.
+    pub fn apply_remote(&mut self, peer: &[u8; 32], kind: u8, bytes: &Zeroizing<Vec<u8>>) -> bool {
+        // The same test as for sending: on, valid, and not what we sent.
+        if !self.may_send(peer, kind, bytes) {
+            return false;
         }
+        // Before the write: the watcher may report it at once.
+        self.guard.remember(peer, bytes);
+        // A test must not replace what its user has copied.
         #[cfg(windows)]
-        if let Some(seq) = win::write_clipboard(kind, bytes) { self.last_written_seq.store(seq, Ordering::SeqCst); }
-        #[cfg(not(windows))]
-        let _ = (kind, bytes);
+        if !cfg!(test) { win::write_text(bytes); }
+        true
     }
 
     fn start_watcher(&mut self) {
         #[cfg(windows)]
         {
             let (hwnd_tx, hwnd_rx) = std::sync::mpsc::sync_channel::<isize>(1);
-            let (en, seq, tx) = (self.enabled.clone(), self.last_written_seq.clone(), self.tx.clone());
+            let (en, tx) = (self.enabled.clone(), self.tx.clone());
             self.watcher_thread = std::thread::Builder::new().name("lintel-clipboard".into())
-                .spawn(move || win::run_watcher(en, seq, tx, hwnd_tx)).ok();
+                .spawn(move || win::run_watcher(en, tx, hwnd_tx)).ok();
             self.watcher_hwnd = hwnd_rx.recv().ok().filter(|&h| h != 0);
         }
     }
@@ -87,144 +133,97 @@ impl Drop for ClipboardBridge {
 }
 
 #[cfg(windows)]
-mod win {
-    use super::*;
-    use std::ptr;
-    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::DataExchange::{
-        AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
-        GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
-        RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
-    };
-    use windows::Win32::System::Memory::{
-        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
-    };
-    use windows::Win32::System::Ole::CF_UNICODETEXT;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-        HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage,
-        WM_CLIPBOARDUPDATE, WM_CLOSE, WM_DESTROY, WNDCLASSW,
-    };
-    use windows::core::{PCWSTR, w};
-
-    fn reg_fmt(name: &str) -> u32 {
-        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe { RegisterClipboardFormatW(PCWSTR(wide.as_ptr())) }
-    }
-
-    fn read_dword(fmt: u32) -> Option<u32> {
-        if fmt == 0 || unsafe { IsClipboardFormatAvailable(fmt) }.is_err() { return None; }
-        let hglobal = HGLOBAL(unsafe { GetClipboardData(fmt) }.ok()?.0);
-        let p = unsafe { GlobalLock(hglobal) };
-        if p.is_null() { return None; }
-        let val = (unsafe { GlobalSize(hglobal) } >= 4).then(|| unsafe { ptr::read_unaligned(p.cast()) });
-        let _ = unsafe { GlobalUnlock(hglobal) };
-        val
-    }
-
-    fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
-        unsafe { OpenClipboard(None) }.ok()?;
-        struct Guard;
-        impl Drop for Guard { fn drop(&mut self) { let _ = unsafe { CloseClipboard() }; } }
-        let _guard = Guard;
-        let (f_ex, f_ig, f_hi) = (reg_fmt(EXCLUDE_MONITOR_FORMAT), reg_fmt(CLIPBOARD_VIEWER_IGNORE_FORMAT), reg_fmt(CAN_INCLUDE_HISTORY_FORMAT));
-        let snap = ExclusionSnapshot {
-            exclude_monitor: f_ex != 0 && unsafe { IsClipboardFormatAvailable(f_ex) }.is_ok(),
-            viewer_ignore: f_ig != 0 && unsafe { IsClipboardFormatAvailable(f_ig) }.is_ok(),
-            can_include_history: read_dword(f_hi),
-        };
-        if should_exclude(&snap) { return None; }
-        let cf = u32::from(CF_UNICODETEXT.0);
-        if unsafe { IsClipboardFormatAvailable(cf) }.is_err() { return None; }
-        let hglobal = HGLOBAL(unsafe { GetClipboardData(cf) }.ok()?.0);
-        let p = unsafe { GlobalLock(hglobal) };
-        if p.is_null() { return None; }
-        let slice = unsafe { std::slice::from_raw_parts(p.cast::<u16>(), GlobalSize(hglobal) / 2) };
-        let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-        let utf8 = Zeroizing::new(String::from_utf16_lossy(&slice[..end]).into_bytes());
-        let _ = unsafe { GlobalUnlock(hglobal) };
-        (!utf8.is_empty() && utf8.len() <= MAX_CLIP_BYTES).then_some((CLIP_TEXT, utf8))
-    }
-
-    pub fn write_clipboard(kind: u8, bytes: Zeroizing<Vec<u8>>) -> Option<u32> {
-        let (fmt, raw): (u32, Zeroizing<Vec<u8>>) = match kind {
-            CLIP_TEXT => {
-                let wide: Zeroizing<Vec<u16>> = Zeroizing::new(
-                    std::str::from_utf8(&bytes).ok()?.encode_utf16().chain(std::iter::once(0)).collect(),
-                );
-                let mut out = Zeroizing::new(Vec::with_capacity(wide.len() * 2));
-                for u in wide.iter() { out.extend_from_slice(&u.to_ne_bytes()); }
-                (u32::from(CF_UNICODETEXT.0), out)
-            }
-            CLIP_PNG => (reg_fmt("PNG"), bytes),
-            _ => return None,
-        };
-        if fmt == 0 || unsafe { OpenClipboard(None) }.is_err() { return None; }
-        let seq = (|| {
-            unsafe { EmptyClipboard() }.ok()?;
-            let hglobal = unsafe { GlobalAlloc(GMEM_MOVEABLE, raw.len()) }.ok()?;
-            let p = unsafe { GlobalLock(hglobal) };
-            if p.is_null() { let _ = unsafe { GlobalFree(Some(hglobal)) }; return None; }
-            unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), p.cast::<u8>(), raw.len()) };
-            let _ = unsafe { GlobalUnlock(hglobal) };
-            if unsafe { SetClipboardData(fmt, Some(HANDLE(hglobal.0))) }.is_err() {
-                let _ = unsafe { GlobalFree(Some(hglobal)) };
-                return None;
-            }
-            Some(unsafe { GetClipboardSequenceNumber() })
-        })();
-        let _ = unsafe { CloseClipboard() };
-        seq
-    }
-
-    unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-        match msg {
-            WM_CLOSE => {
-                let _ = unsafe { RemoveClipboardFormatListener(hwnd) };
-                let _ = unsafe { DestroyWindow(hwnd) };
-                LRESULT(0)
-            }
-            WM_DESTROY => { unsafe { PostQuitMessage(0) }; LRESULT(0) }
-            _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
-        }
-    }
-
-    pub fn stop_watcher_hwnd(raw: isize) {
-        let _ = unsafe { PostMessageW(Some(HWND(raw as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-    }
-
-    pub fn run_watcher(
-        enabled: Arc<AtomicBool>, last_seq: Arc<AtomicU32>,
-        tx: mpsc::UnboundedSender<(u8, Zeroizing<Vec<u8>>)>,
-        hwnd_tx: std::sync::mpsc::SyncSender<isize>,
-    ) {
-        let cls = w!("LintelClipboardWatcher");
-        let wc = WNDCLASSW { lpfnWndProc: Some(wnd_proc), lpszClassName: cls, ..Default::default() };
-        unsafe { RegisterClassW(&wc) };
-        let Ok(hwnd) = (unsafe {
-            CreateWindowExW(Default::default(), cls, PCWSTR::null(), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
-        }) else { let _ = hwnd_tx.send(0); return; };
-        if unsafe { AddClipboardFormatListener(hwnd) }.is_err() {
-            let _ = unsafe { DestroyWindow(hwnd) };
-            let _ = hwnd_tx.send(0);
-            return;
-        }
-        let _ = hwnd_tx.send(hwnd.0 as isize);
-        let mut msg = MSG::default();
-        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
-            if msg.message == WM_CLIPBOARDUPDATE && enabled.load(Ordering::SeqCst)
-                && unsafe { GetClipboardSequenceNumber() } != last_seq.load(Ordering::SeqCst)
-                && let Some(item) = read_payload()
-            { let _ = tx.send(item); }
-            let _ = unsafe { TranslateMessage(&msg) };
-            unsafe { DispatchMessageW(&msg) };
-        }
-    }
-}
+#[path = "clipboard_win.rs"]
+mod win;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const A: [u8; 32] = [1; 32];
+    const B: [u8; 32] = [2; 32];
+
+    fn bridge() -> ClipboardBridge {
+        ClipboardBridge::new(mpsc::unbounded_channel().0)
+    }
+
+    fn text(s: &str) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(s.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn nothing_crosses_until_it_is_turned_on() {
+        let mut clip = bridge();
+        assert!(!clip.may_send(&A, CLIP_TEXT, b"hi"));
+        assert!(!clip.apply_remote(&A, CLIP_TEXT, &text("hi")));
+        clip.enabled.store(true, Ordering::SeqCst);
+        assert!(clip.may_send(&A, CLIP_TEXT, b"hi"));
+        assert!(clip.apply_remote(&A, CLIP_TEXT, &text("hi")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_clip_is_taken_only_with_consent_and_from_the_chosen_device() {
+        use crate::port::{Channel, DeviceId};
+        use crate::runtime::tests_routing::actor;
+        let (mut a, _rx, dir) = actor("clip", &[A, B]);
+        a.ensure_engine(A, "a".into(), Channel::Wifi);
+        a.ensure_engine(B, "b".into(), Channel::Wifi);
+        a.selected = Some(DeviceId::Paired(A));
+        // As if on, but with no stored consent.
+        a.clipboard.enabled.store(true, Ordering::SeqCst);
+        let clip = || lintel_core::Event::Clip { kind: CLIP_TEXT, bytes: text("secret") };
+        assert!(!a.store.prefs().clipboard, "off until it is asked for");
+        a.on_core_event(A, clip());
+        assert!(a.clipboard.may_send(&A, CLIP_TEXT, b"secret"), "not taken");
+
+        let mut prefs = a.store.prefs().clone();
+        prefs.clipboard = true;
+        a.store.set_prefs(prefs).unwrap();
+        a.on_core_event(B, clip());
+        assert!(a.clipboard.may_send(&B, CLIP_TEXT, b"secret"), "not the chosen device");
+        a.on_core_event(A, clip());
+        assert!(!a.clipboard.may_send(&A, CLIP_TEXT, b"secret"), "taken, and never sent back");
+
+        // Just started: nothing is chosen yet, and one device is connected.
+        a.selected = None;
+        let up = |link| lintel_core::Event::LinkUp { link, channel: lintel_proto::TransportChannel::WifiLan };
+        a.on_core_event(B, up(1));
+        a.on_core_event(B, clip());
+        assert!(!a.clipboard.may_send(&B, CLIP_TEXT, b"secret"), "the only one counts as chosen");
+        // With two there is no telling which: neither is trusted with it.
+        a.on_core_event(A, up(2));
+        a.on_core_event(A, clip());
+        assert!(a.clipboard.may_send(&A, CLIP_TEXT, b"secret"));
+        // The text itself is nowhere in what the UI gets.
+        a.publish();
+        assert!(!format!("{:?}", a.model).contains("secret"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn synced_text_never_echoes() {
+        let mut clip = bridge();
+        clip.enabled.store(true, Ordering::SeqCst);
+        // Received, so the watcher's report of it is not sent back.
+        assert!(clip.apply_remote(&A, CLIP_TEXT, &text("from A")));
+        assert!(!clip.may_send(&A, CLIP_TEXT, b"from A"));
+        // Sent, so its return is not written again.
+        clip.sent(&A, b"from here");
+        assert!(!clip.apply_remote(&A, CLIP_TEXT, &text("from here")));
+        // Another device has not seen it, and older text is news again.
+        assert!(clip.may_send(&B, CLIP_TEXT, b"from here"));
+        assert!(clip.may_send(&A, CLIP_TEXT, b"from A"));
+    }
+
+    #[test]
+    fn only_bounded_plain_text_may_cross() {
+        assert!(may_sync(CLIP_TEXT, "نص".as_bytes()));
+        assert!(may_sync(CLIP_TEXT, &vec![b'a'; MAX_CLIP_BYTES]));
+        assert!(!may_sync(CLIP_TEXT, &vec![b'a'; MAX_CLIP_BYTES + 1]));
+        assert!(!may_sync(CLIP_TEXT, b"") && !may_sync(CLIP_TEXT, b"a\0b"));
+        assert!(!may_sync(CLIP_TEXT, &[0xff, 0xfe]));
+        assert!(!may_sync(2, b"\x89PNG\r\n\x1a\n"), "pictures stay where they are");
+    }
 
     #[test]
     fn exclusion_filters_password_manager_formats() {

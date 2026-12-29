@@ -1,0 +1,45 @@
+// Clipboard sync: off until the user has read what it does and said yes. One
+// tap on the switch only opens the question; turning it off asks nothing.
+import { Theme } from "../theme.slint";
+import { Tr, AppState } from "../model.slint";
+import { ActionButton, Label } from "../widgets.slint";
+import { Icons } from "../icons.slint";
+import { ToggleRow } from "frame.slint";
+
+export component ClipboardRow inherits VerticalLayout {
+    property <bool> asking: false;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    ToggleRow {
+        icon: Icons.clipboard;
+        label: Tr.t("receive.clipboard");
+        hint: Tr.t("receive.clipboard.hint");
+        asks: true;
+        checked <=> AppState.receive-clipboard;
+        ask => { root.asking = !root.asking; }
+        toggled => { root.asking = false; AppState.receive-changed(); }
+    }
+    if root.asking && !AppState.receive-clipboard: Rectangle {
+        background: Theme.pick;
+        border-radius: Theme.radius-control;
+        border-width: Theme.edge-width;
+        border-color: Theme.edge-quiet;
+        VerticalLayout {
+            padding: Theme.space-l;
+            spacing: Theme.space-m;
+            Label { text: Tr.t("clip.ask"); font-size: Theme.type-small-large; }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                alignment: Theme.rtl ? end : start;
+                ActionButton {
+                    layout-order: 1 * root.way;
+                    primary: true;
+                    text: Tr.t("clip.on");
+                    clicked => { AppState.receive-clipboard = true; root.asking = false; AppState.receive-changed(); }
+                }
+                ActionButton { layout-order: 2 * root.way; text: Tr.t("clip.later"); clicked => { root.asking = false; } }
+            }
+        }
+    }
+    Rectangle { height: root.asking && !AppState.receive-clipboard ? Theme.space-m : 0px; }
+}

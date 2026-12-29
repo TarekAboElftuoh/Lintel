@@ -63,7 +63,10 @@ impl RuntimeActor {
             _ => {}
         }
         if let Event::Clip { kind, bytes } = ev {
-            if prefs.clipboard { self.clipboard.apply_remote(kind, bytes); }
+            // Only the device chosen here, as for text that leaves.
+            if prefs.clipboard && self.clip_peer() == Some(peer_key) {
+                self.clipboard.apply_remote(&peer_key, kind, &bytes);
+            }
             return;
         }
         apply_core_event(&mut self.model, &ev);
@@ -174,13 +177,26 @@ impl RuntimeActor {
         self.peers.values().find_map(|p| p.active_transfer.map(|id| (p.engine.clone(), id)))
     }
 
-    /// Local clips go only to the selected peer, and only while it is connected.
+    /// The chosen device. Before the window has reported a choice, the only
+    /// connected one: it is what the window is about to choose.
+    fn clip_peer(&self) -> Option<[u8; 32]> {
+        let mut linked = self.peers.iter().filter(|(_, p)| !p.routes.is_empty());
+        let only = || match (linked.next(), linked.next()) {
+            (Some((key, _)), None) => Some(*key),
+            _ => None,
+        };
+        self.selected_key().or_else(only)
+    }
+
+    /// Local clips go only to that peer, and only while it is connected.
     pub(crate) async fn on_local_clip(&mut self, kind: u8, bytes: zeroize::Zeroizing<Vec<u8>>) {
         if !self.store.prefs().clipboard { return; }
-        if let Some(k) = self.selected_key()
+        if let Some(k) = self.clip_peer()
             && let Some(p) = self.peers.get(&k)
             && !p.routes.is_empty()
+            && self.clipboard.may_send(&k, kind, &bytes)
         {
+            self.clipboard.sent(&k, &bytes);
             let _ = p.engine.send_clip(kind, bytes).await;
         }
     }

@@ -6,7 +6,7 @@ use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
 use crate::bind::text::{device_hint, device_kind, item_detail, item_kind};
 use crate::format::{ltr, own, size};
-use crate::port::{DeviceId, LiveView, UiModel};
+use crate::port::{DeviceId, LiveDevice, LiveView, UiModel};
 use crate::runtime::qr;
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, HistoryRow, MainWindow, Sheet, TrayItem};
@@ -22,27 +22,26 @@ fn mmss(secs: u64) -> String {
 pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bool) {
     let app = ui.global::<AppState>();
 
-    let mut unpaired_n = 0usize;
-    let devices: Vec<DeviceInfo> = live
-        .devices
-        .iter()
-        .map(|d| {
-            let label = if d.paired {
-                own(&d.label)
-            } else {
-                unpaired_n += 1;
-                fill("device.unpaired", arabic, &[("n", &unpaired_n.to_string())])
-            };
-            DeviceInfo {
-                id: d.id.as_str().into(),
-                label: label.into(),
-                transport: device_hint(d.paired, d.channel, arabic).into(),
-                paired: d.paired,
-                kind: device_kind(d.paired, &d.label),
-            }
-        })
-        .collect();
-    app.set_devices(rows(devices));
+    // The stage and every row number count connected, paired devices only.
+    let devices: Vec<&LiveDevice> = live.devices.iter().filter(|d| d.paired).collect();
+    let chosen_now = app.get_selected_id();
+    app.set_devices(rows(devices.iter().map(|d| {
+        let synced = live.prefs.clipboard && d.id == chosen_now.as_str();
+        DeviceInfo {
+            id: d.id.as_str().into(),
+            label: own(&d.label).into(),
+            transport: device_hint(d.channel, synced, arabic).into(),
+            paired: true,
+            kind: device_kind(true, &d.label),
+        }
+    }).collect()));
+    // Not paired: no name to show, so the row says what it does.
+    app.set_nearby(rows(live.devices.iter().filter(|d| !d.paired).map(|d| DeviceInfo {
+        id: d.id.as_str().into(),
+        label: fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]).into(),
+        kind: device_kind(false, ""),
+        ..Default::default()
+    }).collect()));
     let trusted = live.trusted.iter().map(|(id, name)| DeviceInfo {
         id: id.as_str().into(),
         label: own(name).into(),
@@ -77,20 +76,16 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     }
     // One trusted device and no choice yet: it is the choice, as in the
     // prototype. Two or more are never guessed at. Sending still takes a tap.
-    let mut trusted = live.devices.iter().filter(|d| d.paired);
+    let mut trusted = devices.iter();
     if app.get_selected_id().is_empty()
         && let (Some(only), None) = (trusted.next(), trusted.next())
     {
         app.set_selected_id(only.id.as_str().into());
     }
     let chosen = app.get_selected_id();
-    let row = live.devices.iter().position(|d| d.id == chosen.as_str());
+    let row = devices.iter().position(|d| d.id == chosen.as_str());
     app.set_selected_row(row.map_or(-1, |row| row as i32));
-    let paired_name = live
-        .devices
-        .iter()
-        .find(|d| d.paired && d.id == chosen.as_str())
-        .map(|d| own(&d.label));
+    let paired_name = row.map(|row| own(&devices[row].label));
     app.set_can_send(paired_name.is_some());
     app.set_selected_paired_name(paired_name.unwrap_or_default().into());
 

@@ -16,6 +16,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,7 +31,6 @@ import online.ta13.lintel.bridge.setDestination
 import online.ta13.lintel.qr.QrDecoders
 import online.ta13.lintel.qr.ZxingQrDecoder
 import online.ta13.lintel.saf.StorageAccess
-import java.io.File
 
 /** Activity entrypoint: binds the engine, the system pickers and the Share Sheet review. */
 @Composable
@@ -179,6 +180,10 @@ fun LintelShell(
         )
         ShellActions(engine, pickers, { send.value(it) }, { discard.value() })
     }
+
+    // Android lets an app read the clipboard only while its window has the focus.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { engine.clipboard.focus(focused) }
 
     LintelScreen(ui = engine.ui, fibreState = engine.fibre, actions = actions)
 }

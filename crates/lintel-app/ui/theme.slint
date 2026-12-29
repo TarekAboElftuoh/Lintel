@@ -21,9 +21,9 @@ export global Theme {
     out property <color> warn: #fbbf24;
     out property <color> danger: #fb7185;
 
-    out property <length> radius-control: 16px;
-    out property <length> radius-chip: 12px;
-    out property <length> radius-sheet: 24px;
+    out property <length> radius-control: 12px;
+    out property <length> radius-chip: 10px;
+    out property <length> radius-sheet: 18px;
     out property <length> space-xs: 4px;
     out property <length> space-s: 8px;
     out property <length> space-m: 12px;
@@ -32,13 +32,14 @@ export global Theme {
     out property <length> space-xxl: 32px;
     out property <length> space-huge: 56px;
     out property <length> target: 44px;
-    out property <length> primary-height: 52px;
+    out property <length> primary-height: 44px;
     out property <length> edge-width: 1px;
     out property <length> focus-width: 2px;
     out property <length> focus-offset: 3px;
-    out property <length> node: 52px;
-    out property <length> dock-stack-below: 1020px;
-    out property <length> bar-centre-from: 960px;
+    out property <length> node: 44px;
+    out property <length> bar: 52px;
+    // The dock is one centred column, never wider than this.
+    out property <length> dock-stack-below: 760px;
 
     out property <string> font-ui: "Cairo";
     out property <string> font-numeric: "Archivo";
@@ -49,18 +50,18 @@ export global Theme {
     // The prototype's 600. femtovg draws small text lighter than a browser.
     out property <int> label: 700;
 
-    out property <length> type-speed-min: 96px;
-    out property <length> type-speed-max: 248px;
-    out property <length> type-sas: 52px;
-    out property <length> type-headline-max: 76px;
-    out property <length> type-headline-min: 34px;
-    out property <length> type-headline-live-max: 36px;
-    out property <length> type-headline-live-min: 26px;
-    out property <length> type-sheet-title: 26px;
-    out property <length> type-body: 16px;
-    out property <length> type-small: 13px;
-    out property <length> type-body-large: 17px;
-    out property <length> type-small-large: 14px;
+    out property <length> type-speed-min: 64px;
+    out property <length> type-speed-max: 120px;
+    out property <length> type-sas: 40px;
+    out property <length> type-headline-max: 32px;
+    out property <length> type-headline-min: 24px;
+    out property <length> type-headline-live-max: 22px;
+    out property <length> type-headline-live-min: 18px;
+    out property <length> type-sheet-title: 20px;
+    out property <length> type-body: 14px;
+    out property <length> type-small: 12px;
+    out property <length> type-body-large: 15px;
+    out property <length> type-small-large: 13px;
 
     // Factors over Cairo's natural line height (1.874 em).
     out property <float> line-headline: 0.651;

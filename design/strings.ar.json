@@ -23,6 +23,8 @@
   "state.paused": "واقف مؤقتًا",
 
   "sub.idle": "اسحبه وارميه هنا، أو فوق الجهاز نفسه عشان يتبعت فورًا.",
+  "sub.idle.none": "افتح Lintel على جهازك التاني، أو وصّله من \"اتصال\".",
+  "sub.nearby": "في جهاز فاتح Lintel على نفس الشبكة. افتح \"اتصال\" عشان توصّله.",
   "sub.held": "أو حطه فوق جهاز عشان يتبعت على طول.",
   "sub.waiting": "أول مرة تبعت للجهاز ده، لازم يوافق.",
   "sub.active": "لو أي اتصال وقع، هيكمل من نفس النقطة.",
@@ -33,14 +35,10 @@
   "sub.paused": "مفيش بيانات بتتنقل.",
   "sub.done.skipped": "ملفات اتعدّت من غير ما تتنقل: {count}",
 
-  "drop.paired": "سيبه، يتبعت فورًا",
-  "drop.unpaired": "وصّله الأول",
-  "drop.newdevice": "وصّل جهاز جديد",
-  "drop.join": "ضيفه على النقل",
-
   "device.trusted": "موثوق، {route}",
   "device.first": "أول مرة، {route}",
-  "device.unpaired": "جهاز قريب {n}",
+  "device.clip": "{hint}، مزامنة النسخ شغالة",
+  "device.pair": "قارن الرقم، {route}",
   "device.more": "+{count}",
 
   "route.wifi": "واي فاي",
@@ -51,7 +49,6 @@
   "route.spare": "جاهز احتياطي",
   "route.via": "عن طريق {route}",
 
-  "dock.text": "نص أو رابط",
   "dock.send": "إرسال {size}",
   "dock.send.empty": "إرسال",
   "dock.add": "زوّد",
@@ -141,17 +138,16 @@
   "receive.trusted.hint": "أي جهاز تاني لازم توافق عليه",
   "receive.background": "اشتغل في الخلفية",
   "receive.background.hint": "استلم من غير ما تفتح التطبيق",
-  "receive.clipboard": "مزامنة الحافظة",
-  "receive.clipboard.hint": "انسخ على الكمبيوتر والصق على الموبايل",
+  "receive.clipboard": "مزامنة النص المنسوخ",
+  "receive.clipboard.hint": "اللي تنسخه هنا تلاقيه على الموبايل، والعكس",
+  "clip.ask": "أي نص تنسخه هنا هيروح مشفّر للجهاز الموثوق اللي مختاره، واللي يتنسخ هناك هييجي هنا. من غير إنترنت، ومن غير ما نحفظه. لازم تتفعّل على الجهازين.",
+  "clip.on": "فعّل المزامنة",
+  "clip.later": "مش دلوقتي",
   "receive.skip": "تخطّي الملفات الموجودة",
   "receive.skip.hint": "ابعت نفس الفولدر تاني، والجديد بس هيتنقل",
 
   "history.title": "السجل",
   "history.empty": "لسه مفيش حاجة اتبعتت.",
-
-  "text.title": "ابعت نص أو رابط",
-  "text.placeholder": "الصق هنا",
-  "text.add": "ضيفه للإرسال",
 
   "browse.title": "اختار اللي هتبعته",
   "browse.desktop": "سطح المكتب",

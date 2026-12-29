@@ -13,18 +13,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import online.ta13.lintel.ui.theme.LintelColors
 
 /**
  * Optical Fibers Compose Canvas (blueprint §3.2).
@@ -76,20 +72,13 @@ fun FibreCanvas(state: FibreState, modifier: Modifier = Modifier) {
         val started = System.nanoTime()
         geometry.update(state)
         drawIntoCanvas { canvas ->
-            for (b in state.bundles) tint[b.kind.index] = b.color().toArgb()
+            for (b in state.bundles) tint[b.kind.index] = b.ink.rgb
             val target = canvas.nativeCanvas
-            mesh?.draw(target, geometry, tint, HOT, density, paint)
-            lines?.draw(target, geometry, tint, HOT, density, paint)
+            mesh?.draw(target, geometry, tint, state.loose.rgb, density, paint)
+            lines?.draw(target, geometry, tint, state.loose.rgb, density, paint)
         }
         state.reportDrawMs((System.nanoTime() - started) / 1_000_000f)
     }
-}
-
-/** Unlit glass is grey stone; colour arrives with light. */
-private fun BundleState.color(): Color {
-    val k = ((opacity - 0.12f) / 0.43f).coerceIn(0f, 1f)
-    val lit = lerp(LintelColors.Unlit, LintelColors.Main, k * k * (3f - 2f * k))
-    return lerp(lit, LintelColors.Danger, danger)
 }
 
 private fun isReducedMotion(context: Context): Boolean = try {
@@ -99,7 +88,6 @@ private fun isReducedMotion(context: Context): Boolean = try {
     false
 }
 
-private const val HOT = 0xD9FFF4
 private const val MIN_FRAME_NS = 15_000_000L
 private const val FIRST_STEP = 0.016f
 /** With the wait for the next display frame this comes to 20 frames a second. */

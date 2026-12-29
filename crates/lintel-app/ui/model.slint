@@ -6,6 +6,7 @@ export enum Screen {
     idle, held, pairing, waiting, active, degraded, stalled, verifying, done, failed,
 }
 
+// `text` has no sheet any more; main.rs still names it.
 export enum Sheet { none, connect, sas, offer, portal, history, receive, text, browse }
 
 export struct DeviceInfo {
@@ -48,13 +49,13 @@ export struct FibreLayout {
     x0: length, y0: length,
     x1: length, y1: length,
     x2: length, y2: length,
-    // Widths of the names beside the circles, 0 where none shows.
+    // Widths of the names under the circles, 0 where none shows.
     name0: length, name1: length, name2: length,
-    // Places with a connected device; only those hold fibres.
+    // Places that hold fibres: a connected device, and nothing else.
     tied0: bool, tied1: bool, tied2: bool,
     // The place that a transfer gathers on.
     peer: int,
-    // Chosen or aimed-at place, -1 for none.
+    // Chosen place, -1 for none.
     lit: int,
     calm-x: length, calm-y: length, calm-width: length, calm-height: length,
 }
@@ -82,8 +83,11 @@ export global AppState {
     in property <string> end-note;
     // The authenticated peer of the running transfer.
     in property <string> peer-label;
-    // In reach now: connected, or announcing itself nearby.
+    // Paired and connected right now. Nothing else gets a place on the stage.
     in property <[DeviceInfo]> devices;
+    // Lintel devices on this network that are not paired yet. They have no
+    // name before pairing, so the label says what a click does.
+    in property <[DeviceInfo]> nearby;
     // Every paired device, in reach or not.
     in property <[DeviceInfo]> trusted;
     in property <[RouteInfo]> routes;
@@ -98,8 +102,6 @@ export global AppState {
     // False while no connected paired device is chosen.
     in property <bool> can-send: true;
     in property <string> selected-paired-name;
-    // Row D sets these while something is held over the window.
-    in property <int> aimed-device: -1;
 
     // Row E sheet data, already formatted for display.
     in property <string> sas-code;
@@ -135,6 +137,7 @@ export global AppState {
     callback qr-new();
     callback portal-answer(bool);
     callback receive-changed();
+    // No longer called: text now travels by clipboard sync.
     callback text-add(string);
     callback peer-rename(string, string);
     callback peer-unpair(string);

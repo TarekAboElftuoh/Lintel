@@ -12,7 +12,6 @@ import online.ta13.lintel.NativeBridge
 import online.ta13.lintel.bt.BluetoothLinks
 import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.Discovery
-import online.ta13.lintel.net.LocalNet
 import online.ta13.lintel.net.Nearby
 import online.ta13.lintel.store.PeerStore
 import online.ta13.lintel.ui.ActiveSheet
@@ -62,9 +61,13 @@ class EngineController private constructor(val context: Context) {
     /** Latest event 7, published by the tick. */
     internal var progress: JniEvent.Progress? = null
     internal var lastProgressBytes: Long = 0L
+    internal val receivePrefs = ReceivePrefs(context)
+    internal val clipboard = ClipboardSync(this)
     private var foreground = false
+    /** Lets go of an idle session once the app is left, so no other device keeps showing it. */
+    private val retire = Runnable { if (!foreground && !busy()) paired?.let(::close) }
     private val requests = AtomicInteger()
-    @Volatile private var beacons: List<Beacon> = emptyList()
+    @Volatile internal var beacons: List<Beacon> = emptyList()
     private val discovery = Discovery({ beacons }) { peers -> main.post { onNearby(peers) } }
     private val service = ServiceBinding(context, ::shouldDiscover)
     val bluetooth = BluetoothLinks(context, ::nextRequest, { paired?.native }, { (pairing ?: paired)?.native })
@@ -72,8 +75,15 @@ class EngineController private constructor(val context: Context) {
 
     init {
         loadStore()
+        loadReceiveSettings()
         refreshPeers()
-        store?.peers()?.lastOrNull()?.let { if (openPaired(it.id)) ui = ui.copy(selectedPeerId = it.id) }
+        openLast()
+    }
+
+    /** The chosen device, or the one paired last. */
+    private fun openLast() {
+        val id = ui.selectedPeerId ?: store?.peers()?.lastOrNull()?.id ?: return
+        if (openPaired(id)) ui = ui.copy(selectedPeerId = id)
     }
 
     private fun loadStore() {
@@ -101,6 +111,7 @@ class EngineController private constructor(val context: Context) {
     fun setForeground(active: Boolean) {
         if (foreground == active) return
         foreground = active
+        if (active && paired == null) openLast()
         activated()
     }
 
@@ -110,8 +121,12 @@ class EngineController private constructor(val context: Context) {
 
     internal fun renewWakeLock() = service.renewWakeLock()
 
-    private fun shouldDiscover(): Boolean = 
-        foreground && (pairing != null || (paired != null && (!busy() || !links.hasIpLink())))
+    /** The user asked for a link that outlives the screen. */
+    private val stays: Boolean
+        get() = paired != null && ui.receiveSettings.run { background || clipboard }
+
+    private fun shouldDiscover(): Boolean =
+        (foreground || (stays && !links.hasIpLink())) && (pairing != null || (paired != null && (!busy() || !links.hasIpLink())))
 
     internal fun openSession(peerId: String?): EngineSession? {
         val current = store ?: return null
@@ -120,7 +135,8 @@ class EngineController private constructor(val context: Context) {
         val priv = current.copyPrivateKey()
         val config = try {
             JniCodec.config(
-                clipboard = false,
+                // The engine only carries it; `ClipboardSync` decides, so a switch needs no new link.
+                clipboard = true,
                 privateKey = priv,
                 publicKey = current.publicKey,
                 peer = peer?.key,
@@ -161,70 +177,37 @@ class EngineController private constructor(val context: Context) {
         activated()
     }
 
-    /** One listener per local interface, each bound to its own address. */
-    internal fun listen(session: EngineSession) {
-        LocalNet.interfaces(forceRefresh = true).take(MAX_LISTENERS).forEach { iface ->
-            val request = nextRequest()
-            session.listeners[request] = iface
-            session.command(JniCodec.listen(request, iface.channel, iface.hostPort(0)))
-        }
-        bluetooth.listen()
-    }
-
-    internal fun relisten(session: EngineSession) {
-        session.listeners.keys.forEach { session.command(JniCodec.stopListen(it)) }
-        session.listeners.clear()
-        session.ports.clear()
-        updateBeacons()
-        listen(session)
-    }
-
-    internal fun updateBeacons() {
-        beacons = listOfNotNull(pairing ?: paired).flatMap { s ->
-            s.ports.mapNotNull { (request, port) -> s.listeners[request]?.let { Beacon(it, port) } }
-        }
-    }
-
-    /** IK to every beacon: a device other than the paired one refuses it. */
-    internal fun dialNearby() {
-        val session = paired ?: return
-        if (links.hasIpLink()) return
-        val faces = LocalNet.interfaces()
-        nearby.mapNotNull { peer ->
-            val iface = faces.firstOrNull { it.reaches(peer.address) } ?: return@mapNotNull null
-            if (!dials.due(peer.id)) return@mapNotNull null
-            peer to iface.channel
-        }.take(MAX_DIALS).forEach { (peer, channel) ->
-            val address = "${peer.address.hostAddress}:${peer.port}"
-            session.command(JniCodec.dial(nextRequest(), channel, address))
-        }
-    }
-
-    private fun onNearby(peers: List<Nearby>) {
-        nearby = peers
-        refreshPeers()
-        dialNearby()
-    }
-
     /** Discovery, ticker and FGS run only while active; background idle releases all locks. */
     internal fun activated() {
+        main.removeCallbacks(retire)
+        // A link that should stay gets a minute to come back; an idle one goes at once.
+        if (!foreground && !busy() && paired != null && !(stays && links.isNotEmpty())) {
+            main.postDelayed(retire, if (stays) LOST_MS else LEFT_MS)
+        }
         val hasSession = paired != null || pairing != null
-        val keepAlive = hasSession && (foreground || busy())
-        if (keepAlive) {
-            if (shouldDiscover()) discovery.start() else discovery.stop()
+        if (hasSession && (foreground || busy() || stays)) {
+            if (shouldDiscover()) discovery.start() else stopDiscovery()
             ticker.start()
             service.ensure()
         } else {
-            discovery.stop()
+            stopDiscovery()
             ticker.stop()
             if (!hasSession) bluetooth.stop()
             service.stop()
         }
     }
 
+    /** Beacons heard before a pause say nothing about who is here after it. */
+    private fun stopDiscovery() {
+        discovery.stop()
+        if (nearby.isEmpty()) return
+        nearby = emptyList()
+        refreshPeers()
+    }
+
     companion object {
-        private const val MAX_LISTENERS = 4
-        private const val MAX_DIALS = 6
+        private const val LEFT_MS = 2_000L
+        private const val LOST_MS = 60_000L
 
         @SuppressLint("StaticFieldLeak") // Holds the application context only.
         private var instance: EngineController? = null

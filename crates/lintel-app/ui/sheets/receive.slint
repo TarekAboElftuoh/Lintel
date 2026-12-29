@@ -4,6 +4,7 @@ import { Tr, AppState } from "../model.slint";
 import { ActionButton } from "../widgets.slint";
 import { Icons } from "../icons.slint";
 import { SheetFrame, SheetRow, ToggleRow } from "frame.slint";
+import { ClipboardRow } from "clipboard.slint";
 
 export component ReceiveSheet inherits SheetFrame {
     title: Tr.t("receive.title");
@@ -26,13 +27,7 @@ export component ReceiveSheet inherits SheetFrame {
             checked <=> AppState.receive-background;
             toggled => { AppState.receive-changed(); }
         }
-        ToggleRow {
-            icon: Icons.clipboard;
-            label: Tr.t("receive.clipboard");
-            hint: Tr.t("receive.clipboard.hint");
-            checked <=> AppState.receive-clipboard;
-            toggled => { AppState.receive-changed(); }
-        }
+        ClipboardRow { }
         ToggleRow {
             icon: Icons.copy-check;
             label: Tr.t("receive.skip");

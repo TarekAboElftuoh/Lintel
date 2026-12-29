@@ -8,23 +8,23 @@ component TrayChip inherits HorizontalLayout {
     in property <TrayItem> item;
     callback remove();
     property <int> way: Theme.rtl ? -1 : 1;
-    spacing: 10px;
+    spacing: Theme.space-s;
     cross-axis-alignment: center;
 
     Rectangle {
         layout-order: 1 * root.way;
         width: 2px;
-        height: 44px;
+        height: 30px;
         background: Theme.main;
     }
-    Icon { layout-order: 2 * root.way; commands: Icons.item(root.item.kind); tint: Theme.main; }
+    Icon { layout-order: 2 * root.way; size: 18px; commands: Icons.item(root.item.kind); tint: Theme.main; }
     VerticalLayout {
         layout-order: 3 * root.way;
         max-width: 150px;
         alignment: center;
         Label {
             text: root.item.name;
-            font-size: 15px;
+            font-size: Theme.type-small-large;
             font-weight: Theme.label;
             line-height-factor: Theme.line-tight;
             wrap: no-wrap;
@@ -47,12 +47,9 @@ component TrayChip inherits HorizontalLayout {
     }
 }
 
-// Items sit on one line and scroll sideways when they do not fit.
+// Items sit on one centred line and scroll sideways when they do not fit.
 export component Tray inherits Rectangle {
-    height: 52px;
-    min-width: 0px;
-    preferred-width: 0px;
-    horizontal-stretch: 1;
+    height: 48px;
     clip: true;
 
     if AppState.tray.length > 0: Flickable {
@@ -66,32 +63,32 @@ export component Tray inherits Rectangle {
             self.content-x = Theme.rtl ? self.width - self.content-width : 0px;
         }
         chips := HorizontalLayout {
-            x: Theme.rtl ? parent.content-width - self.width : 0px;
+            x: (parent.content-width - self.width) / 2;
             width: self.preferred-width;
             height: parent.height;
-            spacing: 10px;
+            spacing: Theme.space-l;
             for item[index] in AppState.tray: TrayChip {
                 layout-order: Theme.rtl ? -index : index;
                 item: item;
                 remove => { AppState.remove-item(index); }
             }
+            // Here, not beside Send: a first file must not push Send aside.
+            QuietButton {
+                layout-order: Theme.rtl ? -1000 : 1000;
+                accent: true;
+                icon: Icons.plus;
+                text: Tr.t("dock.add");
+                clicked => { AppState.pick(); }
+            }
         }
     }
 }
 
+// One button: it opens the browser, then sends what is waiting, and asks for a
+// device first when none is connected. Its width covers both labels.
 export component ReadyActions inherits HorizontalLayout {
-    in property <bool> spread;
-    property <int> way: Theme.rtl ? -1 : 1;
-    spacing: 10px;
-    cross-axis-alignment: center;
-
-    ActionButton { layout-order: 1 * root.way; icon: Icons.text; text: Tr.t("dock.text"); clicked => { AppState.sheet = Sheet.text; } }
-    if AppState.tray.length > 0: ActionButton { layout-order: 2 * root.way; icon: Icons.plus; text: Tr.t("dock.add"); clicked => { AppState.pick(); } }
-    if root.spread: Rectangle { layout-order: 3 * root.way; horizontal-stretch: 1; }
-    // One button: it opens the browser, then sends what is waiting, and asks
-    // for a device first when none is connected.
     ActionButton {
-        layout-order: 4 * root.way;
+        min-width: 176px;
         icon: Icons.send;
         text: AppState.tray.length > 0 ? AppState.send-label : Tr.t("dock.send.empty");
         primary: true;
@@ -101,7 +98,7 @@ export component ReadyActions inherits HorizontalLayout {
             } else if (AppState.can-send) {
                 AppState.send();
             } else {
-                AppState.connect-nearby = AppState.devices.length > 0;
+                AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
                 AppState.sheet = Sheet.connect;
             }
         }
@@ -115,30 +112,28 @@ component RouteCell inherits Rectangle {
     property <color> ink: root.route.severed ? Theme.danger : root.route.lit ? Theme.main : Theme.text-dim;
     animate ink { duration: Theme.fade-ms; }
 
-    // The longest name gets the most room; elision is the last resort.
+    // Wide enough for a name in full, and never wider than it is useful.
     min-width: 0px;
     preferred-width: name.preferred-width + 46px;
+    max-width: 200px;
     horizontal-stretch: 1;
-    height: 66px;
     accessible-role: text;
     accessible-label: root.route.label + ". " + root.route.speed;
 
     HorizontalLayout {
         x: 0px;
-        y: 4px;
+        y: 0px;
         width: parent.width;
-        height: 26px;
-        spacing: Theme.space-s;
-        padding-left: Theme.space-s;
-        padding-right: Theme.space-s;
+        height: 22px;
+        spacing: 6px;
+        alignment: center;
         cross-axis-alignment: center;
-        Icon { layout-order: 1 * root.way; commands: root.icon; tint: root.ink; }
+        Icon { layout-order: 1 * root.way; size: 16px; commands: root.icon; tint: root.ink; }
         name := Label {
             layout-order: 2 * root.way;
-            horizontal-stretch: 1;
             text: root.route.label;
             color: root.ink;
-            font-size: 15px;
+            font-size: Theme.type-small-large;
             font-weight: Theme.label;
             wrap: no-wrap;
             overflow: elide;
@@ -146,23 +141,22 @@ component RouteCell inherits Rectangle {
     }
     // State is words as well as colour.
     Label {
-        x: Theme.space-s;
-        y: 30px;
-        width: parent.width - 2 * Theme.space-s;
-        height: 22px;
+        y: 21px;
+        width: parent.width;
+        height: 18px;
+        horizontal-alignment: center;
         text: root.route.speed;
         color: root.route.severed ? Theme.danger : root.route.lit ? Theme.text : Theme.text-dim;
-        font-size: Theme.type-small-large;
+        font-size: Theme.type-small;
         wrap: no-wrap;
         overflow: elide;
     }
     // This route's share of the bytes moving right now.
     Rectangle {
-        property <length> full: parent.width - 2 * Theme.space-s;
-        width: self.full * clamp(root.route.share, 0, 1);
+        width: (parent.width - 24px) * clamp(root.route.share, 0, 1);
         height: 2px;
-        x: Theme.rtl ? parent.width - Theme.space-s - self.width : Theme.space-s;
-        y: 58px;
+        x: (parent.width - self.width) / 2;
+        y: 43px;
         background: Theme.main;
         animate width { duration: 320ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     }
@@ -170,7 +164,7 @@ component RouteCell inherits Rectangle {
 
 export component RouteStrip inherits HorizontalLayout {
     spacing: Theme.space-s;
-    horizontal-stretch: 1;
+    alignment: center;
     for route[index] in AppState.routes: RouteCell {
         layout-order: Theme.rtl ? -index : index;
         route: route;
@@ -179,37 +173,24 @@ export component RouteStrip inherits HorizontalLayout {
 }
 
 export component LiveControls inherits HorizontalLayout {
-    in property <bool> spread;
     property <int> way: Theme.rtl ? -1 : 1;
-    spacing: 10px;
-    cross-axis-alignment: center;
-
-    Label {
-        layout-order: 1 * root.way;
-        text: AppState.eta;
-        color: Theme.text-dim;
-        wrap: no-wrap;
-    }
-    if root.spread: Rectangle { layout-order: 2 * root.way; horizontal-stretch: 1; }
+    spacing: Theme.space-s;
     ActionButton {
-        layout-order: 3 * root.way;
+        layout-order: 1 * root.way;
         text: AppState.paused ? Tr.t("dock.resume") : Tr.t("dock.pause");
         clicked => { AppState.pause(); }
     }
-    ActionButton { layout-order: 4 * root.way; text: Tr.t("dock.cancel"); clicked => { AppState.cancel(); } }
+    ActionButton { layout-order: 2 * root.way; text: Tr.t("dock.cancel"); clicked => { AppState.cancel(); } }
 }
 
 export component EndActions inherits HorizontalLayout {
     property <int> way: Theme.rtl ? -1 : 1;
-    spacing: 10px;
-    cross-axis-alignment: center;
-
-    Label { layout-order: 1 * root.way; horizontal-stretch: 1; text: AppState.end-note; color: Theme.text-dim; }
-    ActionButton { layout-order: 2 * root.way; text: Tr.t("nav.history"); clicked => { AppState.sheet = Sheet.history; } }
+    spacing: Theme.space-s;
     ActionButton {
-        layout-order: 3 * root.way;
+        layout-order: 1 * root.way;
         text: Tr.t("dock.again");
         primary: true;
         clicked => { AppState.cancel(); }
     }
+    ActionButton { layout-order: 2 * root.way; text: Tr.t("nav.history"); clicked => { AppState.sheet = Sheet.history; } }
 }

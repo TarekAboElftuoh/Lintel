@@ -17,8 +17,8 @@ class FibreMesh {
     private val colors = IntArray(capacity * ACROSS)
     private val indices = ShortArray(capacity * PER_SEGMENT)
 
-    /** [tint] holds one opaque colour for each bundle, [hot] the one of racing packets. */
-    fun draw(canvas: Canvas, geometry: FibreGeometry, tint: IntArray, hot: Int, density: Float, paint: Paint) {
+    /** [tint] holds the colour of each bundle where it is held, [loose] the one of the rest. */
+    fun draw(canvas: Canvas, geometry: FibreGeometry, tint: IntArray, loose: Int, density: Float, paint: Paint) {
         var used = 0
         for (n in 0 until FibreState.BUNDLES * geometry.strands) {
             val color = tint[n / geometry.strands]
@@ -28,7 +28,7 @@ class FibreMesh {
                 val lit = geometry.light[at]
                 val joins = k < points - 1 && (lit > 0f || geometry.light[at + 1] > 0f)
                 if (!joins && lit <= 0f && (k == 0 || geometry.light[at - 1] <= 0f)) continue
-                vertex(geometry, at, k, lit, color, hot, density)
+                vertex(geometry, at, k, lit, color, loose, density)
                 if (joins) used = join(at * ACROSS, used)
             }
         }
@@ -39,7 +39,7 @@ class FibreMesh {
         )
     }
 
-    private fun vertex(g: FibreGeometry, at: Int, k: Int, lit: Float, color: Int, hot: Int, density: Float) {
+    private fun vertex(g: FibreGeometry, at: Int, k: Int, lit: Float, color: Int, loose: Int, density: Float) {
         val x = g.px[at]
         val y = g.py[at]
         val from = if (k == 0) at else at - 1
@@ -56,7 +56,9 @@ class FibreMesh {
         vertices[v + 3] = y
         vertices[v + 4] = x + dy * reach
         vertices[v + 5] = y - dx * reach
-        val ink = (if (heat > 0.01f) mix(color, hot, heat) else color) and 0xFFFFFF
+        val hold = g.hold[at]
+        val base = if (hold < 0.01f) loose else if (hold > 0.99f) color else mix(loose, color, hold)
+        val ink = if (heat > 0.01f) mix(base, WHITE, heat) else base
         colors[at * ACROSS] = ink
         colors[at * ACROSS + 1] = ink or ((lit * 255f).toInt() shl 24)
         colors[at * ACROSS + 2] = ink
@@ -86,6 +88,7 @@ class FibreMesh {
     }
 
     private companion object {
+        const val WHITE = 0xFFFFFF
         const val ACROSS = 3
         const val PER_SEGMENT = 12
     }

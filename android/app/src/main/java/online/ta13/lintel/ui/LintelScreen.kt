@@ -1,7 +1,6 @@
 package online.ta13.lintel.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,22 +54,19 @@ fun LintelScreen(
         fun release() {
             dragItem = null
             aimedPeer = null
-            fibreState.setGather(0f, 0f, false)
         }
         val drag = TrayDrag(
             start = { item, pos ->
                 dragItem = item
                 dragPos = pos
                 aimedPeer = hitPeer(pos)
-                fibreState.setGather(pos.x, pos.y, true)
             },
             move = { delta ->
                 dragPos += delta
                 aimedPeer = hitPeer(dragPos)
-                fibreState.setGather(dragPos.x, dragPos.y, true)
             },
             end = {
-                aimedPeer?.let { p -> if (p.paired) actions.sendToPeer(p.id) else actions.startPairing(p.id) }
+                aimedPeer?.let { actions.sendToPeer(it.id) }
                 release()
             },
             cancel = ::release,
@@ -82,9 +78,8 @@ fun LintelScreen(
 
         val sheetOpen = ui.sheet != ActiveSheet.None
         BoxWithConstraints(modifier = modifier.fillMaxSize().background(LintelColors.Canvas)) {
-            val wide = maxWidth >= LintelSize.WideBreakpoint
             // A phone on its side has no height for a dock under the stage.
-            val sideDock = wide && maxHeight < 520.dp
+            val sideDock = maxWidth >= LintelSize.WideBreakpoint && maxHeight < 520.dp
             val screen = maxWidth
             val dockMax = maxHeight * 0.6f
             FibreCanvas(state = fibreState, modifier = Modifier.fillMaxSize())
@@ -93,10 +88,8 @@ fun LintelScreen(
                 Stage(
                     ui = ui,
                     fibre = fibreState,
-                    wide = wide,
                     screenWidth = screen,
                     aimedPeer = aimedPeer,
-                    held = dragItem != null || ui.phase == TransferPhase.Held,
                     actions = actions,
                     onPeerBounds = { id, r -> peerBounds[id] = r },
                     modifier = place,
@@ -108,16 +101,15 @@ fun LintelScreen(
                     .safeDrawingPadding()
                     .semantics { if (sheetOpen) hideFromAccessibility() },
             ) {
-                TopBar(ui, screen, actions)
+                TopBar(ui, actions)
                 if (sideDock) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         stage(Modifier.weight(1.3f))
-                        DockPanel(ui, actions, drag, dimmed = dragItem != null, row = false, Modifier.weight(1f))
+                        DockPanel(ui, actions, drag, Modifier.weight(1f))
                     }
                 } else {
                     stage(Modifier.weight(1f).fillMaxWidth())
-                    val fits = Modifier.fillMaxWidth().heightIn(max = dockMax)
-                    DockPanel(ui, actions, drag, dimmed = dragItem != null, row = screen >= 840.dp, fits)
+                    DockPanel(ui, actions, drag, Modifier.fillMaxWidth().heightIn(max = dockMax))
                 }
             }
 

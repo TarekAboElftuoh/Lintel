@@ -41,9 +41,9 @@ object LintelColors {
 }
 
 object LintelRadius {
-    val Control = 16.dp
-    val Chip = 12.dp
-    val Sheet = 24.dp
+    val Control = 12.dp
+    val Chip = 10.dp
+    val Sheet = 18.dp
 }
 
 object LintelSpace {
@@ -58,14 +58,14 @@ object LintelSpace {
 
 object LintelSize {
     val MinTarget = 48.dp
-    val PrimaryHeight = 52.dp
-    val Node = 52.dp
+    val PrimaryHeight = 48.dp
+    val Node = 48.dp
     val EdgeWidth = 1.dp
     val FocusWidth = 2.dp
     val FocusOffset = 3.dp
     val WideBreakpoint = 600.dp
-    /** From here the top bar has room for its four full labels. */
-    val BarLabels = 720.dp
+    /** The bar and the dock are one centred column, never wider than this. */
+    val Column = 560.dp
     val DropExpand = 18.dp
     val GhostLift = 30.dp
 }
@@ -104,9 +104,9 @@ object LintelType {
     fun headline(live: Boolean = false, color: Color = LintelColors.Text): TextStyle = TextStyle(
         fontFamily = LintelFonts.Cairo,
         fontWeight = FontWeight.Bold,
-        fontSize = if (live) 22.sp else 34.sp,
+        fontSize = if (live) 19.sp else 24.sp,
         lineBreak = LineBreak.Heading,
-        lineHeight = if (live) 28.sp else 42.sp,
+        lineHeight = if (live) 25.sp else 31.sp,
         lineHeightStyle = ExactLines,
         color = color,
     )
@@ -114,8 +114,8 @@ object LintelType {
     fun sheetTitle(color: Color = LintelColors.Text): TextStyle = TextStyle(
         fontFamily = LintelFonts.Cairo,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 19.sp,
+        lineHeight = 26.sp,
         lineHeightStyle = ExactLines,
         color = color,
     )
@@ -123,7 +123,7 @@ object LintelType {
     fun body(
         color: Color = LintelColors.Text,
         weight: FontWeight = FontWeight.Normal,
-        size: TextUnit = 16.sp,
+        size: TextUnit = 15.sp,
     ): TextStyle = TextStyle(
         fontFamily = LintelFonts.Cairo,
         fontWeight = weight,
@@ -136,16 +136,17 @@ object LintelType {
     fun small(
         color: Color = LintelColors.TextDim,
         weight: FontWeight = FontWeight.SemiBold,
+        size: TextUnit = 13.sp,
     ): TextStyle = TextStyle(
         fontFamily = LintelFonts.Cairo,
         fontWeight = weight,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = size,
+        lineHeight = (size.value * 1.4f).sp,
         lineHeightStyle = ExactLines,
         color = color,
     )
 
-    fun speed(size: TextUnit = 104.sp, color: Color = LintelColors.Text): TextStyle = TextStyle(
+    fun speed(size: TextUnit = 76.sp, color: Color = LintelColors.Text): TextStyle = TextStyle(
         fontFamily = LintelFonts.Archivo,
         fontWeight = FontWeight.Medium,
         fontSize = size,
@@ -159,8 +160,8 @@ object LintelType {
     fun sas(color: Color = LintelColors.Text): TextStyle = TextStyle(
         fontFamily = LintelFonts.Archivo,
         fontWeight = FontWeight.Medium,
-        fontSize = 52.sp,
-        lineHeight = 58.sp,
+        fontSize = 40.sp,
+        lineHeight = 46.sp,
         lineHeightStyle = ExactLines,
         fontFeatureSettings = TNUM,
         color = color,

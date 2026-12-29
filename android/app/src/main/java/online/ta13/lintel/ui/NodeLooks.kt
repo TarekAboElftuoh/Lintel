@@ -5,9 +5,9 @@ import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelStrings
 
-/** Devices actively connected or discovered right now; offline stored peers stay off the stage. */
+/** Paired and connected right now. Nothing else gets a place on the stage. */
 internal fun stagePeers(ui: LintelUiState): List<PeerDevice> {
-    val active = ui.peers.filter { it.online || !it.paired }
+    val active = ui.peers.filter { it.paired && it.online }
     val chosen = active.indexOfFirst { it.id == ui.selectedPeerId }
     val first = active.take(MAX_VISIBLE_PEERS)
     return if (chosen >= MAX_VISIBLE_PEERS) first.dropLast(1) + active[chosen] else first
@@ -20,13 +20,12 @@ internal class NodeLook(
     val icon: String,
     val chosen: Boolean,
     val aimed: Boolean = false,
-    val held: Boolean = false,
     val visible: Boolean = true,
     val clickable: Boolean = true,
 )
 
 /** What each of the places shows right now. */
-internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?, held: Boolean): List<NodeLook> {
+internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
     val peers = stagePeers(ui)
     val gathered = ui.gathered
     val peerSlot = peers.indexOfFirst { it.id == ui.selectedPeerId }
@@ -43,11 +42,16 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?, held: Boolean): Li
         val name = ui.activePeerName?.takeIf { running }?.let(LintelFormat::own) ?: peer.displayName(ui.lang)
         NodeLook(
             title = name,
-            hint = LintelStrings.get(ui.lang, if (peer.paired) "device.trusted" else "device.first", route),
+            hint = LintelStrings.get(ui.lang, "device.trusted", route).let {
+                if (ui.receiveSettings.clipboard && peer.id == ui.selectedPeerId) {
+                    LintelStrings.get(ui.lang, "device.clip", "hint" to it)
+                } else {
+                    it
+                }
+            },
             icon = LintelIcons.device(peer.paired),
             chosen = running || (!gathered && peer.online && peer.id == ui.selectedPeerId),
             aimed = peer.id == aimed?.id,
-            held = held,
             visible = !gathered || running,
             clickable = !gathered,
         )
@@ -55,6 +59,9 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?, held: Boolean): Li
 }
 
 /** Devices in reach that the stage has no place for. */
-internal fun morePeers(ui: LintelUiState): Int = ui.peers.count { it.online || !it.paired } - stagePeers(ui).size
+internal fun morePeers(ui: LintelUiState): Int = ui.peers.count { it.paired && it.online } - stagePeers(ui).size
+
+/** Lintel devices on this network that are not paired yet. */
+internal fun unpairedPeers(ui: LintelUiState): List<PeerDevice> = ui.peers.filter { !it.paired }
 
 private const val MAX_VISIBLE_PEERS = FibreTether.PLACES

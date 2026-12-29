@@ -1,56 +1,43 @@
-// Words at the top start, devices in a loose column at the far side, speed
-// under them. Transparent on purpose: the fibre layer draws beneath it.
+// One centre axis: the device, the speed, then the words. Fibres reach the
+// device from all sides. Transparent on purpose: the fibre layer draws beneath.
 import { Theme } from "theme.slint";
-import { Tr, AppState, Screen, Sheet, FibreLayout } from "model.slint";
+import { AppState, Screen, FibreLayout } from "model.slint";
 import { Label } from "widgets.slint";
 import { DeviceNode } from "node.slint";
 
-// The speed: device side, so the strands fall into the number. The percent
-// shares its baseline and the unit hangs below.
+// The speed, with its unit and the percent on one line under it.
 component SpeedFigure inherits Rectangle {
-    in property <length> inset;
-    in property <length> window-width;
-    property <length> digits: clamp(root.window-width * 0.17, 96px, 248px);
-    property <length> unit: clamp(root.window-width * 0.02, 18px, 28px);
-    // Archivo: ascent .878 of the size.
-    property <length> base: root.height - 1.9 * root.unit;
-    property <length> track: 0.045 * root.digits;
-    // Room for "100%", so the number never shifts.
-    property <length> side: 3.9 * root.unit;
-    property <length> number: figure.preferred-width;
-    property <length> number-x: Theme.rtl ? root.inset
-        : root.width - root.inset - root.side - 14px - root.number;
-    property <length> side-x: root.number-x + root.number + 14px;
+    in property <length> digits;
+    out property <length> ink: figure.preferred-width;
+    // Archivo: the digits are .7 of the size, the rest of its line is air.
+    height: 0.7 * root.digits + 30px;
     accessible-role: text;
     accessible-label: AppState.speed + " MB/s, " + AppState.percent;
 
     figure := Text {
-        x: root.number-x;
-        y: root.base - 0.878 * root.digits;
+        x: (parent.width - self.width) / 2;
+        y: -0.178 * root.digits;
         text: AppState.speed;
         color: Theme.text;
         font-family: Theme.font-numeric;
         font-weight: Theme.numeric-weight;
         font-size: root.digits;
-        letter-spacing: -root.track;
+        letter-spacing: -0.045 * root.digits;
     }
-    Text {
-        x: root.side-x;
-        y: root.base - 0.878 * self.font-size;
-        text: AppState.percent;
-        color: Theme.text;
-        font-family: Theme.font-numeric;
-        font-weight: Theme.numeric-weight;
-        font-size: root.unit * 1.5;
-    }
-    Text {
-        x: root.side-x;
-        y: root.base + 1.45 * root.unit - 0.878 * root.unit;
-        text: "MB/s";
-        color: Theme.main;
-        font-family: Theme.font-numeric;
-        font-weight: Theme.numeric-weight;
-        font-size: root.unit;
+    // Always left to right, like the figure.
+    HorizontalLayout {
+        y: 0.7 * root.digits + 8px;
+        height: 22px;
+        alignment: center;
+        spacing: 10px;
+        for part in [{ text: "MB/s", ink: Theme.main }, { text: AppState.percent, ink: Theme.text }]: Text {
+            text: part.text;
+            color: part.ink;
+            font-family: Theme.font-numeric;
+            font-weight: Theme.numeric-weight;
+            font-size: 16px;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -59,11 +46,14 @@ export component Stage inherits Rectangle {
     in property <length> window-width;
     in property <length> window-height;
 
-    // The nodes gather into one peer; the words get out of its way.
-    property <bool> gathered: AppState.screen != Screen.idle && AppState.screen != Screen.held
+    property <bool> ended: AppState.screen == Screen.done || AppState.screen == Screen.failed;
+    property <bool> live: !root.ended && AppState.screen != Screen.idle && AppState.screen != Screen.held
         && AppState.screen != Screen.pairing;
-    property <bool> live: root.gathered && AppState.screen != Screen.done && AppState.screen != Screen.failed;
-    property <length> inset: clamp(root.window-width * 0.04, 20px, 56px);
+    // The nodes gather into one peer. Once a transfer is over, a device that
+    // left is let go at once instead of staying as a ghost.
+    // No speed before the first byte, nor after the last one.
+    property <bool> fast: root.live && AppState.screen != Screen.waiting && AppState.screen != Screen.verifying;
+    property <bool> gathered: root.live || (root.ended && root.shown > 0);
 
     // Up to three devices; the rest are in the Connect sheet.
     property <int> shown: min(AppState.devices.length, 3);
@@ -74,26 +64,25 @@ export component Stage inherits Rectangle {
     }
     property <int> picked-slot: root.picked < 0 ? -1 : min(root.picked, 2);
     property <int> peer-slot: max(root.picked-slot, 0);
-    property <int> aimed-slot: AppState.aimed-device < 0 ? -1 : min(AppState.aimed-device, 2);
 
-    // Node circle centres. In a transfer they meet, a few pixels apart.
-    property <length> column: max(232px, root.window-width * 0.2);
-    pure function at-x(slot: int) -> length {
-        return root.gathered ? 0px
-            : slot == 1 ? root.window-width * 0.05
-            : slot == 2 ? root.window-width * 0.03 : 0px;
+    // The words end the stage, the speed stands on them, and the devices take
+    // the middle of what is left. A circle and its two lines count as one.
+    property <length> digits: clamp(min(root.window-width * 0.11, root.height * 0.23), Theme.type-speed-min, Theme.type-speed-max);
+    property <length> open: words.y - (root.fast ? figure.height + 18px : 0px);
+    property <length> axis: max(root.open * 0.5 - 16px, Theme.node / 2 + 8px);
+    property <length> step: root.shown > 2 ? min(root.window-width * 0.26, 300px) : min(root.window-width * 0.32, 380px);
+    pure function off(slot: int) -> float {
+        // An empty place waits where its device will come up, so nothing slides in.
+        return slot - (max(root.shown, slot + 1) - 1) / 2;
     }
     pure function place-x(slot: int) -> length {
-        return Theme.rtl ? root.column + root.at-x(slot) : root.window-width - root.column - root.at-x(slot);
+        return root.width / 2 + (root.gathered ? 0px : root.off(slot) * root.step * (Theme.rtl ? -1 : 1));
     }
-    // An empty place waits where its device will come up, so nothing slides in.
     pure function place-y(slot: int) -> length {
-        return root.gathered ? root.height * 0.4
-            : root.height * (0.505 + (slot - (max(root.shown, slot + 1) - 1) / 2) * 0.25);
+        return root.axis + (!root.gathered && root.shown > 2 ? (slot == 1 ? 24px : -14px) : 0px);
     }
-    // A fibre means a connection: a device that is only nearby has none.
     pure function tied(slot: int) -> bool {
-        return slot < root.shown && AppState.devices[root.row-at(slot)].paired;
+        return slot < root.shown;
     }
 
     out property <FibreLayout> fibre: {
@@ -105,57 +94,65 @@ export component Stage inherits Rectangle {
         name0: n0.ink, name1: n1.ink, name2: n2.ink,
         tied0: root.tied(0), tied1: root.tied(1), tied2: root.tied(2),
         peer: root.peer-slot,
-        lit: root.aimed-slot >= 0 ? root.aimed-slot : root.picked-slot,
-        calm-x: Theme.rtl ? root.width - root.inset - max(headline.ink, sub.ink) : root.inset,
-        calm-y: root.absolute-position.y + words.y,
-        calm-width: max(headline.ink, sub.ink),
-        calm-height: words.height,
+        lit: root.picked-slot,
+        // Words and speed are one quiet block.
+        calm-x: (root.width - root.quiet) / 2,
+        calm-y: root.absolute-position.y + (root.fast ? figure.y : words.y),
+        calm-width: root.quiet,
+        calm-height: root.height - (root.fast ? figure.y : words.y),
     };
+    property <length> quiet: max(headline.ink, sub.ink, root.fast ? figure.ink : 0px);
 
-    if root.live: SpeedFigure { inset: root.inset; window-width: root.window-width; }
+    figure := SpeedFigure {
+        visible: root.fast;
+        digits: root.digits;
+        x: 0px;
+        width: root.width;
+        y: words.y - self.height - 10px;
+    }
 
     words := Rectangle {
-        property <length> room: root.window-width >= 1100px ? root.window-width * 0.62
-            : root.window-width * 0.56;
-        x: Theme.rtl ? root.width - root.inset - self.width : root.inset;
-        y: clamp(root.window-height * 0.02, 4px, 28px);
-        width: self.room;
-        height: headline.height + 12px + sub.height;
+        property <string> second: AppState.screen == Screen.active || AppState.screen == Screen.degraded
+            ? (AppState.eta != "" ? AppState.eta : AppState.subline) : AppState.subline;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 6px;
+        width: min(root.width - 48px, 620px);
+        height: headline.height + 4px + sub.height;
         accessible-role: text;
-        accessible-label: AppState.headline + ". " + AppState.subline;
+        accessible-label: AppState.headline + ". " + self.second;
 
         headline := Label {
             out property <length> ink: min(self.width, self.preferred-width);
-            // Two lines of about the same length, not one and a leftover word.
-            property <length> even: self.preferred-width * 0.62;
             y: 0px;
-            x: Theme.rtl ? parent.width - self.width : 0px;
-            width: self.preferred-width > parent.width && self.even < parent.width ? self.even : parent.width;
+            width: parent.width;
             height: self.preferred-height;
+            horizontal-alignment: center;
             text: AppState.headline;
-            font-size: root.live ? clamp(root.window-width * 0.026, 24px, 36px)
-                : clamp(root.window-width * 0.054, 34px, 76px);
+            font-size: root.live
+                ? clamp(root.window-width * 0.02, Theme.type-headline-live-min, Theme.type-headline-live-max)
+                : clamp(root.window-width * 0.026, Theme.type-headline-min, Theme.type-headline-max);
             font-weight: Theme.bold;
             line-height-factor: Theme.line-headline;
         }
         sub := Label {
             out property <length> ink: min(self.width, self.preferred-width);
-            x: Theme.rtl ? parent.width - self.width : 0px;
-            y: headline.height + 12px;
             // One line where it fits, else two of about the same length.
-            property <length> cap: min(parent.width, 560px);
-            width: self.preferred-width > self.cap ? max(self.preferred-width * 0.62, self.cap * 0.62) : self.cap;
-            height: self.preferred-height;
-            text: AppState.subline;
+            width: self.preferred-width > parent.width ? max(self.preferred-width * 0.62, parent.width * 0.7) : parent.width;
+            x: (parent.width - self.width) / 2;
+            y: headline.height + 4px;
+            // The room stays when there is nothing to add, so nothing jumps.
+            height: max(self.preferred-height, 22px);
+            horizontal-alignment: center;
+            text: parent.second;
             color: Theme.text-dim;
-            font-size: Theme.type-body-large;
+            font-size: Theme.type-body;
         }
     }
 
-    n0 := DeviceNode { index: root.row-at(0); peer: root.gathered && root.peer-slot == 0;
-        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(0); to-y: root.place-y(0); }
-    n1 := DeviceNode { index: root.row-at(1); peer: root.gathered && root.peer-slot == 1;
-        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(1); to-y: root.place-y(1); }
-    n2 := DeviceNode { index: root.row-at(2); peer: root.gathered && root.peer-slot == 2;
-        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(2); to-y: root.place-y(2); }
+    n0 := DeviceNode { index: root.row-at(0); peer: root.gathered && root.peer-slot == 0; gathered: root.gathered;
+        known: root.picked >= 0; room: root.shown > 1 ? root.step - 16px : 320px; to-x: root.place-x(0); to-y: root.place-y(0); }
+    n1 := DeviceNode { index: root.row-at(1); peer: root.gathered && root.peer-slot == 1; gathered: root.gathered;
+        known: root.picked >= 0; room: root.step - 16px; to-x: root.place-x(1); to-y: root.place-y(1); }
+    n2 := DeviceNode { index: root.row-at(2); peer: root.gathered && root.peer-slot == 2; gathered: root.gathered;
+        known: root.picked >= 0; room: root.step - 16px; to-x: root.place-x(2); to-y: root.place-y(2); }
 }

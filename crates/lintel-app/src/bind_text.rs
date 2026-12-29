@@ -33,10 +33,10 @@ pub fn left(done: u64, total: u64, bytes_per_sec: u64, arabic: bool) -> String {
     fill("dock.done.left", arabic, &[("done", &moved), ("total", &all), ("left", &left)])
 }
 
-/// Second line of a node: trust and route, never a claimed identity.
-pub fn device_hint(paired: bool, channel: Channel, arabic: bool) -> String {
-    let key = if paired { "device.trusted" } else { "device.first" };
-    fill(key, arabic, &[("route", &tr(channel.key(), arabic))])
+/// Second line of a node: trust, route, and whether copied text is shared.
+pub fn device_hint(channel: Channel, synced: bool, arabic: bool) -> String {
+    let hint = fill("device.trusted", arabic, &[("route", &tr(channel.key(), arabic))]);
+    if synced { fill("device.clip", arabic, &[("hint", &hint)]) } else { hint }
 }
 
 /// Icon only. Peers do not announce what they are, so a paired device counts

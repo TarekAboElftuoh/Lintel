@@ -20,7 +20,8 @@ class BundleState(val kind: RouteKind) {
     var phase: Float = 0.2f + kind.index * 0.5f
     var severed: Boolean = false
     var severGap: Float = 0f
-    var danger: Float = 0f
+    /** Colour of the part that a device holds. */
+    val ink = EasedInk(FibreInk.LINKED)
     /** Light front along the strand, negative while there is none. */
     var wave: Float = -1f
 

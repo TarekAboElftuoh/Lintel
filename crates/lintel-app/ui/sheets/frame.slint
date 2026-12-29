@@ -6,7 +6,7 @@ import { Icon, Icons } from "../icons.slint";
 
 export component SheetFrame inherits Rectangle {
     in property <string> title;
-    in property <length> card-width: 860px;
+    in property <length> card-width: 720px;
     // False where the only ways out are the sheet's own answers.
     in property <bool> closable: true;
     // False where closing ends a live session: that takes the X or Esc.
@@ -46,10 +46,8 @@ export component SheetFrame inherits Rectangle {
             TouchArea { }
             VerticalLayout {
                 padding: Theme.space-xl;
-                padding-left: 28px;
-                padding-right: 28px;
-                padding-bottom: 28px;
-                spacing: Theme.space-l;
+                padding-top: Theme.space-m;
+                spacing: Theme.space-s;
 
                 HorizontalLayout {
                     height: Theme.target;
@@ -110,9 +108,10 @@ export component SheetRow inherits Rectangle {
     VerticalLayout {
         Hairline { }
         HorizontalLayout {
-            padding-top: 12px;
-            padding-bottom: 12px;
-            spacing: Theme.space-l;
+            padding-top: Theme.space-s;
+            padding-bottom: Theme.space-s;
+            min-height: 52px;
+            spacing: Theme.space-m;
             cross-axis-alignment: center;
             Icon { layout-order: 1 * root.way; commands: root.icon; tint: Theme.main; }
             VerticalLayout {
@@ -122,7 +121,7 @@ export component SheetRow inherits Rectangle {
                 if root.hint != "": Label {
                     text: root.hint;
                     color: Theme.text-dim;
-                    font-size: Theme.type-small-large;
+                    font-size: Theme.type-small;
                     line-height-factor: 0.8;
                 }
             }
@@ -136,7 +135,10 @@ export component SheetRow inherits Rectangle {
 
 export component ToggleRow inherits SheetRow {
     in-out property <bool> checked;
+    // Turning it on needs an answer first: `ask` runs instead.
+    in property <bool> asks;
     callback toggled();
+    callback ask();
 
     accessible-role: switch;
     accessible-label: root.label + ". " + root.hint;
@@ -144,29 +146,34 @@ export component ToggleRow inherits SheetRow {
     accessible-action-default => { root.flip(); }
     forward-focus: scope;
     function flip() {
+        if (root.asks && !root.checked) {
+            root.ask();
+            return;
+        }
         root.checked = !root.checked;
         root.toggled();
     }
 
     Rectangle {
-        width: 52px;
-        height: 30px;
-        border-radius: 15px;
+        width: 44px;
+        height: 26px;
+        border-radius: 13px;
         background: root.checked ? Theme.main : Theme.track;
         animate background { duration: Theme.press-ms; }
 
         Rectangle {
             // On is towards the end edge.
-            x: root.checked == Theme.rtl ? 4px : 26px;
+            x: root.checked == Theme.rtl ? 4px : 22px;
             y: 4px;
-            width: 22px;
-            height: 22px;
-            border-radius: 11px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
             background: root.checked ? Theme.on-main : Theme.knob;
             animate x { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         }
         if scope.has-focus: FocusRing { }
-        TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } }
+        // The switch is smaller than a finger; its target is not.
+        TouchArea { y: -9px; height: Theme.target; mouse-cursor: pointer; clicked => { root.flip(); } }
         scope := FocusScope {
             width: 0px;
             key-pressed(event) => {

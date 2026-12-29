@@ -1,20 +1,20 @@
 package online.ta13.lintel.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import online.ta13.lintel.ui.fibre.FibreState
 import online.ta13.lintel.ui.fibre.FibreTargets
@@ -49,43 +48,44 @@ private const val WORDS_ZONE = 0
 private const val SPEED_ZONE = 1
 internal const val NAME_ZONE = 2
 
-/** Devices, words and the speed, laid over the fibres that join them. */
+/**
+ * One centre axis on every screen: the devices, the speed, then the words, laid
+ * over fibres that come to a device from all sides.
+ */
 @Composable
 internal fun Stage(
     ui: LintelUiState,
     fibre: FibreState,
-    wide: Boolean,
     screenWidth: Dp,
     aimedPeer: PeerDevice?,
-    held: Boolean,
     actions: LintelActions,
     onPeerBounds: (String, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val peers = stagePeers(ui)
-    val looks = nodeLooks(ui, aimedPeer, held)
+    val looks = nodeLooks(ui, aimedPeer)
+    // No speed before the first byte, nor after the last one.
+    val fast = ui.live && ui.phase != TransferPhase.Waiting && ui.phase != TransferPhase.Verifying
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    var floor by remember { mutableFloatStateOf(0f) }
     val spec = StageSpec(
         left = bounds.left,
         top = bounds.top,
         width = bounds.width,
         height = bounds.height,
         screenWidth = with(density) { screenWidth.toPx() },
+        floor = floor,
         density = density.density,
-        tall = !wide,
         rtl = ui.lang.isRtl,
-        live = ui.gathered,
+        gathered = ui.gathered,
         places = looks.size,
     )
     val quiet = { zone: Int, margin: Dp, r: Rect ->
         fibre.quiet(zone, r.left, r.top, r.right, r.bottom, with(density) { margin.toPx() })
     }
-    val onWords: (Rect) -> Unit = { quiet(WORDS_ZONE, 110.dp, it) }
-    // The figure stands among the strands, so its zone is a narrow one.
-    val figure = Modifier.onGloballyPositioned { quiet(SPEED_ZONE, 40.dp, it.boundsInRoot()) }
-    if (!ui.live) SideEffect { quiet(SPEED_ZONE, 0.dp, Rect.Zero) }
-    LaunchedEffect(spec) { fibre.place(spec) }
+    if (!fast) SideEffect { quiet(SPEED_ZONE, 0.dp, Rect.Zero) }
+    LaunchedEffect(spec) { if (floor > 0f) fibre.place(spec) }
 
     BoxWithConstraints(
         modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
@@ -94,48 +94,32 @@ internal fun Stage(
     ) {
         val stageWidth = maxWidth
         val stageHeight = maxHeight
-        val column = (stageWidth * 0.2f).coerceIn(150.dp, 232.dp)
         for (slot in 0 until FibreTether.PLACES) {
-            val look = looks.getOrNull(slot)
             val peer = peers.getOrNull(slot)
             DeviceNode(
-                look = look,
+                look = looks.getOrNull(slot),
                 slot = slot,
                 fibre = fibre,
-                tall = !wide,
-                rtl = ui.lang.isRtl,
-                textRoom = if (wide) column - 54.dp else if (looks.size == 1) stageWidth * 0.8f else stageWidth * FibreTargets.fan(looks.size) - 8.dp,
-                onClick = {
-                    when {
-                        peer == null -> Unit
-                        peer.paired -> actions.selectPeer(peer.id)
-                        else -> actions.startPairing(peer.id)
-                    }
-                },
+                textRoom = if (looks.size < 2) stageWidth * 0.8f else FibreTargets.step(looks.size, stageWidth.value, 1f).dp - 8.dp,
+                onClick = { if (peer != null) actions.selectPeer(peer.id) },
                 onBounds = peer?.let { { rect -> onPeerBounds(it.id, rect) } },
             )
         }
-
-        if (wide) {
-            val inset = (stageWidth * 0.04f).coerceIn(20.dp, 56.dp)
-            val big = if (ui.live) stageWidth.value * 0.026f else stageWidth.value * 0.054f
-            val headline = big.coerceIn(if (ui.live) 22f else 28f, if (ui.live) 36f else 76f).sp
-            Box(Modifier.fillMaxSize().padding(horizontal = inset, vertical = 8.dp)) {
-                val room = stageWidth - column - inset - 60.dp
-                StageWords(ui, aimedPeer, held, headline, room, onWords, Modifier.align(Alignment.TopStart))
-                if (ui.live) {
-                    val digits = minOf(stageWidth.value * 0.17f, stageHeight.value * 0.42f).coerceIn(72f, 248f)
-                    SpeedFigure(ui, digits, figure.align(Alignment.BottomEnd))
-                }
-            }
-        } else {
-            // The speed sits on the far side from the words, right above them.
+        Column(
+            Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.Bottom,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Column(
-                Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                Modifier.onGloballyPositioned { floor = it.boundsInRoot().top },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (ui.live) SpeedFigure(ui, (stageWidth.value * 0.252f).coerceIn(72f, 104f), figure.align(Alignment.End))
-                StageWords(ui, aimedPeer, held, null, stageWidth, onWords)
+                if (fast) {
+                    val digits = minOf(stageWidth.value * 0.21f, stageHeight.value * 0.24f).coerceIn(48f, 104f)
+                    SpeedFigure(ui, digits, Modifier.onGloballyPositioned { quiet(SPEED_ZONE, 44.dp, it.boundsInRoot()) })
+                }
+                StageWords(ui, Modifier.onGloballyPositioned { quiet(WORDS_ZONE, 64.dp, it.boundsInRoot()) })
             }
         }
     }

@@ -17,7 +17,7 @@ use crate::runtime::discovery::{
 use crate::runtime::net_if::LocalInterface;
 use crate::runtime::net_watch::Listening;
 
-const BEACON_INTERVAL: Duration = Duration::from_secs(3);
+const BEACON_INTERVAL: Duration = Duration::from_secs(1);
 const ID_ROTATE: Duration = Duration::from_secs(600);
 /// Snapshots reach the actor at most twice a second.
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(500);
@@ -118,9 +118,9 @@ pub(crate) async fn run_discovery(
                     let pkt = encode_beacon(&b.id, port, b.iface.channel);
                     let _ = b.socket.send_to(&pkt, bcast).await;
                 }
-                dirty |= peers.expire(now);
             }
             _ = flush.tick() => {
+                dirty |= peers.expire(Instant::now());
                 if std::mem::take(&mut dirty) && tx.send(peers.peers().to_vec()).is_err() {
                     return;
                 }

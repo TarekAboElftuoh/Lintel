@@ -96,9 +96,10 @@ class FibreTether {
         /** Devices the stage can show at once. */
         const val PLACES = 3
         const val NOBODY = -1
-        const val CATCH_SECS = 1.7f
+        /** Each strand takes about a second of it. */
+        const val CATCH_SECS = 2.8f
         const val RELEASE_SECS = 2.6f
-        private const val HAND_OVER_RATE = 4.5f
+        private const val HAND_OVER_RATE = 2.6f
         private const val SLACK_RATE = 2.5f
         private const val PEER_GAP = 3f
     }

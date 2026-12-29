@@ -134,12 +134,11 @@ fun InWindowSheetHost(
                     when (val sheet = ui.sheet) {
                         ActiveSheet.None -> Unit
                         is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
-                        is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, actions)
+                        is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
                         is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
                         is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
                         ActiveSheet.Receive -> ReceiveSheetBody(ui.lang, ui.receiveSettings, actions)
                         ActiveSheet.History -> HistorySheetBody(ui.lang, ui.historySummary)
-                        ActiveSheet.TextInput -> TextInputSheetBody(ui.lang, actions)
                         ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
                         ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
                         ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
@@ -156,7 +155,7 @@ fun InWindowSheetHost(
  * Post-Match: authenticated `HELLO.name` + Rename/Unpair; NEVER auto-sends held files.
  */
 @Composable
-private fun SasSheetBody(lang: LintelLang, session: SasSession, actions: LintelActions) {
+private fun SasSheetBody(lang: LintelLang, session: SasSession, settings: ReceiveSettings, actions: LintelActions) {
     if (session.rejected) {
         BasicText(text = LintelStrings.get(lang, "sas.rejected"), style = LintelType.body(color = LintelColors.Danger))
         PrimaryButton(LintelStrings.get(lang, "close"), true, actions::closeSheet, Modifier.fillMaxWidth())
@@ -176,6 +175,8 @@ private fun SasSheetBody(lang: LintelLang, session: SasSession, actions: LintelA
                 textColor = LintelColors.Danger,
             ) { actions.sasNoMatch() }
         }
+        // Offered here too, and still off until it is accepted.
+        ClipboardRow(lang, settings, actions)
         PrimaryButton(LintelStrings.get(lang, "close"), true, actions::closeSheet, Modifier.fillMaxWidth())
         return
     }
@@ -227,7 +228,6 @@ private fun sheetTitle(lang: LintelLang, sheet: ActiveSheet): String = when (she
     is ActiveSheet.Offer -> LintelStrings.get(lang, "offer.title", "name" to LintelFormat.own(sheet.offer.peerName))
     ActiveSheet.Receive -> LintelStrings.get(lang, "receive.title")
     ActiveSheet.History -> LintelStrings.get(lang, "history.title")
-    ActiveSheet.TextInput -> LintelStrings.get(lang, "text.title")
     ActiveSheet.StorageAccess -> LintelStrings.get(lang, "storage.title")
     ActiveSheet.UnifiedPicker -> LintelStrings.get(lang, "picker.title")
     ActiveSheet.IdentityReset -> LintelStrings.get(lang, "identity.title")

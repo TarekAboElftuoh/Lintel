@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -42,17 +41,14 @@ import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
+import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.ui.theme.LintelType
 
 /** Items on one line, scrolling sideways. A long press lifts one towards a device. */
 @Composable
 internal fun TrayStrip(ui: LintelUiState, actions: LintelActions, drag: TrayDrag, modifier: Modifier = Modifier) {
-    if (ui.tray.isEmpty()) {
-        Box(modifier)
-        return
-    }
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(LintelSpace.L)) {
         ui.tray.forEach { item -> TrayChip(ui, item, actions, drag) }
     }
 }
@@ -89,16 +85,16 @@ private fun TrayChip(ui: LintelUiState, item: TrayItem, actions: LintelActions, 
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(2.dp).height(44.dp).background(LintelColors.Main))
-        LintelIcon(LintelIcons.item(item.name), LintelColors.Main)
+        Box(Modifier.width(2.dp).height(32.dp).background(LintelColors.Main))
+        LintelIcon(LintelIcons.item(item.name), LintelColors.Main, size = 18.dp)
         Column(Modifier.widthIn(max = 150.dp)) {
             BasicText(
                 text = name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = LintelType.body(weight = LintelFonts.Label, size = 15.sp),
+                style = LintelType.body(weight = LintelFonts.Label, size = 14.sp),
             )
-            BasicText(LintelFormat.bytes(item.sizeBytes), style = LintelType.small(weight = FontWeight.Normal))
+            BasicText(LintelFormat.bytes(item.sizeBytes), style = LintelType.small(weight = FontWeight.Normal, size = 12.sp))
         }
         IconButton(LintelIcons.Close, LintelStrings.get(lang, "tray.remove", "name" to name)) {
             actions.removeTrayItem(item.id)
@@ -123,17 +119,20 @@ internal fun RouteCell(lang: LintelLang, route: RouteTelemetry, modifier: Modifi
     }
     val statusInk = if (route.active && !route.severed) LintelColors.Text else ink
     val share = if (route.active && !route.severed) (route.sharePermille / 1000f).coerceIn(0f, 1f) else 0f
-    Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics(mergeDescendants = true) {}) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LintelIcon(LintelIcons.routes[route.kind.index], ink)
+    Column(
+        modifier.padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            LintelIcon(LintelIcons.routes[route.kind.index], ink, size = 16.dp)
             BasicText(
                 text = LintelStrings.routeName(lang, route.kind),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = LintelType.body(color = ink, weight = LintelFonts.Label, size = 15.sp),
+                style = LintelType.body(color = ink, weight = LintelFonts.Label, size = 13.sp),
             )
         }
-        BasicText(status, maxLines = 1, style = LintelType.body(color = statusInk, size = 14.sp))
-        Box(Modifier.padding(top = 6.dp).fillMaxWidth(share).height(2.dp).background(LintelColors.Main))
+        BasicText(status, maxLines = 1, style = LintelType.body(color = statusInk, size = 12.sp))
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth(share).height(2.dp).background(LintelColors.Main))
     }
 }

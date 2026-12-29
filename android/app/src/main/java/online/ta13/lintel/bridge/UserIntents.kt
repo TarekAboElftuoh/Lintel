@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import online.ta13.lintel.saf.LocalBrowser
 import online.ta13.lintel.saf.SafDocs
-import online.ta13.lintel.saf.SendFile
 import online.ta13.lintel.saf.StorageAccess
 import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.ConflictPolicy
@@ -36,12 +35,6 @@ fun EngineController.addFolder(tree: Uri) {
             trayChanged()
         }
     }
-}
-
-fun EngineController.addText(text: String) {
-    val file = SendFile("text.txt", text.toByteArray().size.toLong(), text = text)
-    tray.add(text.take(40), listOf(file))
-    trayChanged()
 }
 
 fun EngineController.removeItem(id: String) {

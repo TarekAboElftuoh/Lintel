@@ -6,6 +6,7 @@ import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
 import { ActionButton, Label } from "../widgets.slint";
 import { SheetFrame, Hairline } from "frame.slint";
+import { ClipboardRow } from "clipboard.slint";
 
 export component SasCard inherits SheetFrame {
     title: Tr.t("sas.title");
@@ -138,6 +139,9 @@ export component SasCard inherits SheetFrame {
                 }
             }
         }
+
+        // Offered here too, and still off until it is accepted.
+        ClipboardRow { }
     }
 
     // Mismatch / rejected state.

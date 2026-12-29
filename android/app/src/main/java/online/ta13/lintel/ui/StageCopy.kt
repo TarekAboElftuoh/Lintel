@@ -13,17 +13,18 @@ internal val LintelUiState.live: Boolean
         TransferPhase.Verifying,
     )
 
-/** All bundles meet on one device. While pairing they still fan out, with no name shown. */
+internal val LintelUiState.ended: Boolean
+    get() = phase == TransferPhase.Done || phase == TransferPhase.Failed
+
+/** All bundles meet on one device. Once it is over, a device that left is let go at once. */
 internal val LintelUiState.gathered: Boolean
-    get() = live || phase == TransferPhase.Done || phase == TransferPhase.Failed
+    get() = live || (ended && stagePeers(this).isNotEmpty())
 
 private val LintelUiState.peerName: String
     get() = LintelFormat.own(activePeerName ?: selectedPeer?.authenticatedName ?: "")
 
-internal fun stageHeadline(ui: LintelUiState, aimedPeer: PeerDevice?, held: Boolean): String {
+internal fun stageHeadline(ui: LintelUiState): String {
     val key = when {
-        aimedPeer != null -> if (aimedPeer.paired) "drop.paired" else "drop.unpaired"
-        held -> "state.held"
         ui.declinedBy != null ->
             return LintelStrings.get(ui.lang, "state.declined", "name" to LintelFormat.own(ui.declinedBy))
         ui.paused -> "state.paused"
@@ -43,16 +44,24 @@ internal fun stageHeadline(ui: LintelUiState, aimedPeer: PeerDevice?, held: Bool
     return LintelStrings.get(ui.lang, key, "name" to ui.peerName)
 }
 
-internal fun stageSubline(ui: LintelUiState, held: Boolean): String {
+internal fun stageSubline(ui: LintelUiState): String {
     val lang = ui.lang
     val key = when {
-        held -> "sub.held"
         ui.paused -> "sub.paused"
         else -> when (ui.phase) {
-            TransferPhase.Idle -> if (ui.declinedBy != null) return "" else "sub.idle"
+            TransferPhase.Idle -> when {
+                ui.declinedBy != null -> return ""
+                stagePeers(ui).isNotEmpty() -> "sub.idle"
+                // Later an unknown beacon is a known device waking up: no need to say so.
+                ui.peers.none { it.paired } && ui.peers.isNotEmpty() -> "sub.nearby"
+                else -> "sub.idle.none"
+            }
             TransferPhase.Held -> "sub.held"
             TransferPhase.Waiting -> "sub.waiting"
-            TransferPhase.Active, TransferPhase.Degraded -> "sub.active"
+            TransferPhase.Active, TransferPhase.Degraded -> {
+                if (ui.totalBytes > 0) return LintelFormat.progress(lang, ui.ackedBytes, ui.totalBytes, ui.etaSeconds)
+                "sub.active"
+            }
             TransferPhase.Stalled -> "sub.stalled"
             TransferPhase.Verifying -> "sub.verifying"
             TransferPhase.Done -> when {

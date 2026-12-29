@@ -52,24 +52,15 @@ fn dpi_scaled_hit_test_matches_live_device_bounds() {
 }
 
 #[test]
-fn drop_routing_rules_paired_unpaired_tray_and_sheet() {
+fn drop_routing_rules_paired_tray_and_sheet() {
     let files = Payload::Files(vec![PathBuf::from("photo.jpg")]);
-    let paired = TargetKind::Paired { row: 0, peer_key: [7; 32] };
+    let paired = TargetKind::Paired { peer_key: [7; 32] };
 
     // Paired device -> start/queue send immediately.
     assert_eq!(
         route_drop(false, paired.clone(), files.clone()),
         DropAction::SendTo {
             peer_key: [7; 32],
-            payload: files.clone(),
-        }
-    );
-
-    // Unpaired device -> hold in tray and start pairing (NOT send).
-    assert_eq!(
-        route_drop(false, TargetKind::Unpaired { row: 1 }, files.clone()),
-        DropAction::PairThenHold {
-            row: 1,
             payload: files.clone(),
         }
     );

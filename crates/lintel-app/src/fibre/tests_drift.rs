@@ -1,13 +1,13 @@
 //! Drift, catch, hand-over and release of the bundles.
 
-use super::state::{FREE_LIGHT, Light};
+use super::state::{FREE_LIGHT, Light, UNCHOSEN_LIGHT};
 use crate::port::State;
 use crate::scene::{Scene, View};
 
 const STEP: f32 = 0.05;
 
 fn step(light: &mut Light, scene: &Scene) -> bool {
-    light.step_dt(scene, 1100.0, 720.0, STEP)
+    light.step_dt(scene, 720.0, STEP)
 }
 
 /// Steps until every transition is over; returns the seconds it took.
@@ -50,7 +50,7 @@ fn the_first_device_catches_every_bundle() {
     assert!(u.free.iter().all(|free| (0.9..1.0).contains(free)), "no jump");
     assert_eq!(u.ends, [[230.0, 200.0]; 4]);
     // The catch and its one wave.
-    assert!((2.0..3.5).contains(&settle(&mut light, &scene)));
+    assert!((3.0..4.6).contains(&settle(&mut light, &scene)));
     let u = light.uniforms();
     assert_eq!((u.free, u.lit), ([0.0; 4], [1.0; 4]));
     assert!(light.drifts() && !light.needs_frame(), "attached, and still alive");
@@ -68,7 +68,7 @@ fn a_second_device_takes_its_share_without_a_jump() {
     settle(&mut light, &scene);
     let u = light.uniforms();
     assert_eq!((u.ends[1], u.ends[3]), ([285.0, 330.0], [285.0, 330.0]));
-    assert_eq!((u.lit, u.free), ([1.0, 0.24, 1.0, 0.24], [0.0; 4]));
+    assert_eq!((u.lit, u.free), ([1.0, UNCHOSEN_LIGHT, 1.0, UNCHOSEN_LIGHT], [0.0; 4]));
 
     // A transfer gathers all four on its own device, a hair apart.
     scene.state = State::Active;

@@ -11,7 +11,8 @@ use crate::runtime::net_if::LocalInterface;
 pub const DISCOVERY_PORT: u16 = 48_723;
 const MAGIC: &[u8; 5] = b"LNTL2";
 const BEACON_LEN: usize = 24;
-const PEER_TTL: Duration = Duration::from_secs(15);
+/// Five beacons: one lost broadcast is not a device that left.
+const PEER_TTL: Duration = Duration::from_secs(5);
 pub const MAX_PEERS: usize = 64;
 pub const MAX_IDS_PER_IP: usize = 4;
 

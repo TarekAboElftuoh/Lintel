@@ -31,6 +31,7 @@ import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
+import online.ta13.lintel.ui.theme.LintelRadius
 import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
@@ -53,19 +54,19 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
     val lang = ui.lang
     var chosen by remember { mutableIntStateOf(if (sheet.nearby) 0 else 1) }
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp),
         verticalArrangement = Arrangement.spacedBy(LintelSpace.M, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val way = Ways[chosen]
-        LintelIcon(way.icon, LintelColors.Main, size = 88.dp)
+        LintelIcon(way.icon, LintelColors.Main, size = 48.dp)
         BasicText(
             text = LintelStrings.get(lang, "${way.key}.how"),
             style = LintelType.body(color = LintelColors.TextDim).copy(textAlign = TextAlign.Center),
         )
         when (way.key) {
             "connect.qr" -> PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, actions::scanQr)
-            "connect.nearby", "connect.code" -> ui.peers.filter { way.key == "connect.nearby" || !it.paired }.forEach { peer ->
+            "connect.nearby", "connect.code" -> (if (way.key == "connect.nearby") stagePeers(ui) + unpairedPeers(ui) else unpairedPeers(ui)).forEach { peer ->
                 SecondaryButton(
                     label = peer.displayName(lang),
                     modifier = Modifier.fillMaxWidth(),
@@ -84,7 +85,7 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
     Column {
         Ways.forEachIndexed { index, way ->
             val on = index == chosen
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(LintelRadius.Control)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

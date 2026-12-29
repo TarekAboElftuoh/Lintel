@@ -3,7 +3,6 @@ package online.ta13.lintel.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -39,7 +34,6 @@ import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
 import online.ta13.lintel.ui.theme.LintelMotion
-import online.ta13.lintel.ui.theme.LintelRadius
 import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
@@ -99,9 +93,7 @@ internal fun ReceiveSheetBody(lang: LintelLang, settings: ReceiveSettings, actio
     ToggleRow(lang, "receive.background", LintelIcons.Bell, settings.background) {
         actions.updateReceiveSettings(settings.copy(background = !settings.background))
     }
-    ToggleRow(lang, "receive.clipboard", LintelIcons.Clipboard, settings.clipboard) {
-        actions.updateReceiveSettings(settings.copy(clipboard = !settings.clipboard))
-    }
+    ClipboardRow(lang, settings, actions)
     ToggleRow(lang, "receive.skip", LintelIcons.CopyCheck, settings.skipExisting) {
         actions.updateReceiveSettings(settings.copy(skipExisting = !settings.skipExisting))
     }
@@ -117,41 +109,6 @@ internal fun HistorySheetBody(lang: LintelLang, entries: List<String>) {
     } else {
         entries.forEach { entry -> SheetRow(LintelIcons.Done, entry) }
     }
-}
-
-@Composable
-internal fun TextInputSheetBody(lang: LintelLang, actions: LintelActions) {
-    var draft by remember { mutableStateOf("") }
-    val shape = RoundedCornerShape(LintelRadius.Control)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 140.dp)
-            .clip(shape)
-            .background(LintelColors.Well)
-            .border(LintelSize.EdgeWidth, LintelColors.EdgeQuiet, shape)
-            .padding(LintelSpace.L),
-    ) {
-        if (draft.isEmpty()) {
-            BasicText(text = LintelStrings.get(lang, "text.placeholder"), style = LintelType.body(color = LintelColors.Unlit))
-        }
-        BasicTextField(
-            value = draft,
-            onValueChange = { draft = it },
-            textStyle = LintelType.body(color = LintelColors.Text),
-            cursorBrush = SolidColor(LintelColors.Main),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    PrimaryButton(
-        label = LintelStrings.get(lang, "text.add"),
-        enabled = draft.isNotBlank(),
-        onClick = {
-            actions.addTextItem(draft.trim())
-            actions.closeSheet()
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 @Composable
@@ -180,7 +137,7 @@ internal fun IdentityResetSheetBody(lang: LintelLang, actions: LintelActions) {
 
 /** Icon, title, hint, and whatever sits at the far end, under a hairline. */
 @Composable
-private fun SheetRow(
+internal fun SheetRow(
     icon: String,
     label: String,
     modifier: Modifier = Modifier,
@@ -190,8 +147,8 @@ private fun SheetRow(
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = LintelSize.MinTarget).padding(vertical = LintelSpace.M),
-            horizontalArrangement = Arrangement.spacedBy(LintelSpace.L),
+            modifier = Modifier.fillMaxWidth().heightIn(min = LintelSize.MinTarget).padding(vertical = LintelSpace.S),
+            horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LintelIcon(icon, LintelColors.Main)
@@ -205,7 +162,7 @@ private fun SheetRow(
 }
 
 @Composable
-private fun ToggleRow(lang: LintelLang, key: String, icon: String, checked: Boolean, onToggle: () -> Unit) {
+internal fun ToggleRow(lang: LintelLang, key: String, icon: String, checked: Boolean, onToggle: () -> Unit) {
     SheetRow(
         icon = icon,
         label = LintelStrings.get(lang, key),
@@ -219,14 +176,14 @@ private fun ToggleRow(lang: LintelLang, key: String, icon: String, checked: Bool
         )
         Box(
             modifier = Modifier
-                .size(52.dp, 30.dp)
+                .size(44.dp, 26.dp)
                 .background(if (checked) LintelColors.Main else LintelColors.Track, CircleShape),
         ) {
             // `offset` follows the layout direction: on is towards the end edge.
             Box(
                 Modifier
-                    .offset { IntOffset((4.dp + 22.dp * at).roundToPx(), 4.dp.roundToPx()) }
-                    .size(22.dp)
+                    .offset { IntOffset((4.dp + 18.dp * at).roundToPx(), 4.dp.roundToPx()) }
+                    .size(18.dp)
                     .background(if (checked) LintelColors.OnMain else LintelColors.Knob, CircleShape),
             )
         }

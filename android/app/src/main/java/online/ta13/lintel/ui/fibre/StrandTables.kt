@@ -3,7 +3,6 @@ package online.ta13.lintel.ui.fibre
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import online.ta13.lintel.ui.fibre.FibreWeave.Companion.TURN
@@ -19,13 +18,15 @@ internal class StrandTables(val strands: Int) {
     val b = FloatArray(count) { hash(id(it) + 71f) }
     val c = FloatArray(count) { hash(id(it) + 313f) }
     val d = FloatArray(count) { hash(id(it) + 517f) }
-    /** Distance from the bundle's axis, held and adrift. */
-    val reach = FloatArray(count) { 0.12f + 0.88f * sqrt(b[it]) }
+    /** Distance from the wisp's axis, and when a strand is caught. */
     val girth = FloatArray(count) { 0.2f + 0.8f * sqrt(b[it]) }
+    val late = FloatArray(count) {
+        val wisp = (it / strands) + 4f * (it % strands % WISPS)
+        0.55f * hash(hash(wisp + 901f) * 61f + d[it]) + 0.35f * a[it]
+    }
 
     // Per point along any strand.
     val mid = line { max(sin(PI.toFloat() * it), 0f) }
-    val env = line { 0.012f + (1f - it).pow(1.35f) * 0.95f + 0.42f * max(sin(PI.toFloat() * it), 0f).pow(1.6f) }
     val looseEnv = line { 0.35f + 0.65f * sin(PI.toFloat() * it) }
     val endFade = line { smooth(it / 0.16f) * smooth((1f - it) / 0.16f) }
     val rippleSin = line { sin(it * 6f) }
@@ -34,7 +35,7 @@ internal class StrandTables(val strands: Int) {
     val shiverCos = line { cos((it - 0.5f) * 11f) }
 
     // Per point of each strand: the winding, held and adrift.
-    private fun wind(n: Int, t: Float) = a[n] * TURN + t * (2.2f + b[n] * 2.6f) + REST_TWIST + (n / strands) * 1.571f
+    private fun wind(n: Int, t: Float) = a[n] * TURN + t * (2.2f + b[n] * 2.6f)
     private fun coil(n: Int, t: Float) = a[n] * TURN + t * (2f + b[n] * 2.2f)
     val windSin = grid { n, t -> sin(wind(n, t)) }
     val windCos = grid { n, t -> cos(wind(n, t)) }
@@ -47,9 +48,8 @@ internal class StrandTables(val strands: Int) {
 
     companion object {
         const val POINTS = FibreState.SEGMENTS + 1
-        /** Loose groups that a bundle falls into when it drifts. */
+        /** Groups that a bundle falls into, a quarter turn apart around the stage. */
         const val WISPS = 4
-        private const val REST_TWIST = 0.4f
     }
 }
 

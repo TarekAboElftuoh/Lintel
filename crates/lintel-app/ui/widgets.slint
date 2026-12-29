@@ -35,14 +35,14 @@ export component ActionButton inherits Rectangle {
     // Off where Enter must not confirm (the SAS answers).
     in property <bool> enter-activates: true;
     // Tighter sides where a row must fit a narrow window.
-    in property <length> side: root.primary ? 28px : 20px;
+    in property <length> side: root.primary ? 24px : 18px;
     callback clicked();
 
     property <color> ink: !root.enabled ? Theme.unlit : root.primary ? Theme.on-main : Theme.text;
     property <bool> has-icon: root.icon != "";
 
     horizontal-stretch: 0;
-    min-width: max(Theme.target, row.preferred-width);
+    min-width: max(88px, row.preferred-width);
     preferred-width: self.min-width;
     min-height: Theme.primary-height;
     border-radius: Theme.radius-control;
@@ -65,12 +65,13 @@ export component ActionButton inherits Rectangle {
     row := HorizontalLayout {
         padding-left: root.side;
         padding-right: root.side;
-        spacing: 9px;
+        spacing: Theme.space-s;
         alignment: center;
         cross-axis-alignment: center;
 
         if root.has-icon: Icon {
             layout-order: Theme.rtl ? 2 : 1;
+            size: 18px;
             commands: root.icon;
             tint: !root.enabled ? Theme.unlit : root.primary ? Theme.on-main : Theme.main;
         }
@@ -114,7 +115,7 @@ export component QuietButton inherits Rectangle {
     in property <color> hover-tint: Theme.text;
     // Set for the one action in a row that adds something.
     in property <bool> accent;
-    in property <length> side: root.text == "" ? 12px : 16px;
+    in property <length> side: root.text == "" ? 12px : 11px;
     callback clicked();
 
     property <color> ink: touch.has-hover ? root.hover-tint : Theme.text-dim;
@@ -133,11 +134,12 @@ export component QuietButton inherits Rectangle {
     row := HorizontalLayout {
         padding-left: root.side;
         padding-right: root.side;
-        spacing: Theme.space-s;
+        spacing: 6px;
         alignment: center;
         cross-axis-alignment: center;
         Icon {
             layout-order: Theme.rtl ? 2 : 1;
+            size: 18px;
             commands: root.icon;
             tint: root.accent ? Theme.main : root.ink;
         }
@@ -146,7 +148,7 @@ export component QuietButton inherits Rectangle {
             text: root.text;
             color: root.ink;
             font-family: Theme.font-ui;
-            font-size: Theme.type-body;
+            font-size: Theme.type-small-large;
             vertical-alignment: center;
         }
     }

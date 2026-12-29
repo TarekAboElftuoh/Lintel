@@ -7,11 +7,11 @@ use super::uniforms::Uniforms;
 use crate::port::State;
 use crate::scene::{Scene, fans_out};
 
-/// Every loose strand is caught within this long, one after another.
-const CATCH_SECS: f32 = 1.7;
-/// Letting go is slower: nothing pulls.
+/// Every loose strand is caught within this long, one after another. Each
+/// takes about a second of it.
+const CATCH_SECS: f32 = 2.8;
 const RELEASE_SECS: f32 = 2.6;
-const HAND_OVER_RATE: f32 = 4.5;
+const HAND_OVER_RATE: f32 = 2.6;
 const SLACK_RATE: f32 = 2.5;
 /// One round of the drift clock. Every cycle is a whole fraction of it.
 const ROUND_SECS: f32 = 600.0;
@@ -90,7 +90,7 @@ fn slack(state: State) -> f32 {
     match state {
         State::Idle | State::Held | State::Pairing => 1.0,
         State::Waiting | State::Verifying | State::Done => 0.6,
-        State::Active | State::Degraded | State::Stalled | State::Failed => 0.3,
+        State::Active | State::Degraded | State::Stalled | State::Failed => 0.2,
     }
 }
 

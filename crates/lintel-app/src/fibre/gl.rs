@@ -14,16 +14,15 @@ use super::uniforms::Uniforms;
 
 const SLOW_FRAME_MS: f32 = 12.0;
 const SLOW_FRAME_LIMIT: u32 = 30;
-/// The prototype's resting twist and calm-zone margin.
-const ROT: f32 = 0.4;
-const CALM_FADE: f32 = 110.0;
+/// How far around the words strands dim.
+const CALM_FADE: f32 = 80.0;
 const STRIP_VERTS: i32 = ((SEGMENTS + 1) * 2) as i32;
 
 struct UniformLocs(HashMap<&'static str, glow::UniformLocation>);
 
-const UNIFORMS: [&str; 25] = [
-    "res", "S", "E", "ph", "cut", "lit", "hot", "wave", "bad", "spread", "rot", "dpr",
-    "pull", "strands", "calm", "fade", "rev", "gain", "flip",
+const UNIFORMS: [&str; 22] = [
+    "res", "E", "ph", "cut", "lit", "hot", "wave", "ink", "loose", "dpr",
+    "strands", "calm", "fade", "rev", "gain", "flip",
     "free", "leave", "tau", "slack", "stage", "tag",
 ];
 
@@ -39,21 +38,19 @@ impl UniformLocs {
         // The geometry is always the approved right-to-left one; English
         // mirrors it, so both languages get the same picture.
         let mirror = |[x, y]: [f32; 2]| [if u.ltr { size[0] - x * d } else { x * d }, y * d];
-        let source = mirror(u.source);
-        let pull = mirror([u.pull[0], u.pull[1]]);
         let ends = u.ends.map(mirror);
         let calm = u.calm.map(|v| v * d);
         let gain = (QUALITY_STEPS[0] as f32 / strands as f32).sqrt();
         unsafe {
             gl.uniform_2_f32(at("res"), size[0], size[1]);
-            gl.uniform_2_f32(at("S"), source[0], source[1]);
             gl.uniform_2_f32(at("stage"), u.stage[0] * d, u.stage[1] * d);
             gl.uniform_2_f32_slice(at("E"), ends.as_flattened());
-            gl.uniform_3_f32(at("pull"), pull[0], pull[1], u.pull[2]);
+            gl.uniform_3_f32_slice(at("ink"), u.ink.as_flattened());
+            gl.uniform_3_f32_slice(at("loose"), &u.loose);
             gl.uniform_4_f32_slice(at("tag"), u.tags.map(|t| t.map(|v| v * d)).as_flattened());
             gl.uniform_4_f32(at("calm"), calm[0], calm[1], calm[2], calm[3]);
             for (name, value) in [
-                ("spread", u.spread * d), ("rot", ROT), ("dpr", d), ("fade", CALM_FADE * d),
+                ("dpr", d), ("fade", CALM_FADE * d),
                 ("rev", u.rev), ("gain", gain), ("tau", u.tau), ("slack", u.slack),
                 ("flip", if u.ltr { -1.0 } else { 1.0 }),
             ] {
@@ -61,7 +58,7 @@ impl UniformLocs {
             }
             for (name, values) in [
                 ("ph", &u.phase), ("cut", &u.cut), ("lit", &u.lit),
-                ("hot", &u.hot), ("wave", &u.wave), ("bad", &u.bad), ("free", &u.free), ("leave", &u.leave),
+                ("hot", &u.hot), ("wave", &u.wave), ("free", &u.free), ("leave", &u.leave),
             ] {
                 gl.uniform_1_f32_slice(at(name), values);
             }

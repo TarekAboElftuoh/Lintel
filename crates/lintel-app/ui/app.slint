@@ -9,7 +9,6 @@ import { OfferSheet } from "sheets/offer.slint";
 import { PortalPanel } from "sheets/portal.slint";
 import { HistorySheet } from "sheets/history.slint";
 import { ReceiveSheet } from "sheets/receive.slint";
-import { TextSheet } from "sheets/text.slint";
 import { BrowseSheet } from "sheets/browse.slint";
 import { Browse } from "sheets/browse_rows.slint";
 export { MiniTarget } from "mini.slint";
@@ -43,7 +42,6 @@ export component MainWindow inherits Window {
             window-height: root.height;
         }
         Dock {
-            stacked: root.width < Theme.dock-stack-below;
             inset: Theme.inset(root.width);
         }
     }
@@ -54,6 +52,5 @@ export component MainWindow inherits Window {
     if AppState.sheet == Sheet.portal: PortalPanel { }
     if AppState.sheet == Sheet.history: HistorySheet { }
     if AppState.sheet == Sheet.receive: ReceiveSheet { }
-    if AppState.sheet == Sheet.text: TextSheet { }
     if AppState.sheet == Sheet.browse: BrowseSheet { }
 }

@@ -14,6 +14,24 @@ class LinkTable {
 
     private val links = HashMap<Int, Link>()
     private val severed = HashSet<Int>()
+    /** Addresses dialed by request, then those behind a live link. */
+    private val dialing = HashMap<Int, String>()
+    private val hosts = HashMap<Int, String>()
+
+    fun dialing(request: Int, host: String) {
+        dialing[request] = host
+    }
+
+    /** The dial [request] became [link]: its beacon is no stranger's. */
+    fun ready(request: Int, link: Int) {
+        dialing.remove(request)?.let { hosts[link] = it }
+    }
+
+    fun failed(request: Int) {
+        dialing.remove(request)
+    }
+
+    fun reaches(host: String?): Boolean = host != null && host in hosts.values
 
     fun isNotEmpty() = links.isNotEmpty()
 
@@ -28,6 +46,7 @@ class LinkTable {
 
     fun down(id: Int, channel: Int) {
         links.remove(id)
+        hosts.remove(id)
         if (links.values.none { it.channel == channel }) severed.add(channel)
     }
 
@@ -45,6 +64,8 @@ class LinkTable {
 
     fun clear() {
         links.clear()
+        dialing.clear()
+        hosts.clear()
         severed.clear()
     }
 

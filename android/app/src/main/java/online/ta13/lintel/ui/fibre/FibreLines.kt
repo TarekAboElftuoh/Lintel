@@ -19,14 +19,14 @@ class FibreLines {
     /** First float of each run; the next entry ends it. */
     private val runs = IntArray(GROUPS * LEVELS + 1)
 
-    fun draw(canvas: Canvas, geometry: FibreGeometry, tint: IntArray, hot: Int, density: Float, paint: Paint) {
+    fun draw(canvas: Canvas, geometry: FibreGeometry, tint: IntArray, loose: Int, density: Float, paint: Paint) {
         sort(geometry)
         for (run in 0 until GROUPS * LEVELS) {
             val count = runs[run + 1] - runs[run]
             if (count == 0) continue
             val group = run / LEVELS
             val alpha = ((run % LEVELS + 0.5f) / LEVELS).pow(2)
-            paint.color = (if (group == HOT_GROUP) hot else tint[group]) and 0xFFFFFF or ((alpha * 255f).toInt() shl 24)
+            paint.color = (if (group == HOT_GROUP) WHITE else if (geometry.held(group)) tint[group] else loose) or ((alpha * 255f).toInt() shl 24)
             paint.strokeWidth = (if (group == HOT_GROUP) 1.4f else 1.1f) * density
             canvas.drawLines(lines, runs[run], count, paint)
         }
@@ -62,6 +62,7 @@ class FibreLines {
     }
 
     private companion object {
+        const val WHITE = 0xFFFFFF
         const val LEVELS = 10
         const val HOT_GROUP = FibreState.BUNDLES
         /** Four bundles, then the white-hot packets of all of them. */

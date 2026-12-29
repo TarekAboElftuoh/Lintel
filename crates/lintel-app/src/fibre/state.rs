@@ -6,37 +6,39 @@ use std::time::Instant;
 
 use super::shader::BUNDLES;
 use super::tether::{Tether, drift};
+use super::tone;
 use super::uniforms::Uniforms;
 use crate::port::State;
 use crate::scene::{Scene, fans_out};
 
-pub const SEVERED_GAP_TARGET: f32 = 0.80;
+pub const SEVERED_GAP_TARGET: f32 = 0.5;
 /// A front needs 740 ms end to end; its tail leaves by 1.2 s.
 const WAVE_RATE: f32 = 1.35;
 pub const WAVE_END: f32 = 1.6;
-const SOURCE_RATE: f32 = 6.0;
 const CUT_RATE: f32 = 5.0;
 const HEAL_RATE: f32 = 3.0;
 const LIT_RATE: f32 = 5.0;
 const HOT_RATE: f32 = 4.0;
-const BAD_RATE: f32 = 7.0;
-const PULL_RATE: f32 = 14.0;
-const HOLD_RATE: f32 = 8.0;
+const INK_RATE: f32 = 5.0;
 const MAX_DT: f32 = 0.05;
 const EPS: f32 = 0.003;
 /// Phase stays small enough for `fract` in a day-long transfer.
 const PHASE_WRAP: f32 = 4096.0;
 /// Strands that no device holds, and those of a device not chosen.
-pub const FREE_LIGHT: f32 = 0.62;
-const UNCHOSEN_LIGHT: f32 = 0.24;
-/// From a circle's centre to its name, and half the height of the two lines.
-const NAME_GAP: f32 = 38.0;
-const NAME_HALF: f32 = 22.0;
+pub const FREE_LIGHT: f32 = 1.0;
+pub const UNCHOSEN_LIGHT: f32 = 0.3;
+/// From a circle's centre down to the middle of its name, and half the height
+/// of the two lines.
+const NAME_DROP: f32 = 48.0;
+const NAME_HALF: f32 = 18.0;
 
 pub struct Light {
     uniforms: Uniforms,
     tether: Tether,
     seen_waves: [u32; BUNDLES],
+    seen_cancels: u32,
+    /// Seconds left of the red that says a transfer was cancelled.
+    cancel: f32,
     reduced_motion: bool,
     initialized: bool,
     moving: bool,
@@ -50,6 +52,8 @@ impl Light {
             uniforms: Uniforms::default(),
             tether: Tether::default(),
             seen_waves: [0; BUNDLES],
+            seen_cancels: 0,
+            cancel: 0.0,
             reduced_motion: false,
             initialized: false,
             moving: false,
@@ -78,25 +82,32 @@ impl Light {
     }
 
     /// Wall-clock step used by the rendering notifier.
-    pub fn step(&mut self, scene: &Scene, width: f32, height: f32) -> bool {
+    pub fn step(&mut self, scene: &Scene, height: f32) -> bool {
         let now = Instant::now();
         // The first frame after stillness gets a nominal step, so it is not lost.
         let dt = self
             .last_tick
             .map_or(0.016, |prev| now.saturating_duration_since(prev).as_secs_f32());
-        let active = self.step_dt(scene, width, height, dt);
+        let active = self.step_dt(scene, height, dt);
         self.last_tick = (active || self.drifting).then_some(now);
         active
     }
 
     /// Deterministic step for tests and frame updates.
-    pub fn step_dt(&mut self, scene: &Scene, width: f32, height: f32, dt: f32) -> bool {
+    pub fn step_dt(&mut self, scene: &Scene, height: f32, dt: f32) -> bool {
         let dt = dt.clamp(0.0, MAX_DT);
         let still = self.reduced_motion;
         let snap = still || !self.initialized;
         self.initialized = true;
-        let mut busy = self.place(scene, width.max(1.0), height.max(1.0), dt, snap);
+        self.place(scene, height.max(1.0));
+        if self.seen_cancels != scene.cancels {
+            self.seen_cancels = scene.cancels;
+            self.cancel = tone::CANCEL_SECS;
+        }
+        self.cancel = (self.cancel - dt).max(0.0);
+        let cancelled = self.cancel > 0.0;
 
+        let mut busy = cancelled;
         busy |= self.tether.step(&mut self.uniforms, scene, dt, snap);
         let u = &mut self.uniforms;
         if !still {
@@ -110,30 +121,27 @@ impl Light {
             }
         };
         for i in 0..BUNDLES {
-            let severed = scene.state == State::Failed || scene.severed[i];
+            let severed = scene.broken(i);
             let flowing = !severed && matches!(scene.state, State::Active | State::Degraded);
             let flow = if flowing { flow_from_bps(scene.speed[i]) } else { 0.0 };
             // Even a slow route shows its packets; only their speed says how slow.
             let hot = if flow > 0.0 && !still { 0.35 + 0.65 * flow } else { 0.0 };
-            let gap = if severed { SEVERED_GAP_TARGET } else { 0.0 };
+            let gap = if severed { SEVERED_GAP_TARGET } else if cancelled { tone::CANCEL_GAP } else { 0.0 };
 
             go(&mut u.cut[i], gap, if severed { CUT_RATE } else { HEAL_RATE });
-            go(&mut u.bad[i], f32::from(u8::from(severed)), BAD_RATE);
+            let ink = tone::held(scene, i, severed || cancelled);
+            for (now, to) in u.ink[i].iter_mut().zip(ink) {
+                go(now, to, INK_RATE);
+            }
             go(&mut u.lit[i], bundle_light(scene, i), LIT_RATE);
             go(&mut u.hot[i], hot, HOT_RATE);
         }
-        let held = scene.gather.filter(|_| !still);
-        if let Some((x, y)) = held {
-            if u.pull[2] < 0.01 {
-                (u.pull[0], u.pull[1]) = (x, y);
-            }
-            go(&mut u.pull[0], x, PULL_RATE);
-            go(&mut u.pull[1], y, PULL_RATE);
+        for (now, to) in u.loose.iter_mut().zip(tone::loose(scene.state)) {
+            go(now, to, INK_RATE);
         }
-        go(&mut u.pull[2], f32::from(u8::from(held.is_some())), HOLD_RATE);
 
         for i in 0..BUNDLES {
-            let severed = scene.state == State::Failed || scene.severed[i];
+            let severed = scene.broken(i);
             let flowing = !severed && matches!(scene.state, State::Active | State::Degraded);
             if !still && flowing && scene.speed[i] > 0 {
                 let speed = 0.18 + 0.75 * flow_from_bps(scene.speed[i]);
@@ -159,35 +167,22 @@ impl Light {
         busy
     }
 
-    /// Source, spread and stage; `Tether` places the ends.
-    fn place(&mut self, scene: &Scene, w: f32, h: f32, dt: f32, snap: bool) -> bool {
+    /// The stage and its quiet zones; `Tether` places the ends.
+    fn place(&mut self, scene: &Scene, h: f32) {
         let u = &mut self.uniforms;
         let view = &scene.view;
         let (top, stage) = if view.height > 0.0 { (view.top, view.height) } else { (0.0, h) };
-        let live = !fans_out(scene.state);
-
-        let source = if scene.rtl { w * 1.04 } else { w * -0.04 };
-        let level = top + stage * if live { 0.4 } else { 0.66 };
-        let turned = u.source[0] != source;
-        u.source[0] = source;
         u.ltr = !scene.rtl;
-        u.spread = (stage * 0.5).min(w * 0.24);
         u.stage = [top, top + stage];
         u.rev = f32::from(u8::from(scene.receiving));
         let calm = &scene.calm;
         let half = [calm.width * 0.5, calm.height * 0.5];
         u.calm = [calm.x + half[0], calm.y + half[1], half[0], half[1]];
-        // The names sit outwards of their circles.
-        let out = if scene.rtl { -1.0 } else { 1.0 };
+        // The names hang under their circles.
         u.tags = std::array::from_fn(|i| {
-            let ([x, y], half) = (view.nodes[i], view.names[i] * 0.5);
-            [x + out * (NAME_GAP + half), y, half, NAME_HALF]
+            let [x, y] = view.nodes[i];
+            [x, y + NAME_DROP, view.names[i] * 0.5, NAME_HALF]
         });
-        if snap || turned {
-            u.source[1] = level;
-            return false;
-        }
-        approach(&mut u.source[1], level, SOURCE_RATE, dt)
     }
 }
 
@@ -201,11 +196,9 @@ pub fn flow_from_bps(bytes_per_sec: u64) -> f32 {
 }
 
 fn bundle_light(scene: &Scene, bundle: usize) -> f32 {
-    if !fans_out(scene.state) {
-        return scene.level[bundle].clamp(0.0, 1.0);
-    }
     match scene.holder(bundle) {
         None => FREE_LIGHT,
+        Some(_) if !fans_out(scene.state) => scene.level[bundle].clamp(0.0, 1.0),
         held if held == scene.view.lit => 1.0,
         Some(_) => UNCHOSEN_LIGHT,
     }

@@ -28,10 +28,6 @@ class FibreState {
 
     /** Text to dim around: the words, the speed, then each device's name. */
     val zones = FloatArray((2 + FibreTether.PLACES) * QuietZones.SIZE)
-    var sourceX = 0f
-        private set
-    var sourceY = 0f
-        private set
     val targets = FibreTargets()
     var spec: StageSpec? = null
         private set
@@ -40,16 +36,11 @@ class FibreState {
     var shapeVersion = 0
         private set
 
-    // Drag convergence pointer (in canvas pixels).
-    private var gatherActive: Boolean = false
-    private var toX = 0f
-    private var toY = 0f
-    var gatherX: Float = 0f
-        private set
-    var gatherY: Float = 0f
-        private set
-    var gatherStrength: Float = 0f
-        private set
+    /** Colour of strands that no device holds. */
+    val loose = EasedInk(FibreInk.LOOSE)
+    /** A transfer was on screen at the last look: Idle right after it means cancelled. */
+    var wasLive = false
+    private var cancelLeft = 0f
 
     // Adaptive strand budget per bundle.
     var qualityIndex: Int = 0
@@ -102,7 +93,7 @@ class FibreState {
     /** New stage geometry or arrangement. The first one is taken as is. */
     fun place(next: StageSpec) {
         if (next == spec || next.width <= 1f || next.height <= 1f) return
-        val sameStage = spec?.let { it.tall == next.tall && it.rtl == next.rtl && it.width == next.width } == true
+        val sameStage = spec?.let { it.rtl == next.rtl && it.width == next.width } == true
         spec = next
         targets.set(next)
         if (!sameStage || reducedMotion) jumpToTargets()
@@ -113,8 +104,6 @@ class FibreState {
     private fun jumpToTargets() {
         targets.x.copyInto(nodeX)
         targets.y.copyInto(nodeY)
-        sourceX = targets.sourceX
-        sourceY = targets.sourceY
         nodeFrame++
     }
 
@@ -128,16 +117,9 @@ class FibreState {
         wake()
     }
 
-    fun setGather(x: Float, y: Float, active: Boolean) {
-        if (active) {
-            toX = x
-            toY = y
-            if (gatherStrength < 0.01f) {
-                gatherX = x
-                gatherY = y
-            }
-        }
-        gatherActive = active && !reducedMotion
+    /** Red with a small gap for a moment, then whole again. */
+    fun cancelled() {
+        cancelLeft = CANCEL_SECS
         wake()
     }
 
@@ -174,21 +156,23 @@ class FibreState {
         // All of a bundle attached: one front of light says so.
         val moving = tether.step(nodeX, nodeY, spec?.density ?: 1f, dt, reducedMotion) { bundles[it].wave = 0f }
         busy = busy || moving
-        sourceX = go(sourceX, targets.sourceX, END_RATE, 0.3f)
-        sourceY = go(sourceY, targets.sourceY, END_RATE, 0.3f)
-        if (gatherActive) {
-            gatherX = go(gatherX, toX, GATHER_RATE, 0.3f)
-            gatherY = go(gatherY, toY, GATHER_RATE, 0.3f)
-        }
-        gatherStrength = go(gatherStrength, if (gatherActive) 1f else 0f, RELEASE_RATE)
+        cancelLeft = (cancelLeft - dt).coerceAtLeast(0f)
+        val cancelled = cancelLeft > 0f
+        busy = busy || cancelled
+        loose.step { now, to -> go(now, to, INK_RATE, 1f) }
         if (!reducedMotion) tau = (tau + dt * TURN / DRIFT_ROUND_SECS) % TURN
         shapeVersion++
 
         for (b in bundles) {
             val flowing = b.flow > 0f && !b.severed && !reducedMotion
             b.opacity = go(b.opacity, b.targetOpacity, 5f)
-            b.severGap = go(b.severGap, if (b.severed) SEVER_GAP else 0f, if (b.severed) SEVER_RATE else 3f)
-            b.danger = go(b.danger, if (b.severed) 1f else 0f, 7f)
+            val gap = if (b.severed) SEVER_GAP else if (cancelled) CANCEL_GAP else 0f
+            b.severGap = go(b.severGap, gap, if (gap > 0f) SEVER_RATE else 3f)
+            if (cancelled) {
+                b.ink.step(FibreInk.SEVERED) { now, to -> go(now, to, INK_RATE, 1f) }
+            } else {
+                b.ink.step { now, to -> go(now, to, INK_RATE, 1f) }
+            }
             b.hot = go(b.hot, if (flowing) 0.35f + 0.65f * b.flow else 0f, 4f)
             if (flowing) {
                 b.phase = (b.phase + (FLOW_BASE + FLOW_GAIN * b.flow) * dt) % PHASE_WRAP
@@ -212,22 +196,23 @@ class FibreState {
         const val SEGMENTS = 40
         const val FLOW_BASE = 0.18f
         const val FLOW_GAIN = 0.75f
-        const val SEVER_GAP = 0.8f
+        const val SEVER_GAP = 0.5f
         const val SEVER_RATE = 5f
+        const val CANCEL_SECS = 1.1f
+        const val CANCEL_GAP = 0.4f
+        const val INK_RATE = 5f
         const val WAVE_RATE = 1.35f
         const val WAVE_END = 1.6f
-        const val END_RATE = 6f
-        const val GATHER_RATE = 14f
-        const val RELEASE_RATE = 8f
+        const val END_RATE = 4f
         const val PHASE_WRAP = 4096f
         private const val TURN = 6.2831855f
         /** One round of the drift clock; every cycle is a whole fraction of it. */
         private const val DRIFT_ROUND_SECS = 600f
-        const val OPACITY_FREE = 0.62f
-        const val OPACITY_UNCHOSEN = 0.24f
-        const val OPACITY_SPARE = 0.16f
-        const val OPACITY_STILL = 0.50f
-        const val OPACITY_DONE = 0.85f
+        const val OPACITY_FREE = 1f
+        const val OPACITY_UNCHOSEN = 0.3f
+        const val OPACITY_SPARE = 0.3f
+        const val OPACITY_STILL = 0.7f
+        const val OPACITY_DONE = 0.9f
         const val STEP_DOWN_FRAMES = 30
         const val STEP_DOWN_MS = 12f
     }

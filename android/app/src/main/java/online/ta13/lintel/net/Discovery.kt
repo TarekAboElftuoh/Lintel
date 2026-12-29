@@ -54,7 +54,7 @@ class Discovery(
             DatagramSocket(null).apply {
                 reuseAddress = false
                 bind(InetSocketAddress(PORT))
-                soTimeout = 1000
+                soTimeout = 300
             }
         } catch (_: IOException) {
             running = false
@@ -160,8 +160,9 @@ class Discovery(
         const val LENGTH = 24
         const val MAX_SEEN = 64
         const val PUBLISH_MS = 300L
-        const val INTERVAL_MS = 3_000L
-        const val TTL_MS = 15_000L
+        const val INTERVAL_MS = 1_000L
+        /** Five beacons: one lost broadcast is not a device that left. */
+        const val TTL_MS = 5_000L
         const val ROTATE_MS = 600_000L
         val MAGIC = "LNTL2".toByteArray(Charsets.US_ASCII)
     }

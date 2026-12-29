@@ -34,7 +34,12 @@ private fun EngineController.onTransferEvent(session: EngineSession, event: JniE
         }
         is JniEvent.LinkDown -> linkChanged { links.down(event.link, event.channel) }
         // May arrive before event 1; whichever is second starts a waiting send.
-        is JniEvent.LinkReady -> pump()
+        is JniEvent.LinkReady -> {
+            links.ready(event.request, event.link)
+            refreshPeers()
+            pump()
+        }
+        is JniEvent.Clip -> clipboard.apply(session, event)
         is JniEvent.Throughput -> links.throughput(event)
         is JniEvent.Offered -> onOffered(session, event)
         is JniEvent.SendStarted -> onSendStarted(session, event)
@@ -57,6 +62,8 @@ private fun EngineController.linkChanged(change: () -> Unit) {
     refreshPeers()
     updateLivePhase()
     pump()
+    // Text copied while nothing was connected is still worth sending.
+    clipboard.offer()
 }
 
 /** Active, degraded or stalled, for a transfer that is moving. */
@@ -81,14 +88,14 @@ internal fun EngineController.publishRoutes() {
     ui = ui.copy(routes = routes, totalSpeedMbps = speed, etaSeconds = eta)
 }
 
-/** Paired peers first, then anonymous beacons. */
+/** Paired peers first, then beacons of devices that are not connected. */
 internal fun EngineController.refreshPeers() {
     val known = store?.peers().orEmpty().asReversed().map {
         val online = paired?.peerId == it.id && links.isNotEmpty()
         PeerDevice(id = it.id, paired = true, authenticatedName = it.name, online = online)
     }
-    val anonymous = nearby.mapIndexed { index, it ->
-        PeerDevice(id = it.id, paired = false, unnamedIndex = index + 1, transport = routeKind(it.channel))
+    val anonymous = nearby.filterNot { links.reaches(it.address.hostAddress) }.map {
+        PeerDevice(id = it.id, paired = false, transport = routeKind(it.channel))
     }
     val peers = known + anonymous
     if (peers != ui.peers) ui = ui.copy(peers = peers)
@@ -100,6 +107,7 @@ private fun EngineController.onRequestFailed(session: EngineSession, request: In
         updateBeacons()
         return
     }
+    links.failed(request)
     if (session === pairing) {
         onPairingFailed(request)
     } else if (outgoing?.request == request) {

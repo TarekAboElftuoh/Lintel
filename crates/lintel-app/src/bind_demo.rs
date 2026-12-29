@@ -11,30 +11,52 @@ use crate::{AppState, DeviceInfo, HistoryRow, MainWindow, TrayItem};
 
 pub const PEER: &str = "OnePlus 12R";
 
-/// Demo devices and tray. The unpaired one has no name.
+/// How many demo devices are connected. In a debug build `LINTEL_DEMO` sets it:
+/// `2`, or `0,1,0` to step through the list, one entry every four seconds.
+fn connected() -> usize {
+    #[cfg(debug_assertions)]
+    if let Ok(steps) = std::env::var("LINTEL_DEMO") {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let at = START.get_or_init(std::time::Instant::now).elapsed().as_secs() as usize / 4;
+        let steps: Vec<usize> = steps.split(',').filter_map(|n| n.parse().ok()).collect();
+        return steps.get(at).or(steps.last()).copied().unwrap_or(0);
+    }
+    2
+}
+
+/// Demo devices and tray, all of them paired and connected.
 pub fn apply(ui: &MainWindow, arabic: bool) {
     let app = ui.global::<AppState>();
     let paired = |key: u8, name: &str, channel| DeviceInfo {
         id: DeviceId::Paired([key; 32]).encode().into(),
         label: own(name).into(),
-        transport: device_hint(true, channel, arabic).into(),
+        transport: device_hint(channel, false, arabic).into(),
         paired: true,
         kind: device_kind(true, name),
     };
-    app.set_devices(rows(vec![
+    let mut devices = vec![
         paired(0, PEER, Channel::Wifi),
         paired(1, "لابتوب الشغل", Channel::Usb),
-        DeviceInfo {
-            id: DeviceId::Nearby([0; 16]).encode().into(),
-            label: fill("device.unpaired", arabic, &[("n", "1")]).into(),
-            transport: device_hint(false, Channel::Wifi, arabic).into(),
-            paired: false,
-            kind: device_kind(false, ""),
-        },
-    ]));
+        paired(2, "Galaxy Tab S9", Channel::Wifi),
+    ];
+    devices.truncate(connected());
     if app.get_selected_id().is_empty() {
         app.set_selected_id(DeviceId::Paired([0; 32]).encode().into());
-        app.set_selected_row(0);
+    }
+    app.set_selected_row(if devices.is_empty() { -1 } else { 0 });
+    app.set_devices(rows(devices));
+    app.set_nearby(rows(vec![DeviceInfo {
+        id: DeviceId::Nearby([0; 16]).encode().into(),
+        label: fill("device.pair", arabic, &[("route", &tr("route.wifi", arabic))]).into(),
+        kind: device_kind(false, ""),
+        ..Default::default()
+    }]));
+    #[cfg(debug_assertions)]
+    if std::env::var_os("LINTEL_DEMO").is_some() {
+        let ui = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
+            if let Some(ui) = ui.upgrade() { apply(&ui, ui.global::<crate::Tr>().get_arabic()) }
+        });
     }
     app.set_selected_paired_name(own(PEER).into());
     let item = |name: &str, bytes| TrayItem {

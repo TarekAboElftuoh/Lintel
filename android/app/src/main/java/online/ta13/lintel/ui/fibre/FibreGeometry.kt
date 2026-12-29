@@ -1,5 +1,6 @@
 package online.ta13.lintel.ui.fibre
 
+import online.ta13.lintel.ui.fibre.FibreWeave.Companion.smooth
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
@@ -16,6 +17,8 @@ class FibreGeometry {
     private val weave = FibreWeave()
     val px = weave.px
     val py = weave.py
+    /** How much of a point a device holds: that much of its colour is the bundle's. */
+    val hold = weave.hold
 
     /** Brightness of each point, 0 where nothing shows, and how white-hot it is. */
     val light = FloatArray(px.size)
@@ -43,6 +46,9 @@ class FibreGeometry {
         }
     }
 
+    /** For drawing a bundle in one colour: whether most of it is held. */
+    fun held(g: Int): Boolean = hold[(g * strands + strands / 2) * points + points / 2] > 0.5f
+
     private fun shade(state: FibreState, g: Int, s: Int, gain: Float) {
         val b = state.bundles[g]
         val n = g * strands + s
@@ -54,7 +60,8 @@ class FibreGeometry {
         val hot = b.hot
         val wave = b.wave
         val cut = if (b.severGap > 0f) b.severGap * 0.5f else -1f
-        val whitens = b.danger < 0.5f
+        // Moving bytes turn the near strands white-hot.
+        val near = (hot * 1.4f).coerceAtMost(1f)
         for (k in 0 until points) {
             val at = first + k
             val t = k / (points - 1f)
@@ -76,8 +83,9 @@ class FibreGeometry {
             a *= weave.dim[at] * gain
             if (a < DARK) continue
             light[at] = if (a < 1f) a else 1f
-            val racing = run * hot * 0.75f
-            heat[at] = if (!whitens) 0f else if (racing > front * 0.6f) racing else front * 0.6f
+            var white = max(run * hot * 0.9f, front * 0.5f)
+            if (near > 0f && d > 0.35f) white = max(white, smooth((d - 0.35f) / 0.55f) * near * weave.hold[at])
+            heat[at] = white
         }
     }
 

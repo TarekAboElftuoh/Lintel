@@ -1,7 +1,7 @@
 // One place on the stage: a device, or the peer of a transfer. A device that
 // arrives grows out of a point; its fibres are caught by the fibre layer.
 import { Theme } from "theme.slint";
-import { AppState, Screen, DeviceInfo } from "model.slint";
+import { AppState, DeviceInfo } from "model.slint";
 import { FocusRing, Label } from "widgets.slint";
 import { Icon, Icons } from "icons.slint";
 
@@ -15,31 +15,31 @@ export component DeviceNode inherits Rectangle {
     in property <bool> gathered;
     in property <length> to-x;
     in property <length> to-y;
-    in property <length> stage-width;
+    // Widest a name may be; longer ones are cut.
+    in property <length> room;
 
     // Circle centre: the fibres end here, wherever the animation is.
     out property <length> cx: root.to-x;
     out property <length> cy: root.to-y;
     // Room of the name, so strands can dim behind it.
     out property <length> ink: root.told > 0 ? words.width : 0px;
-    animate cx, cy { duration: 520ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate cx, cy { duration: 760ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
     property <DeviceInfo> info: root.index >= 0 ? AppState.devices[root.index] : { };
-    property <bool> held: AppState.screen == Screen.held;
-    property <bool> aimed: root.index >= 0 && AppState.aimed-device == root.index;
     property <bool> chosen: root.peer || (root.index >= 0 && AppState.selected-id == root.info.id);
-    property <bool> filled: root.aimed || (root.chosen && !root.held);
+    // A device that leaves keeps its fill while it shrinks away.
+    property <bool> kept: false;
+    changed chosen => { if (root.on) { root.kept = root.chosen; } }
+    property <bool> filled: root.on ? root.chosen : root.kept;
     property <bool> on: root.gathered ? root.peer : root.index >= 0;
     property <string> title: root.peer && (AppState.peer-label != "" || !root.known) ? AppState.peer-label
         : root.info.label;
-    // From the circle to the window edge; longer names are cut.
-    property <length> room: (Theme.rtl ? root.to-x : root.stage-width - root.to-x) - 54px;
     property <string> hint: root.peer && !root.known ? "" : root.info.transport;
 
-    width: words.width + Theme.node + 32px;
-    height: Theme.node + 12px;
-    x: Theme.rtl ? root.cx - self.width + 36px : root.cx - 36px;
-    y: root.cy - self.height / 2;
+    width: max(words.width, Theme.node) + 16px;
+    height: Theme.node + 46px;
+    x: root.cx - self.width / 2;
+    y: root.cy - Theme.node / 2;
 
     // Out of nothing: the circle grows from a point, one ring runs out from
     // it, and the words follow. Leaving is the same way back, but quick.
@@ -56,7 +56,7 @@ export component DeviceNode inherits Rectangle {
                 animate ring { duration: Theme.emerge-ms * 1.5; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 animate told { delay: Theme.emerge-ms * 0.4; duration: Theme.emerge-ms * 0.6; easing: ease-out; }
             }
-            out { animate birth, told { duration: Theme.fade-ms; easing: ease-in; } }
+            out { animate birth, told { duration: Theme.fade-ms * 2; easing: ease-in-out; } }
         }
     ]
 
@@ -107,35 +107,37 @@ export component DeviceNode inherits Rectangle {
     }
 
     circle := Rectangle {
-        x: Theme.rtl ? parent.width - 10px - self.width : 10px;
+        x: (parent.width - self.width) / 2;
+        y: 0px;
         width: Theme.node;
         height: Theme.node;
         border-radius: self.width / 2;
         background: root.filled ? Theme.main : Theme.canvas;
         border-width: Theme.edge-width;
-        border-color: root.filled || root.held || touch.has-hover ? Theme.main : Theme.edge;
-        property <float> aim: root.aimed ? Theme.aim-scale : 1;
-        transform-scale: self.aim * root.birth;
+        border-color: root.filled || touch.has-hover ? Theme.main : Theme.edge;
+        transform-scale: root.birth;
         opacity: min(1, root.birth * 3);
-        animate background, border-color, aim {
+        animate background, border-color {
             duration: Theme.aim-ms;
             easing: cubic-bezier(0.23, 1, 0.32, 1);
         }
         Icon {
-            size: 24px;
+            size: 20px;
             commands: root.peer && !root.known ? Icons.nearby : Icons.device(root.info.kind);
-            tint: root.filled ? Theme.on-main : root.held || touch.has-hover ? Theme.main : Theme.text-dim;
+            tint: root.filled ? Theme.on-main : touch.has-hover ? Theme.main : Theme.text-dim;
         }
-        if scope.has-focus: FocusRing { radius: 26px; }
+        if scope.has-focus: FocusRing { radius: Theme.node / 2; }
     }
 
     words := VerticalLayout {
-        x: Theme.rtl ? 10px : circle.x + circle.width + 12px;
+        x: (parent.width - self.width) / 2;
+        y: Theme.node + 6px;
         width: min(root.room, max(name.preferred-width, detail.preferred-width));
-        height: parent.height;
+        height: 40px;
         opacity: root.told;
-        alignment: center;
+        alignment: start;
         name := Label {
+            horizontal-alignment: center;
             overflow: elide;
             text: root.title;
             font-weight: Theme.label;
@@ -143,6 +145,7 @@ export component DeviceNode inherits Rectangle {
             wrap: no-wrap;
         }
         detail := Label {
+            horizontal-alignment: center;
             overflow: elide;
             text: root.hint;
             color: Theme.text-dim;

@@ -5,6 +5,7 @@ mod gl_state;
 mod shader;
 mod state;
 mod tether;
+mod tone;
 mod uniforms;
 #[cfg(test)]
 mod tests;
@@ -67,13 +68,12 @@ pub fn install(
                     last_settings = Instant::now();
                 }
                 let scale = win.scale_factor().max(0.5);
-                let logical_w = phys.width as f32 / scale;
                 let logical_h = phys.height as f32 / scale;
 
                 // Read here, not pushed by callbacks: the light then always meets
                 // the nodes where this very frame draws them.
                 scene.borrow_mut().place(&ui.get_fibre());
-                light.step(&scene.borrow(), logical_w, logical_h);
+                light.step(&scene.borrow(), logical_h);
                 if let Some(renderer) = renderer.as_mut() {
                     renderer.draw(&light, phys.width as i32, phys.height as i32, scale);
                 }

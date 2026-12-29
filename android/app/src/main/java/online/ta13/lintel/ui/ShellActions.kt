@@ -1,9 +1,10 @@
 package online.ta13.lintel.ui
 
 import android.net.Uri
+import java.io.File
 import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.accept
-import online.ta13.lintel.bridge.addText
+import online.ta13.lintel.bridge.applyReceiveSettings
 import online.ta13.lintel.bridge.cancelCurrent
 import online.ta13.lintel.bridge.decline
 import online.ta13.lintel.bridge.declineStoragePrompt
@@ -21,7 +22,6 @@ import online.ta13.lintel.bridge.show
 import online.ta13.lintel.bridge.togglePaused
 import online.ta13.lintel.saf.StorageAccess
 import online.ta13.lintel.ui.theme.LintelLang
-import java.io.File
 
 /** System pickers, which only a composition can launch. */
 class Pickers(
@@ -71,7 +71,6 @@ class ShellActions(
     override fun requestAllFilesAccess() = pickers.allFilesAccess()
     override fun declineStoragePrompt() = engine.declineStoragePrompt(pickers.destination, pickers.files)
     override fun scanQr() = pickers.qrCamera()
-    override fun addTextItem(text: String) = engine.addText(text)
     override fun removeTrayItem(itemId: String) = engine.removeItem(itemId)
     override fun sendToPeer(peerId: String) = engine.sendTrayTo(peerId)
 
@@ -93,7 +92,7 @@ class ShellActions(
 
     /** Accepting without asking stays off: every offer is shown. */
     override fun updateReceiveSettings(settings: ReceiveSettings) {
-        engine.ui = engine.ui.copy(receiveSettings = settings.copy(autoTrusted = false))
+        engine.applyReceiveSettings(settings.copy(autoTrusted = false))
     }
 
     override fun shareSelectPeer(peerId: String) {

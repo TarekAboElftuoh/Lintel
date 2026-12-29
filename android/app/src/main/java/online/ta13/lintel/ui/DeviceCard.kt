@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -53,9 +51,9 @@ import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelType
 
 /**
- * One place on the stage: a 52 dp circle that fibres end in, [look] null while
- * it is empty. On a phone the name sits above it, on a wide screen beside it. It
- * is placed from [FibreState] in the placement phase, so it moves with its strands.
+ * One place on the stage: a circle that fibres end in, its name under it, [look]
+ * null while it is empty. It is placed from [FibreState] in the placement phase, so
+ * it moves with its strands.
  *
  * A device that arrives grows out of a point, one ring runs out from it, and its
  * words follow. Leaving is the same way back, but quick.
@@ -65,8 +63,6 @@ internal fun DeviceNode(
     look: NodeLook?,
     slot: Int,
     fibre: FibreState,
-    tall: Boolean,
-    rtl: Boolean,
     textRoom: Dp,
     onClick: () -> Unit,
     onBounds: ((Rect) -> Unit)? = null,
@@ -74,7 +70,7 @@ internal fun DeviceNode(
     val here = look?.visible == true
     val to = if (here) 1f else 0f
     fun <T> pace(ms: Int, wait: Int = 0) =
-        if (here) tween<T>(ms, wait, LintelMotion.Ease) else tween(LintelMotion.FADE_MS, easing = LintelMotion.Ease)
+        if (here) tween<T>(ms, wait, LintelMotion.Ease) else tween(LintelMotion.FADE_MS * 2, easing = LintelMotion.Ease)
     val birth = animateFloatAsState(to, pace(LintelMotion.EMERGE_MS), label = "birth")
     val told = animateFloatAsState(to, pace(LintelMotion.EMERGE_MS * 3 / 5, LintelMotion.EMERGE_MS * 2 / 5), label = "told")
     val ring = animateFloatAsState(to, if (here) pace(LintelMotion.EMERGE_MS * 3 / 2) else snap(), label = "ring")
@@ -96,17 +92,11 @@ internal fun DeviceNode(
                 val spec = fibre.spec ?: return@layout
                 val x = fibre.nodeX[slot]
                 val y = fibre.nodeY[slot]
-                val reach = 36.dp.toPx()
-                val left = if (tall) x - item.width / 2f else if (rtl) x - item.width + reach else x - reach
-                val top = if (tall) y - item.height else y - item.height / 2f
+                val left = x - item.width / 2f
+                val half = LintelSize.Node.toPx() / 2f
+                val top = y - half
                 // Strands dim behind the name, not behind the circle.
-                val margin = 28.dp.toPx()
-                if (tall) {
-                    fibre.quiet(NAME_ZONE + slot, left, top, left + item.width, y - LintelSize.Node.toPx(), margin)
-                } else {
-                    val from = if (rtl) left else x + reach
-                    fibre.quiet(NAME_ZONE + slot, from, top, from + item.width - 2 * reach, top + item.height, margin)
-                }
+                fibre.quiet(NAME_ZONE + slot, left, y + half, left + item.width, top + item.height, 28.dp.toPx())
                 item.place((left - spec.left).roundToInt(), (top - spec.top).roundToInt())
             }
         }
@@ -138,29 +128,15 @@ internal fun DeviceNode(
             alpha = (birth.value * 3f).coerceAtMost(1f)
         }
 
-    if (tall) {
-        Column(
-            place.widthIn(min = LintelSize.Node, max = textRoom),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(words, horizontalAlignment = Alignment.CenterHorizontally) {
-                NodeText(shown.title, LintelType.body(weight = LintelFonts.Label, size = 14.sp))
-                if (shown.hint.isNotEmpty()) NodeText(shown.hint, LintelType.small(weight = FontWeight.Normal))
-            }
-            NodeCircle(shown, circle)
-        }
-    } else {
-        Row(
-            place.padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NodeCircle(shown, circle)
-            Column(words.widthIn(max = textRoom)) {
-                NodeText(shown.title, LintelType.body(weight = LintelFonts.Label))
-                NodeText(shown.hint, LintelType.small(weight = FontWeight.Normal))
-            }
+    Column(
+        place.widthIn(min = LintelSize.Node, max = textRoom),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        NodeCircle(shown, circle)
+        Column(words, horizontalAlignment = Alignment.CenterHorizontally) {
+            NodeText(shown.title, LintelType.body(weight = LintelFonts.Label, size = 14.sp))
+            if (shown.hint.isNotEmpty()) NodeText(shown.hint, LintelType.small(weight = FontWeight.Normal, size = 12.sp))
         }
     }
 }
@@ -172,10 +148,10 @@ private fun NodeText(text: String, style: TextStyle) {
 
 @Composable
 private fun NodeCircle(look: NodeLook, modifier: Modifier) {
-    val filled = look.aimed || (look.chosen && !look.held)
+    val filled = look.aimed || look.chosen
     val spec = tween<Color>(LintelMotion.AIM_MS, easing = LintelMotion.Ease)
     val fill by animateColorAsState(if (filled) LintelColors.Main else LintelColors.Canvas, spec, label = "fill")
-    val edge by animateColorAsState(if (filled || look.held) LintelColors.Main else LintelColors.Edge, spec, label = "edge")
+    val edge by animateColorAsState(if (filled) LintelColors.Main else LintelColors.Edge, spec, label = "edge")
     val scale by animateFloatAsState(
         targetValue = if (look.aimed) LintelMotion.AIM_SCALE else 1f,
         animationSpec = tween(LintelMotion.AIM_MS, easing = LintelMotion.Ease),
@@ -192,7 +168,7 @@ private fun NodeCircle(look: NodeLook, modifier: Modifier) {
             .border(LintelSize.EdgeWidth, edge, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        val tint = if (filled) LintelColors.OnMain else if (look.held) LintelColors.Main else LintelColors.TextDim
-        LintelIcon(look.icon, tint, size = 24.dp)
+        val tint = if (filled) LintelColors.OnMain else LintelColors.TextDim
+        LintelIcon(look.icon, tint, size = 22.dp)
     }
 }

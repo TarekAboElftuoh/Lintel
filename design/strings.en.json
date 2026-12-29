@@ -23,6 +23,8 @@
   "state.paused": "Paused",
 
   "sub.idle": "Drag it here, or onto a device to send at once.",
+  "sub.idle.none": "Open Lintel on your other device, or add it from Connect.",
+  "sub.nearby": "A device on this network has Lintel open. Connect it from Connect.",
   "sub.held": "Or drop it on a device to send straight away.",
   "sub.waiting": "First time sending to this device: it has to accept.",
   "sub.active": "If a route drops, it resumes from the same point.",
@@ -33,14 +35,10 @@
   "sub.paused": "No data is moving.",
   "sub.done.skipped": "{count} files were skipped.",
 
-  "drop.paired": "Drop to send now",
-  "drop.unpaired": "Pair first",
-  "drop.newdevice": "Connect a new device",
-  "drop.join": "Add it to this transfer",
-
   "device.trusted": "Trusted, {route}",
   "device.first": "First time, {route}",
-  "device.unpaired": "Nearby device {n}",
+  "device.clip": "{hint}, copy sync on",
+  "device.pair": "Compare the code, {route}",
   "device.more": "+{count}",
 
   "route.wifi": "Wi-Fi",
@@ -51,7 +49,6 @@
   "route.spare": "Ready as backup",
   "route.via": "via {route}",
 
-  "dock.text": "Text or link",
   "dock.send": "Send {size}",
   "dock.send.empty": "Send",
   "dock.add": "Add more",
@@ -141,17 +138,16 @@
   "receive.trusted.hint": "Any other device needs your approval",
   "receive.background": "Work in the background",
   "receive.background.hint": "Receive without opening the app",
-  "receive.clipboard": "Sync the clipboard",
-  "receive.clipboard.hint": "Copy on the PC, paste on the phone",
+  "receive.clipboard": "Sync copied text",
+  "receive.clipboard.hint": "Copy here, paste on the phone, and the other way round",
+  "clip.ask": "Text you copy here goes encrypted to the paired device you have chosen, and text copied there comes here. No internet, and it is never saved. Both devices have to turn it on.",
+  "clip.on": "Turn on sync",
+  "clip.later": "Not now",
   "receive.skip": "Skip files that already exist",
   "receive.skip.hint": "Send the same folder again and only new files move",
 
   "history.title": "History",
   "history.empty": "Nothing sent yet.",
-
-  "text.title": "Send text or a link",
-  "text.placeholder": "Paste here",
-  "text.add": "Add to send",
 
   "browse.title": "Choose what to send",
   "browse.desktop": "Desktop",

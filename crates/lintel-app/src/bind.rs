@@ -34,6 +34,17 @@ fn screen(state: State) -> Screen {
     }
 }
 
+/// What to do next, by who is there. A first device on the network is worth
+/// a hint only while nothing was ever paired: later it is a known one waking up.
+fn idle_key(model: &UiModel) -> &'static str {
+    match &model.live {
+        Some(live) if live.devices.iter().any(|d| d.paired) => "sub.idle",
+        Some(live) if live.trusted.is_empty() && !live.devices.is_empty() => "sub.nearby",
+        Some(_) => "sub.idle.none",
+        None => "sub.idle",
+    }
+}
+
 /// Headline and subline for a model. `peer` is the authenticated name.
 pub fn headline(model: &UiModel, peer: &str, arabic: bool) -> (String, String) {
     let state = model.shown_state();
@@ -49,7 +60,8 @@ pub fn headline(model: &UiModel, peer: &str, arabic: bool) -> (String, String) {
     let sub = match state {
         State::Stalled if model.paused => tr("sub.paused", arabic),
         State::Idle if model.error == Some(2) => String::new(),
-        State::Idle | State::Held | State::Waiting | State::Verifying | State::Stalled => {
+        State::Idle => tr(idle_key(model), arabic),
+        State::Held | State::Waiting | State::Verifying | State::Stalled => {
             tr(&format!("sub.{}", state.name()), arabic)
         }
         State::Done if !model.failed.is_empty() => {

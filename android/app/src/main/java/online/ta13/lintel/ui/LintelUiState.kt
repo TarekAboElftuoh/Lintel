@@ -25,13 +25,13 @@ enum class PairingMode { Sas, Qr }
 enum class ConflictPolicy { KeepBoth, Skip, Replace }
 
 /**
- * Nearby or paired peer. Unpaired peers NEVER expose a remote name (blueprint §1.6).
+ * Nearby or paired peer. An unpaired one has no name to show (blueprint §1.6): its
+ * label says what a tap does, and it never gets a place on the stage.
  */
 data class PeerDevice(
     val id: String,
     val paired: Boolean,
     val authenticatedName: String? = null,
-    val unnamedIndex: Int = 1,
     val transport: RouteKind = RouteKind.WIFI,
     val online: Boolean = true,
 ) {
@@ -39,7 +39,7 @@ data class PeerDevice(
         if (paired && !authenticatedName.isNullOrBlank()) {
             LintelFormat.own(authenticatedName)
         } else {
-            LintelStrings.get(lang, "device.unpaired", "n" to unnamedIndex.toString())
+            LintelStrings.get(lang, "device.pair", "route" to LintelStrings.routeName(lang, transport))
         }
 }
 
@@ -102,7 +102,6 @@ sealed interface ActiveSheet {
     data class Offer(val offer: IncomingOffer) : ActiveSheet
     data object Receive : ActiveSheet
     data object History : ActiveSheet
-    data object TextInput : ActiveSheet
     data object StorageAccess : ActiveSheet
     data object UnifiedPicker : ActiveSheet
     data object IdentityReset : ActiveSheet
@@ -158,7 +157,6 @@ interface LintelActions {
     fun requestAllFilesAccess()
     fun declineStoragePrompt()
     fun scanQr()
-    fun addTextItem(text: String)
     fun removeTrayItem(itemId: String)
     fun sendToPeer(peerId: String)
     fun sendTray()

@@ -12,7 +12,7 @@ component Way inherits Rectangle {
     callback clicked();
     property <int> way: Theme.rtl ? -1 : 1;
 
-    border-radius: 14px;
+    border-radius: Theme.radius-control;
     background: root.selected ? Theme.pick : touch.has-hover ? Theme.well : transparent;
     border-width: Theme.edge-width;
     border-color: root.selected ? Theme.edge-quiet : transparent;
@@ -41,7 +41,7 @@ component Way inherits Rectangle {
             Label {
                 text: Tr.t(root.key + ".hint");
                 color: Theme.text-dim;
-                font-size: Theme.type-small-large;
+                font-size: Theme.type-small;
                 line-height-factor: 0.8;
             }
         }
@@ -57,7 +57,7 @@ component Way inherits Rectangle {
             return reject;
         }
     }
-    if scope.has-focus: FocusRing { radius: 14px; }
+    if scope.has-focus: FocusRing { radius: Theme.radius-control; }
 }
 
 component Note inherits Label {
@@ -68,21 +68,20 @@ component Note inherits Label {
 component BigIcon inherits HorizontalLayout {
     in property <string> icon;
     alignment: center;
-    Icon { size: 88px; commands: root.icon; tint: Theme.main; }
+    Icon { size: 48px; commands: root.icon; tint: Theme.main; }
 }
 
 export component ConnectSheet inherits SheetFrame {
     title: Tr.t("connect.title");
-    // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser. A file dropped
-    // on an unpaired device lands here with that device chosen: show it.
-    in-out property <int> mode: AppState.connect-nearby
-        || (AppState.selected-row >= 0 && AppState.selected-paired-name == "") ? 0 : 1;
+    // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser.
+    in-out property <int> mode: AppState.connect-nearby ? 0 : 1;
+    property <int> found: AppState.devices.length + AppState.nearby.length;
     in-out property <bool> show-check: false;
     property <[string]> keys: ["nearby", "qr", "code", "usb", "norouter", "browser"];
     property <[string]> icons: [Icons.nearby, Icons.qr, Icons.code, Icons.usb, Icons.direct, Icons.browser];
 
     HorizontalLayout {
-        spacing: Theme.space-xxl;
+        spacing: Theme.space-xl;
 
         VerticalLayout {
             layout-order: Theme.rtl ? 2 : 1;
@@ -122,26 +121,23 @@ export component ConnectSheet inherits SheetFrame {
             if root.mode == 0 || root.mode == 2: VerticalLayout {
                 spacing: Theme.space-s;
                 for dev in AppState.devices: VerticalLayout {
-                    if root.mode == 0 || !dev.paired: ActionButton {
+                    if root.mode == 0: ActionButton {
                         icon: Icons.device(dev.kind);
                         text: dev.label;
-                        clicked => {
-                            if (dev.paired) {
-                                AppState.selected-id = dev.id;
-                                AppState.sheet = Sheet.none;
-                            } else {
-                                AppState.pair-with(dev.id);
-                                AppState.sheet = Sheet.sas;
-                            }
-                        }
+                        clicked => { AppState.selected-id = dev.id; AppState.sheet = Sheet.none; }
                     }
                 }
+                for dev in AppState.nearby: ActionButton {
+                    icon: Icons.nearby;
+                    text: dev.label;
+                    clicked => { AppState.pair-with(dev.id); AppState.sheet = Sheet.sas; }
+                }
             }
-            if root.mode == 0 && AppState.devices.length > 0 && !root.show-check: HorizontalLayout {
+            if root.mode == 0 && root.found > 0 && !root.show-check: HorizontalLayout {
                 alignment: center;
                 QuietButton { icon: Icons.shield; text: Tr.t("check.title"); clicked => { root.show-check = true; } }
             }
-            if root.mode == 0 && (AppState.devices.length == 0 || root.show-check): VerticalLayout {
+            if root.mode == 0 && (root.found == 0 || root.show-check): VerticalLayout {
                 for key in ["check.guest", "check.firewall", "check.vpn", "check.permission"]: Note {
                     text: Tr.t(key);
                     font-size: Theme.type-small;
