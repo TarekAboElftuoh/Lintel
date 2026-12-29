@@ -1,84 +1,88 @@
+// The one bar of the window: what to do on the left, the name in the middle,
+// and on the right the room for the window's own buttons (controls.slint).
+// Everything that is not a control drags the window (src/chrome.rs).
 import { Theme } from "theme.slint";
 import { Tr, AppState, Sheet } from "model.slint";
 import { QuietButton } from "widgets.slint";
 import { Icons } from "icons.slint";
 
-// The mark and name. Not a control: nothing opens from here.
-component Brand inherits Rectangle {
-    horizontal-stretch: 0;
-    width: row.preferred-width;
-    min-height: Theme.target;
+// One fixed drawing in both languages: the name is a Latin word, so its mark
+// stays on the left of it. The posts stand on the baseline of the letters.
+component Lockup inherits Rectangle {
+    width: name.x + name.width;
+    height: Theme.bar;
     accessible-role: image;
     accessible-label: Tr.t("app.name");
 
-    row := HorizontalLayout {
-        spacing: Theme.space-s;
-        cross-axis-alignment: center;
-        // The mark is never mirrored.
-        Image {
-            layout-order: Theme.rtl ? 2 : 1;
-            width: 32px;
-            height: 32px;
-            source: @image-url("../../../design/logo/lintel-mark-40.svg");
-        }
-        Text {
-            layout-order: Theme.rtl ? 1 : 2;
-            text: Tr.t("app.name");
-            color: Theme.text;
-            font-family: Theme.font-numeric;
-            font-weight: Theme.numeric-weight;
-            font-size: Theme.type-body-large;
-            vertical-alignment: center;
-        }
+    Image {
+        x: 0px;
+        y: 12px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../design/logo/lintel-mark-small.svg");
+    }
+    name := Text {
+        x: 16px + 7px;
+        height: parent.height;
+        text: Tr.t("app.name");
+        color: Theme.text;
+        font-family: Theme.font-numeric;
+        font-weight: Theme.numeric-weight;
+        font-size: Theme.type-body-large;
+        vertical-alignment: center;
     }
 }
 
-// RTL mirrors a row by negating each child's `layout-order`.
 export component TopBar inherits Rectangle {
     height: Theme.bar;
     property <int> way: Theme.rtl ? -1 : 1;
+    // Icons alone where the words would reach the name.
+    property <bool> words: root.width >= 800px;
     // Devices in reach that the stage has no place for.
     property <int> more: AppState.devices.length - 3;
 
-    HorizontalLayout {
-        // The mark and the last label keep the same distance from their edge.
-        padding-left: Theme.rtl ? Theme.space-s : Theme.space-l;
-        padding-right: Theme.rtl ? Theme.space-l : Theme.space-s;
-        cross-axis-alignment: center;
-
-        Brand { layout-order: 1 * root.way; }
-        Rectangle { layout-order: 2 * root.way; horizontal-stretch: 1; }
-        // Devices in reach first; with none, the ways to connect. Lit while a
-        // device that is not paired yet is on this network.
+    nav := HorizontalLayout {
+        x: Theme.space-xs;
+        width: self.preferred-width;
+        // RTL mirrors a row by negating each child's `layout-order`.
+        // Lit while a device that is not paired yet is on this network.
         QuietButton {
-            layout-order: 3 * root.way;
+            layout-order: 1 * root.way;
             accent: AppState.nearby.length > 0;
             icon: Icons.connect;
-            text: root.more > 0 ? Tr.t("nav.connect") + " \u{2066}+" + root.more + "\u{2069}" : Tr.t("nav.connect");
+            name: Tr.t("nav.connect");
+            text: (root.words ? Tr.t("nav.connect") : "") + (root.more > 0 ? " \u{2066}+" + root.more + "\u{2069}" : "");
             clicked => {
                 AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
                 AppState.sheet = Sheet.connect;
             }
         }
         QuietButton {
-            layout-order: 4 * root.way;
+            layout-order: 2 * root.way;
             icon: Icons.receive;
-            text: Tr.t("nav.receive");
+            name: Tr.t("nav.receive");
+            text: root.words ? self.name : "";
             clicked => { AppState.sheet = Sheet.receive; }
         }
         QuietButton {
-            layout-order: 5 * root.way;
+            layout-order: 3 * root.way;
             icon: Icons.history;
-            text: Tr.t("nav.history");
+            name: Tr.t("nav.history");
+            text: root.words ? self.name : "";
             clicked => { AppState.sheet = Sheet.history; }
         }
         // A device that is not here yet: straight to the QR code.
         QuietButton {
-            layout-order: 6 * root.way;
-            accent: true;
+            layout-order: 4 * root.way;
             icon: Icons.plus;
-            text: Tr.t("nav.add");
+            name: Tr.t("nav.add");
+            text: root.words ? self.name : "";
             clicked => { AppState.connect-nearby = false; AppState.sheet = Sheet.connect; }
         }
     }
+    property <length> nav-end: nav.x + nav.width;
+    init => { AppState.nav-end = root.nav-end; }
+    changed nav-end => { AppState.nav-end = root.nav-end; }
+
+    Lockup { x: (parent.width - self.width) / 2; }
 }

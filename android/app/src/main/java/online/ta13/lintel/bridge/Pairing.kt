@@ -1,5 +1,8 @@
 package online.ta13.lintel.bridge
 
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import online.ta13.lintel.net.LocalNet
 import online.ta13.lintel.qr.QrPayload
 import online.ta13.lintel.ui.ActiveSheet
@@ -167,6 +170,24 @@ internal fun EngineController.rejectSas() {
     ui = ui.copy(phase = TransferPhase.Idle, sheet = ActiveSheet.Sas(sas.copy(rejected = true)))
 }
 
+/** The user's own name for a paired device, shown everywhere from now on. */
+internal fun EngineController.renamePeer(peerId: String, name: String) {
+    val peer = store?.rename(peerId, name) ?: return
+    val sas = (ui.sheet as? ActiveSheet.Sas)?.session?.takeIf { it.peerId == peerId }
+    if (sas != null) ui = ui.copy(sheet = ActiveSheet.Sas(sas.copy(authenticatedName = peer.name)))
+    if (paired?.peerId == peerId && ui.activePeerName != null) ui = ui.copy(activePeerName = peer.name)
+    refreshPeers()
+    publishHistory()
+}
+
+/** What this phone calls itself: the name its owner gave it, if any. */
+internal fun deviceName(context: Context): String {
+    val given = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) null else {
+        Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+    }
+    return (given?.trim()?.ifEmpty { null } ?: Build.MODEL).take(40)
+}
+
 private fun EngineController.unpair(peerId: String) {
     if (paired?.peerId == peerId) {
         if (busy()) return
@@ -175,6 +196,7 @@ private fun EngineController.unpair(peerId: String) {
     store?.remove(peerId)
     ui = ui.copy(sheet = ActiveSheet.None, selectedPeerId = null)
     refreshPeers()
+    publishHistory()
 }
 
 internal fun EngineController.countDownSas() {

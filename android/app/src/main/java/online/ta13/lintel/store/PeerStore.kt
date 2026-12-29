@@ -69,10 +69,22 @@ class PeerStore(context: Context) {
         val old = peers.values.firstOrNull { it.key.contentEquals(key) }
         val id = old?.id ?: "p-${System.currentTimeMillis().toString(36)}-${peers.size}"
         peers.remove(id)
-        val peer = StoredPeer(id, key.copyOf(), name.take(MAX_NAME))
+        // Paired again: the name it has here may be the user's own.
+        val peer = StoredPeer(id, key.copyOf(), old?.name ?: name.take(MAX_NAME))
         peers[id] = peer
         save()
         return peer
+    }
+
+    /** Null for an unknown device or a blank name. */
+    fun rename(id: String, name: String): StoredPeer? {
+        val old = peers[id] ?: return null
+        val given = name.trim().take(MAX_NAME).ifEmpty { return null }
+        // Replacing a value keeps its place: the order says who was paired last.
+        return StoredPeer(id, old.key, given).also {
+            peers[id] = it
+            save()
+        }
     }
 
     fun remove(id: String) {

@@ -49,9 +49,7 @@ impl RuntimeActor {
     }
 
     fn peer_name(&self, key: Option<[u8; 32]>) -> String {
-        key.and_then(|k| self.store.peers().iter().find(|p| p.static_key == k))
-            .map(|p| p.name.clone())
-            .unwrap_or_default()
+        key.and_then(|k| self.store.peer_name(&k)).unwrap_or_default().to_string()
     }
 
     pub(crate) fn publish(&mut self) {
@@ -72,7 +70,7 @@ impl RuntimeActor {
             channel: s.channel,
             remaining_secs: s.deadline.saturating_duration_since(now).as_secs(),
             phase: s.phase,
-            matched_name: s.name.clone(),
+            matched_name: self.peer_name(s.peer),
             peer_id: s.peer.map(|k| DeviceId::Paired(k).encode()).unwrap_or_default(),
         });
         let offer = self.offers.front().map(|o| LiveOffer {
@@ -99,7 +97,8 @@ impl RuntimeActor {
                 active: ps.active, url: ps.url, fingerprint: ps.fingerprint,
                 pending: ps.pending, remaining_secs: ps.remaining_secs,
             },
-            history: self.history.clone(),
+            history: self.history.rows(self.store.peers()),
+            choice: self.choice.clone(),
             sheet_seq: self.sheet_seq,
             open_sheet: self.sheet_request,
             alert: self.save_failed.then_some(Alert::SaveFailed),

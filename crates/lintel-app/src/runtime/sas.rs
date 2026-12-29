@@ -196,7 +196,7 @@ async fn confirm_sas(
         initiator,
         *ctx.keys.public(),
         est.remote_static,
-        &ctx.identity,
+        &ctx.identity(),
     )
     .await
 }

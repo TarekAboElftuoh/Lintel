@@ -60,6 +60,18 @@ object LintelFormat {
         return LintelStrings.get(lang, "dock.done.left", moved, all, "left" to left)
     }
 
+    /** One short unit: "5 min", "2 h". */
+    fun ago(lang: LintelLang, at: Long, now: Long): String {
+        val minutes = max(0L, now - at) / 60_000L
+        val (key, n) = when {
+            minutes < 1L -> return LintelStrings.get(lang, "ago.now")
+            minutes < 60L -> "ago.mins" to minutes
+            minutes < 1440L -> "ago.hours" to minutes / 60
+            else -> "ago.days" to minutes / 1440
+        }
+        return LintelStrings.get(lang, key, "n" to ltr(n.toString()))
+    }
+
     /** Formats countdown seconds as MM:SS wrapped in LRI/PDI. */
     fun countdown(seconds: Int): String {
         val clamped = max(0, seconds)

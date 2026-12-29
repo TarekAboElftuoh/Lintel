@@ -2,7 +2,6 @@ package online.ta13.lintel.bridge
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -13,6 +12,7 @@ import online.ta13.lintel.bt.BluetoothLinks
 import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.Discovery
 import online.ta13.lintel.net.Nearby
+import online.ta13.lintel.store.HistoryStore
 import online.ta13.lintel.store.PeerStore
 import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.ConflictPolicy
@@ -61,6 +61,7 @@ class EngineController private constructor(val context: Context) {
     /** Latest event 7, published by the tick. */
     internal var progress: JniEvent.Progress? = null
     internal var lastProgressBytes: Long = 0L
+    internal val history = HistoryStore(File(context.noBackupFilesDir, "history.bin"))
     internal val receivePrefs = ReceivePrefs(context)
     internal val clipboard = ClipboardSync(this)
     private var foreground = false
@@ -77,6 +78,7 @@ class EngineController private constructor(val context: Context) {
         loadStore()
         loadReceiveSettings()
         refreshPeers()
+        publishHistory()
         openLast()
     }
 
@@ -141,7 +143,7 @@ class EngineController private constructor(val context: Context) {
                 privateKey = priv,
                 publicKey = current.publicKey,
                 peer = peer?.key,
-                name = Build.MODEL.take(40),
+                name = deviceName(context),
                 inbox = inbox.absolutePath,
             )
         } finally {

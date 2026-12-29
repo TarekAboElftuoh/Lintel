@@ -95,7 +95,7 @@ async fn noise_runs_as_rfcomm_over_the_pump_and_both_ends_close() {
     let kind = TransportChannel::BluetoothRfcomm;
     let ctx = phone.ctx.clone();
     let accept = tokio::spawn(accept_connection(server, kind, ctx, phone.sas_tx.clone()));
-    let dialed = dial_ik(Box::new(client), kind, &pc.ctx.keys, phone_key, &pc.ctx.identity)
+    let dialed = dial_ik(Box::new(client), kind, &pc.ctx.keys, phone_key, &pc.ctx.identity())
         .await
         .unwrap();
     let (accepted, origin) = accept.await.unwrap().unwrap();
@@ -125,7 +125,7 @@ async fn bluetooth_is_dialed_only_on_top_of_an_ip_link() {
     let (mut pc, _rx, dir) = actor("bt-wanted", &[A, B]);
     let (wifi, radio) = (crate::port::Channel::Wifi, crate::port::Channel::Bluetooth);
     assert!(pc.bluetooth_wanted().is_empty(), "never the first link");
-    pc.ensure_engine(A, "a".into(), wifi);
+    pc.ensure_engine(A, wifi);
     let routes = |pc: &mut RuntimeActor, to: &[(crate::port::Channel, u32)]| {
         pc.peers.get_mut(&A).unwrap().routes = to.to_vec();
         pc.bluetooth_wanted()

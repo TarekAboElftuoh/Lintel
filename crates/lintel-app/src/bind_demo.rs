@@ -3,11 +3,11 @@
 use slint::ComponentHandle;
 
 use super::rows;
-use super::text::{device_hint, device_kind, item_kind};
+use super::text::{device_hint, device_kind, history_row, item_kind};
 use crate::format::{ltr, own, sas, size};
-use crate::port::{Channel, DeviceId};
+use crate::port::{Channel, DeviceId, LiveHistory};
 use crate::strings::{fill, tr};
-use crate::{AppState, DeviceInfo, HistoryRow, MainWindow, TrayItem};
+use crate::{AppState, DeviceInfo, MainWindow, TrayItem};
 
 pub const PEER: &str = "OnePlus 12R";
 
@@ -33,6 +33,7 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
         transport: device_hint(channel, false, arabic).into(),
         paired: true,
         kind: device_kind(true, name),
+        name: name.into(),
     };
     let mut devices = vec![
         paired(0, PEER, Channel::Wifi),
@@ -70,15 +71,13 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
     ]));
     app.set_send_label(fill("dock.send", arabic, &[("size", &size(4_200_000_000))]).into());
     app.set_sas_code(sas(482_916).into());
-    let via = fill("route.via", arabic, &[("route", &tr("route.wifi", arabic))]);
-    app.set_sas_transport(via.into());
-    app.set_sas_time(fill("sas.expires", arabic, &[("time", &ltr("1:47"))]).into());
+    app.set_sas_transport(tr("route.wifi", arabic).into());
+    app.set_sas_time(ltr("1:47").into());
     sheets(&app, arabic);
 }
 
 /// Mock content for Row E's sheets.
 fn sheets(app: &AppState<'_>, arabic: bool) {
-    let expires = |key: &str| fill(key, arabic, &[("time", &ltr("1:47"))]).into();
     let size = size(1_600_000_000);
     let title = own("صور الرحلة");
     let values = [
@@ -88,15 +87,21 @@ fn sheets(app: &AppState<'_>, arabic: bool) {
     ];
     app.set_offer_name(fill("offer.title", arabic, &[("name", &own(PEER))]).into());
     app.set_offer_summary(fill("offer.summary", arabic, &values).into());
-    app.set_qr_time(expires("qr.expires"));
+    app.set_qr_time(ltr("1:47").into());
     app.set_portal_link(ltr("https://192.168.1.2:8443/").into());
     app.set_portal_fingerprint(ltr("3F2A 91C4 07BE 55D1").into());
-    app.set_portal_time(expires("portal.expires"));
+    app.set_portal_time(ltr("1:47").into());
     let ip = ltr("192.168.1.7");
     app.set_portal_request(fill("portal.request", arabic, &[("ip", &ip)]).into());
-    let row = |name: &str, bytes| HistoryRow {
-        name: own(name).into(),
-        detail: crate::format::size(bytes).into(),
+    let row = |id, title: &str, name: &str, bytes, received, at| {
+        let (title, name) = (title.into(), name.into());
+        let entry = LiveHistory { id, title, name, more: u32::from(id == 2) * 2, bytes, received, at, again: !received };
+        history_row(&entry, 200_000, arabic)
     };
-    app.set_history(rows(vec![row("مشروع التخرج.zip", 742_000_000), row("IMG_2041.jpg", 6_000_000)]));
+    app.set_history(rows(vec![
+        row(3, "صور الرحلة", PEER, 1_600_000_000, true, 199_980),
+        row(2, "مشروع التخرج.zip", PEER, 742_000_000, false, 198_000),
+        row(1, "IMG_2041.jpg", "لابتوب الشغل", 6_000_000, true, 20_000),
+    ]));
+    app.set_trusted(app.get_devices());
 }

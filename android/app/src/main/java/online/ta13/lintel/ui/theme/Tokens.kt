@@ -77,6 +77,9 @@ object LintelMotion {
     const val FADE_MS = 220
     const val EMERGE_MS = 620
     const val AIM_MS = 180
+    /** A destroying control: how long it stays armed, and how soon it counts. */
+    const val ARM_MS = 3_000L
+    const val ARM_SETTLE_MS = 400L
     const val AIM_SCALE = 1.28f
     val Ease = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 }

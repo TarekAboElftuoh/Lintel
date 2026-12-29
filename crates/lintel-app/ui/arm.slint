@@ -1,0 +1,29 @@
+// The guard in front of anything that destroys: the first tap only arms it.
+import { Theme } from "theme.slint";
+import { Tr } from "model.slint";
+import { ActionButton } from "widgets.slint";
+
+export component ArmButton inherits ActionButton {
+    in property <string> label;
+    in property <string> sure: Tr.t("sure");
+    callback confirmed();
+    out property <bool> armed: false;
+    // A double-click is one decision, not two.
+    property <bool> settled: false;
+
+    text: root.armed ? root.sure : root.label;
+    // Both labels fit, so nothing moves under the pointer.
+    also: root.armed ? root.label : root.sure;
+    danger: root.armed;
+    clicked => {
+        if (!root.armed) {
+            root.settled = false;
+            root.armed = true;
+        } else if (root.settled) {
+            root.armed = false;
+            root.confirmed();
+        }
+    }
+    Timer { interval: Theme.arm-settle-ms; running: root.armed && !root.settled; triggered => { root.settled = true; } }
+    Timer { interval: Theme.arm-ms; running: root.armed; triggered => { root.armed = false; } }
+}

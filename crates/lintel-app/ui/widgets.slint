@@ -34,22 +34,26 @@ export component ActionButton inherits Rectangle {
     in property <bool> enabled: true;
     // Off where Enter must not confirm (the SAS answers).
     in property <bool> enter-activates: true;
+    // About to destroy something: filled in the colour of danger.
+    in property <bool> danger;
+    // A second label it must also have room for.
+    in property <string> also;
     // Tighter sides where a row must fit a narrow window.
     in property <length> side: root.primary ? 24px : 18px;
     callback clicked();
 
-    property <color> ink: !root.enabled ? Theme.unlit : root.primary ? Theme.on-main : Theme.text;
+    property <color> ink: !root.enabled ? Theme.unlit : root.primary || root.danger ? Theme.on-main : Theme.text;
     property <bool> has-icon: root.icon != "";
 
     horizontal-stretch: 0;
-    min-width: max(88px, row.preferred-width);
+    min-width: max(88px, row.preferred-width, spare.preferred-width + 2 * root.side);
     preferred-width: self.min-width;
     min-height: Theme.primary-height;
     border-radius: Theme.radius-control;
-    background: !root.primary || !root.enabled ? Theme.well
+    background: root.danger ? Theme.danger : !root.primary || !root.enabled ? Theme.well
         : touch.has-hover ? Theme.main-hover : Theme.main;
     border-width: root.primary && root.enabled ? 0px : Theme.edge-width;
-    border-color: touch.has-hover && root.enabled ? Theme.main : Theme.edge-quiet;
+    border-color: root.danger ? Theme.danger : touch.has-hover && root.enabled ? Theme.main : Theme.edge-quiet;
     transform-scale: touch.pressed ? Theme.press-scale : 1;
     animate background, border-color, transform-scale {
         duration: Theme.press-ms;
@@ -86,6 +90,14 @@ export component ActionButton inherits Rectangle {
         }
     }
 
+    spare := Text {
+        visible: false;
+        text: root.also;
+        font-family: Theme.font-ui;
+        font-size: Theme.type-body;
+        font-weight: Theme.label;
+    }
+
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -97,7 +109,8 @@ export component ActionButton inherits Rectangle {
         enabled: root.enabled;
         key-pressed(event) => {
             if ((event.text == Key.Return && root.enter-activates) || event.text == " ") {
-                root.clicked();
+                // A held key is one press.
+                if (!event.repeat) { root.clicked(); }
                 return accept;
             }
             return reject;
@@ -117,6 +130,7 @@ export component QuietButton inherits Rectangle {
     in property <bool> accent;
     in property <length> side: root.text == "" ? 12px : 11px;
     callback clicked();
+    out property <bool> has-hover: touch.has-hover;
 
     property <color> ink: touch.has-hover ? root.hover-tint : Theme.text-dim;
     animate ink { duration: Theme.press-ms; }

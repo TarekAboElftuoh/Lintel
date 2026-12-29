@@ -1,24 +1,95 @@
-// Transfer history sheet (blueprint 2.1).
+// What went and what came. A click shows the item in its folder.
 import { Theme } from "../theme.slint";
-import { Tr, AppState } from "../model.slint";
-import { Label } from "../widgets.slint";
-import { Icons } from "../icons.slint";
-import { SheetFrame, SheetRow } from "frame.slint";
+import { Tr, AppState, HistoryRow, Sheet } from "../model.slint";
+import { FocusRing, Label, QuietButton } from "../widgets.slint";
+import { ArmButton } from "../arm.slint";
+import { Icon, Icons } from "../icons.slint";
+import { Hairline, SheetFrame } from "frame.slint";
+
+component Entry inherits Rectangle {
+    in property <HistoryRow> item;
+    property <int> way: Theme.rtl ? -1 : 1;
+    height: 56px;
+    border-radius: Theme.radius-chip;
+    background: touch.has-hover || again.has-hover ? Theme.well : transparent;
+    accessible-role: button;
+    accessible-label: (root.item.received ? Tr.t("history.received") : Tr.t("history.sent")) + ". " + root.item.title
+        + ". " + root.item.detail + ". " + Tr.t("history.show");
+    accessible-action-default => { AppState.history-show(root.item.id); }
+    forward-focus: scope;
+
+    touch := TouchArea { mouse-cursor: pointer; clicked => { AppState.history-show(root.item.id); } }
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                AppState.history-show(root.item.id);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-m;
+        cross-axis-alignment: center;
+        // Up went, down came.
+        Icon {
+            layout-order: 1 * root.way;
+            size: 18px;
+            commands: root.item.received ? Icons.down : Icons.up;
+            tint: root.item.received ? Theme.main : Theme.text-dim;
+        }
+        VerticalLayout {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            alignment: center;
+            Label {
+                text: root.item.title;
+                font-weight: Theme.label;
+                line-height-factor: Theme.line-tight;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Label {
+                text: root.item.detail;
+                color: Theme.text-dim;
+                font-size: Theme.type-small;
+                line-height-factor: Theme.line-tight;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+        }
+        again := QuietButton {
+            layout-order: 3 * root.way;
+            visible: root.item.again;
+            icon: Icons.send;
+            name: Tr.t("history.again");
+            hover-tint: Theme.main;
+            clicked => { AppState.history-again(root.item.id); AppState.sheet = Sheet.none; }
+        }
+        Icon { layout-order: 4 * root.way; size: 18px; commands: Icons.folder; tint: touch.has-hover ? Theme.text : Theme.unlit; }
+    }
+    if scope.has-focus: FocusRing { radius: Theme.radius-chip; }
+}
 
 export component HistorySheet inherits SheetFrame {
     title: Tr.t("history.title");
+    card-width: 560px;
 
     if AppState.history.length == 0: Label {
         text: Tr.t("history.empty");
         color: Theme.text-dim;
+        horizontal-alignment: center;
+        height: 96px;
     }
     if AppState.history.length > 0: VerticalLayout {
-        for row in AppState.history: SheetRow {
-            icon: Icons.done;
-            label: row.name;
-            hint: row.detail;
-            accessible-role: list-item;
-            accessible-label: row.name + " " + row.detail;
-        }
+        for row in AppState.history: Entry { item: row; }
+    }
+    if AppState.history.length > 0: Hairline { }
+    if AppState.history.length > 0: HorizontalLayout {
+        alignment: center;
+        ArmButton { label: Tr.t("history.clear"); confirmed => { AppState.history-clear(); } }
     }
 }

@@ -5,11 +5,10 @@ import { ActionButton } from "../widgets.slint";
 import { Icons } from "../icons.slint";
 import { SheetFrame, SheetRow, ToggleRow } from "frame.slint";
 import { ClipboardRow } from "clipboard.slint";
+import { DeviceRow } from "device_row.slint";
 
 export component ReceiveSheet inherits SheetFrame {
     title: Tr.t("receive.title");
-    // Off by default per U6.
-    in-out property <bool> floating-target: false;
     in property <string> storage-path: "\u{2066}Downloads\\Lintel\u{2069}";
 
     VerticalLayout {
@@ -35,27 +34,18 @@ export component ReceiveSheet inherits SheetFrame {
             checked <=> AppState.receive-skip;
             toggled => { AppState.receive-changed(); }
         }
-        ToggleRow {
-            icon: Icons.target;
-            label: Tr.arabic ? "هدف الإفلات العائم" : "Floating drop target";
-            checked <=> root.floating-target;
-        }
         SheetRow {
             icon: Icons.folder;
-            label: Tr.arabic ? "مسار الحفظ" : "Storage folder";
+            label: Tr.arabic ? "مكان الحفظ" : "Saved in";
             hint: root.storage-path;
         }
         SheetRow {
             icon: Icons.language;
             label: Tr.arabic ? "اللغة" : "Language";
-            hint: Tr.arabic ? "مصري" : "English";
+            hint: Tr.arabic ? "العربية" : "English";
             ActionButton { text: Tr.t("lang.switch"); clicked => { AppState.toggle-language(); } }
         }
         // Every paired device can be revoked, also one that is away.
-        for device in AppState.trusted: SheetRow {
-            icon: Icons.device(device.kind);
-            label: device.label;
-            ActionButton { text: Tr.t("peer.unpair"); clicked => { AppState.peer-unpair(device.id); } }
-        }
+        for device in AppState.trusted: DeviceRow { device: device; }
     }
 }

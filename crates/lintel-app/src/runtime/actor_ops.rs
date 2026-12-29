@@ -6,9 +6,12 @@ use lintel_core::Engine;
 use lintel_core::error::CoreError;
 
 use crate::Sheet;
-use crate::port::{LiveHistory, State};
+use crate::drop::Payload;
+use crate::port::State;
 use crate::runtime::actor::{PendingOffer, RuntimeActor, TraySource};
 use crate::runtime::bridge::apply_core_event;
+use crate::runtime::commands::items;
+use crate::runtime::history::{Entry, landing};
 use crate::runtime::outgoing::plan;
 use crate::runtime::pairing::from_transport;
 
@@ -21,6 +24,19 @@ async fn offer(engine: &Engine, title: &str, items: &[TraySource]) -> Result<(u3
     Ok((engine.send_items(title, send).await?, held))
 }
 
+/// What History will say about a send. A note has no file to send again.
+fn sent_entry(title: &str, items: &[TraySource]) -> Entry {
+    let path = |item: &TraySource| match item { TraySource::File(path, ..) => Some(path.clone()), _ => None };
+    let bytes = |item: &TraySource| match item { TraySource::File(_, _, n, _) | TraySource::Text(_, _, n) => *n };
+    Entry {
+        title: title.to_string(),
+        more: items.len().saturating_sub(1) as u32,
+        bytes: items.iter().map(bytes).sum(),
+        paths: items.iter().map(path).collect::<Option<_>>().unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
 impl RuntimeActor {
     pub(crate) fn on_core_event(&mut self, peer_key: [u8; 32], ev: Event) {
         let prefs = self.store.prefs().clone();
@@ -31,14 +47,23 @@ impl RuntimeActor {
             Event::LinkUp { link, channel } => p.routes.push((from_transport(*channel), *link)),
             Event::LinkDown { link, channel, .. } => {
                 p.routes.retain(|r| *r != (from_transport(*channel), *link));
+                if p.routes.is_empty() { self.clip_link_lost(&peer_key); }
             }
+            Event::Progress { transfer, total, .. } => self.history.measured(peer_key, *transfer, *total),
             Event::Offered { transfer, title, entries, bytes } => {
                 let (engine, transfer) = (p.engine.clone(), *transfer);
                 let mine = self.offers.iter().filter(|o| o.peer_key == peer_key).count();
+                let refused = !prefs.trusted && (mine >= MAX_OFFERS_PER_PEER || self.offers.len() >= MAX_OFFERS);
+                if !refused {
+                    self.history.begin(peer_key, transfer, Entry {
+                        title: title.clone(), bytes: *bytes, received: true,
+                        paths: landing(&self.inbox, title).into_iter().collect(), ..Default::default()
+                    });
+                }
                 if prefs.trusted {
                     let mode = if prefs.skip { Conflict::Skip } else { Conflict::KeepBoth };
                     tokio::spawn(async move { engine.accept(transfer, mode).await });
-                } else if mine >= MAX_OFFERS_PER_PEER || self.offers.len() >= MAX_OFFERS {
+                } else if refused {
                     tokio::spawn(async move { engine.decline(transfer).await });
                 } else {
                     self.offers.push_back(PendingOffer {
@@ -47,12 +72,13 @@ impl RuntimeActor {
                 }
             }
             Event::Accepted { transfer } => p.active_transfer = Some(*transfer),
-            Event::TransferComplete { .. } => {
+            Event::TransferComplete { transfer } => {
                 p.active_transfer = None;
-                self.history.insert(0, LiveHistory { name: p.name.clone(), bytes: self.model.total });
-                self.history.truncate(24);
+                let name = self.store.peer_name(&peer_key).unwrap_or_default();
+                self.history.finish(peer_key, *transfer, name);
             }
             Event::TransferFailed { transfer, .. } => {
+                self.history.drop_running(peer_key, *transfer);
                 // Send ids and offer ids are separate spaces.
                 if p.active_transfer == Some(*transfer) {
                     p.active_transfer = None;
@@ -70,6 +96,7 @@ impl RuntimeActor {
             return;
         }
         apply_core_event(&mut self.model, &ev);
+        if matches!(ev, Event::LinkUp { .. }) { self.flush_clip(); }
         self.present_offer();
         self.publish();
     }
@@ -147,6 +174,7 @@ impl RuntimeActor {
                 return;
             }
         };
+        self.history.begin(key, id, sent_entry(&title, &items));
         let waits = items.into_iter().enumerate().filter(|(row, _)| held.contains(row));
         self.tray.extend(waits.map(|(_, item)| item));
         if let Some(p) = self.peers.get_mut(&key) {
@@ -177,27 +205,21 @@ impl RuntimeActor {
         self.peers.values().find_map(|p| p.active_transfer.map(|id| (p.engine.clone(), id)))
     }
 
-    /// The chosen device. Before the window has reported a choice, the only
-    /// connected one: it is what the window is about to choose.
-    fn clip_peer(&self) -> Option<[u8; 32]> {
-        let mut linked = self.peers.iter().filter(|(_, p)| !p.routes.is_empty());
-        let only = || match (linked.next(), linked.next()) {
-            (Some((key, _)), None) => Some(*key),
-            _ => None,
-        };
-        self.selected_key().or_else(only)
+    /// Shows a finished item in its folder.
+    pub(crate) fn reveal(&self, id: u64) {
+        let Some(entry) = self.history.get(id) else { return };
+        let item = entry.paths.first().cloned();
+        let folder = item.as_ref().filter(|_| !entry.received).and_then(|p| p.parent()).unwrap_or(&self.inbox);
+        crate::runtime::reveal::show(item.clone(), folder.to_path_buf());
     }
 
-    /// Local clips go only to that peer, and only while it is connected.
-    pub(crate) async fn on_local_clip(&mut self, kind: u8, bytes: zeroize::Zeroizing<Vec<u8>>) {
-        if !self.store.prefs().clipboard { return; }
-        if let Some(k) = self.clip_peer()
-            && let Some(p) = self.peers.get(&k)
-            && !p.routes.is_empty()
-            && self.clipboard.may_send(&k, kind, &bytes)
-        {
-            self.clipboard.sent(&k, &bytes);
-            let _ = p.engine.send_clip(kind, bytes).await;
-        }
+    /// The same items to the same device, or into the tray while it is away.
+    pub(crate) async fn send_again(&mut self, id: u64) {
+        let Some(entry) = self.history.get(id).filter(|e| !e.received) else { return };
+        let (peer, mut paths) = (entry.peer, entry.paths.clone());
+        paths.retain(|path| path.exists());
+        if paths.is_empty() { return; }
+        let ready = self.active_transfer().is_none() && self.peers.get(&peer).is_some_and(|p| !p.routes.is_empty());
+        if ready { self.send_to(peer, items(Payload::Files(paths))).await; } else { self.add_files(paths); }
     }
 }

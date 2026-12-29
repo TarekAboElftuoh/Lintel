@@ -4,6 +4,8 @@ slint::include_modules!();
 
 pub mod bind;
 pub mod bind_live;
+#[cfg(windows)]
+pub mod chrome;
 pub mod drop;
 pub mod fibre;
 pub mod format;

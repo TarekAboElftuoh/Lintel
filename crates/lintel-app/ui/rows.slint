@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr, AppState, Sheet, TrayItem, RouteInfo } from "model.slint";
 import { ActionButton, Label, QuietButton } from "widgets.slint";
+import { ArmButton } from "arm.slint";
 import { Icon, Icons } from "icons.slint";
 
 component TrayChip inherits HorizontalLayout {
@@ -180,7 +181,12 @@ export component LiveControls inherits HorizontalLayout {
         text: AppState.paused ? Tr.t("dock.resume") : Tr.t("dock.pause");
         clicked => { AppState.pause(); }
     }
-    ActionButton { layout-order: 2 * root.way; text: Tr.t("dock.cancel"); clicked => { AppState.cancel(); } }
+    ArmButton {
+        layout-order: 2 * root.way;
+        label: Tr.t("dock.cancel");
+        sure: Tr.t("dock.cancel.sure");
+        confirmed => { AppState.cancel(); }
+    }
 }
 
 export component EndActions inherits HorizontalLayout {

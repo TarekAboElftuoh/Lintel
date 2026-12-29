@@ -37,7 +37,7 @@ export global Theme {
     out property <length> focus-width: 2px;
     out property <length> focus-offset: 3px;
     out property <length> node: 44px;
-    out property <length> bar: 52px;
+    out property <length> bar: 44px;
     // The dock is one centred column, never wider than this.
     out property <length> dock-stack-below: 760px;
 
@@ -79,5 +79,8 @@ export global Theme {
     out property <duration> fade-ms: 220ms;
     out property <duration> emerge-ms: 620ms;
     out property <duration> aim-ms: 180ms;
+    // A destroying control: how long it stays armed, and how soon it counts.
+    out property <duration> arm-ms: 3000ms;
+    out property <duration> arm-settle-ms: 400ms;
     out property <float> aim-scale: 1.28;
 }

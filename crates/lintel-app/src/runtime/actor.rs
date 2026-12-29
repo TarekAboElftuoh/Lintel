@@ -7,71 +7,28 @@ use std::time::{Duration, Instant};
 
 use lintel_core::connect::Identity;
 use lintel_core::leases::LeaseTable;
-use lintel_core::{Engine, Event};
+use lintel_core::Event;
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, PairingMode, Secret};
 use tokio::sync::{Semaphore, mpsc, watch};
 use zeroize::Zeroizing;
 
 use crate::Sheet;
-use crate::port::{Alert, Channel, Command, DeviceId, LiveHistory, LiveView, UiModel};
+use crate::port::{Alert, Channel, Command, DeviceId, LiveView, UiModel};
+pub(crate) use crate::runtime::actor_parts::{Inbound, PeerHandle, PendingOffer, SasSession, TraySource};
 use crate::runtime::bluetooth;
+use crate::runtime::clip_sync::HeldClip;
 use crate::runtime::clipboard::ClipboardBridge;
 use crate::runtime::discovery::DiscoveredPeer;
 use crate::runtime::discovery_run::run_discovery;
+use crate::runtime::history::History;
 use crate::runtime::listen::LinkSender;
 use crate::runtime::net_if::{LocalInterface, pick_portal_ip};
 use crate::runtime::net_watch::{Network, scan_interfaces};
-use crate::runtime::pairing::{LinkOrigin, PairingContext};
+use crate::runtime::pairing::PairingContext;
 use crate::runtime::portal::PortalManager;
 use crate::runtime::sas::SasPrompt;
 use crate::runtime::store::IdentityStore;
-
-pub(crate) enum TraySource {
-    /// Path, name, bytes, and whether it is a folder.
-    File(PathBuf, String, u64, bool),
-    Text(String, String, u64),
-}
-
-pub(crate) struct PeerHandle {
-    pub engine: Engine,
-    pub name: String,
-    pub channel: Channel,
-    pub active_transfer: Option<u32>,
-    /// Live links, so unpairing can take them off the route strip.
-    pub routes: Vec<(Channel, u32)>,
-}
-
-/// The SAS attempt on screen. Answers must quote its `id`.
-pub(crate) struct SasSession {
-    pub id: u64,
-    pub code: String,
-    pub channel: Channel,
-    pub deadline: Instant,
-    /// 0 = compare, 1 = waiting, 2 = matched, 3 = rejected.
-    pub phase: u8,
-    pub name: String,
-    pub peer: Option<[u8; 32]>,
-    pub answer: Option<mpsc::Sender<bool>>,
-}
-
-pub(crate) struct PendingOffer {
-    pub peer_key: [u8; 32],
-    pub transfer: u32,
-    pub title: String,
-    pub entries: u32,
-    pub bytes: u64,
-}
-
-/// Inputs the actor loop drains besides UI commands.
-pub(crate) struct Inbound {
-    pub core: mpsc::UnboundedReceiver<([u8; 32], Event)>,
-    pub link: mpsc::UnboundedReceiver<(lintel_core::SecureLink, LinkOrigin)>,
-    pub sas: mpsc::UnboundedReceiver<SasPrompt>,
-    pub clip: mpsc::UnboundedReceiver<(u8, Zeroizing<Vec<u8>>)>,
-    /// Folder sizes, counted off the actor.
-    pub sized: mpsc::UnboundedReceiver<(PathBuf, u64)>,
-}
 
 pub struct RuntimeActor {
     pub(crate) store: IdentityStore,
@@ -86,7 +43,13 @@ pub struct RuntimeActor {
     pub(crate) clipboard: ClipboardBridge,
     pub(crate) selected: Option<DeviceId>,
     pub(crate) tray: Vec<TraySource>,
-    pub(crate) history: Vec<LiveHistory>,
+    pub(crate) history: History,
+    /// The newest text copied here, until it is sent.
+    pub(crate) held: Option<HeldClip>,
+    /// The engines are to be replaced once no transfer runs.
+    pub(crate) regroup: bool,
+    /// Freshly paired by QR: the window chooses it, once per number.
+    pub(crate) choice: (i32, String),
     pub(crate) qr_payload: Option<Vec<u8>>,
     pub(crate) qr_expires: Option<Instant>,
     pub(crate) sas: Option<SasSession>,
@@ -128,7 +91,7 @@ impl RuntimeActor {
         let group_id = Secret::<16>::random().map(|s| *s.expose()).unwrap_or([1; 16]);
         let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Lintel PC".into());
         let ctx = Arc::new(PairingContext {
-            keys, identity: Identity { group_id, caps: 0, name: host },
+            keys, identity: Mutex::new(Identity { group_id, caps: 0, name: host }),
             peers: Arc::new(Mutex::new(paired)), slots: Arc::new(HandshakeSlots::default()),
             mode: Arc::new(Mutex::new(PairingMode::default())), qr_offer: Arc::new(Mutex::new(None)),
             sas_gate: Semaphore::new(1), backoff: Mutex::default(), known_ips: Mutex::default(),
@@ -141,10 +104,12 @@ impl RuntimeActor {
         let mut clipboard = ClipboardBridge::new(clip_tx);
         clipboard.set_enabled(store.prefs().clipboard);
         let portal = PortalManager::new(inbox.clone(), notify.clone());
+        let history = History::load(store.beside("history.dpapi"));
         let actor = Self {
             store, ctx, leases: Arc::default(), inbox, ifaces, tcp_port: 0, net: Network::default(),
             peers: HashMap::new(), discovered: Vec::new(), clipboard,
-            selected: None, tray: Vec::new(), history: Vec::new(), qr_payload: None,
+            selected: None, tray: Vec::new(), history, held: None,
+            regroup: false, choice: Default::default(), qr_payload: None,
             qr_expires: None, sas: None, sas_dial: None, dial_seq: 0, offers: VecDeque::new(), portal,
             active_sheet: Sheet::None, sheet_request: None, sheet_seq: 0, save_failed: false,
             model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx,
@@ -194,7 +159,7 @@ impl RuntimeActor {
                     actor.discovered = disc_rx.borrow_and_update().clone();
                     actor.publish();
                 }
-                Some((k, b)) = rx.clip.recv() => actor.on_local_clip(k, b).await,
+                Some((k, b)) = rx.clip.recv() => actor.on_local_clip(k, b),
                 Some((path, bytes)) = rx.sized.recv() => actor.on_sized(&path, bytes),
                 _ = tick.tick() => actor.on_tick().await,
             }
@@ -214,13 +179,15 @@ impl RuntimeActor {
     }
 
     async fn on_tick(&mut self) {
+        self.expire_clip();
+        let relinking = self.sync_consent();
         let wanted = self.bluetooth_wanted();
         self.bt_wanted.send_if_modified(|old| {
             let changed = *old != wanted;
             *old = wanted;
             changed
         });
-        let mut changed = matches!(self.active_sheet, Sheet::Connect | Sheet::Sas);
+        let mut changed = relinking || matches!(self.active_sheet, Sheet::Connect | Sheet::Sas);
         if self.portal.is_running() {
             self.portal.refresh_if_needed(pick_portal_ip()).await;
             changed = true;

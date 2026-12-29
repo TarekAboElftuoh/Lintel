@@ -86,10 +86,9 @@ internal fun OfferSheetBody(lang: LintelLang, offer: IncomingOffer, actions: Lin
 }
 
 @Composable
-internal fun ReceiveSheetBody(lang: LintelLang, settings: ReceiveSettings, actions: LintelActions) {
-    ToggleRow(lang, "receive.trusted", LintelIcons.Shield, settings.autoTrusted) {
-        actions.updateReceiveSettings(settings.copy(autoTrusted = !settings.autoTrusted))
-    }
+internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
+    val lang = ui.lang
+    val settings = ui.receiveSettings
     ToggleRow(lang, "receive.background", LintelIcons.Bell, settings.background) {
         actions.updateReceiveSettings(settings.copy(background = !settings.background))
     }
@@ -100,15 +99,8 @@ internal fun ReceiveSheetBody(lang: LintelLang, settings: ReceiveSettings, actio
     SheetRow(LintelIcons.Language, LintelStrings.get(lang, "lang.title"), hint = LintelStrings.get(lang, "lang.name")) {
         SecondaryButton(LintelStrings.get(lang, "lang.switch"), onClick = actions::toggleLang)
     }
-}
-
-@Composable
-internal fun HistorySheetBody(lang: LintelLang, entries: List<String>) {
-    if (entries.isEmpty()) {
-        BasicText(text = LintelStrings.get(lang, "history.empty"), style = LintelType.body(color = LintelColors.TextDim))
-    } else {
-        entries.forEach { entry -> SheetRow(LintelIcons.Done, entry) }
-    }
+    // Every paired device can be named, also one that is away.
+    ui.peers.filter { it.paired }.forEach { PeerRow(lang, it.id, it.authenticatedName.orEmpty(), actions) }
 }
 
 @Composable

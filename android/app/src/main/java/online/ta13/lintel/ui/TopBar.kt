@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -56,12 +57,20 @@ internal fun TopBar(ui: LintelUiState, actions: LintelActions) {
             NavItem(text("nav.receive"), text("nav.receive"), LintelIcons.Receive, cell) {
                 actions.openSheet(ActiveSheet.Receive)
             }
-            Cell(cell, text("app.name"), LintelColors.Text) { LintelLogoMark() }
+            // The name is a Latin word: one fixed lockup, the same in both languages.
+            Column(
+                cell.heightIn(min = LintelSize.MinTarget),
+                Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                Alignment.CenterHorizontally,
+            ) {
+                LintelLogoMark(Modifier.size(24.dp))
+                BasicText(text("app.name"), maxLines = 1, style = LintelType.numeric(12.sp, LintelColors.Text))
+            }
             NavItem(text("nav.history"), text("nav.history"), LintelIcons.History, cell) {
                 actions.openSheet(ActiveSheet.History)
             }
             // A device that is not here yet: straight to the QR code.
-            NavItem(text("nav.add"), text("nav.add.short"), LintelIcons.Plus, cell, LintelColors.Main) {
+            NavItem(text("nav.add"), text("nav.add"), LintelIcons.Plus, cell) {
                 actions.openSheet(ActiveSheet.Connect())
             }
         }

@@ -193,7 +193,7 @@ async fn attempt(
         return false;
     }
     let Ok((stream, alive)) = pump::bridge(socket) else { return false };
-    let Ok(link) = dial_ik(Box::new(stream), KIND, &ctx.keys, key, &ctx.identity).await else {
+    let Ok(link) = dial_ik(Box::new(stream), KIND, &ctx.keys, key, &ctx.identity()).await else {
         return false;
     };
     keep(live, address, alive);

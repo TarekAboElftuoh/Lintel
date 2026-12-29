@@ -1,6 +1,6 @@
 //! UI command dispatch. Every peer, prompt and request is named by the command.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::drop::Payload;
 use crate::drop::data::tree_size;
@@ -8,7 +8,7 @@ use crate::port::{Command, DeviceId, State};
 use crate::runtime::actor::{RuntimeActor, TraySource};
 use crate::runtime::store::ReceivePrefs;
 
-fn items(payload: Payload) -> Vec<TraySource> {
+pub(crate) fn items(payload: Payload) -> Vec<TraySource> {
     match payload {
         Payload::Files(paths) => paths.into_iter().map(|path| {
             let meta = std::fs::metadata(&path).ok();
@@ -33,14 +33,7 @@ impl RuntimeActor {
                 (false, State::Held) => self.model.state = State::Idle,
                 _ => {}
             },
-            Command::AddFiles(paths) => {
-                let mut added = items(Payload::Files(paths));
-                // Picked or dropped again: once is enough.
-                added.retain(|new| !self.tray.iter().any(|old| matches!((new, old),
-                    (TraySource::File(a, ..), TraySource::File(b, ..)) if a == b)));
-                self.measure(&added);
-                self.tray.extend(added);
-            }
+            Command::AddFiles(paths) => self.add_files(paths),
             Command::AddText(text) => self.tray.extend(items(Payload::Text(text))),
             Command::SendTo { peer_key, payload } => self.send_to(peer_key, items(payload)).await,
             Command::RemoveItem(idx) if idx < self.tray.len() => { self.tray.remove(idx); }
@@ -65,12 +58,27 @@ impl RuntimeActor {
                 self.clipboard.set_enabled(clipboard);
                 let prefs = ReceivePrefs { trusted, background, clipboard, skip };
                 self.save_failed = self.store.set_prefs(prefs).is_err();
-                if was_clip != clipboard { self.reset_idle_engines(); }
+                if was_clip != clipboard {
+                    self.held = None;
+                    self.sync_consent();
+                }
             }
             Command::Rename { peer_key, name } => self.rename(peer_key, name),
             Command::Unpair { peer_key } => self.unpair(peer_key),
+            Command::Reveal { id } => self.reveal(id),
+            Command::SendAgain { id } => self.send_again(id).await,
+            Command::ClearHistory => self.history.clear(),
         }
         self.publish();
+    }
+
+    pub(crate) fn add_files(&mut self, paths: Vec<PathBuf>) {
+        let mut added = items(Payload::Files(paths));
+        // Picked or dropped again: once is enough.
+        added.retain(|new| !self.tray.iter().any(|old| matches!((new, old),
+            (TraySource::File(a, ..), TraySource::File(b, ..)) if a == b)));
+        self.measure(&added);
+        self.tray.extend(added);
     }
 
     /// Counts folders on a blocking thread; the tray shows them at once.

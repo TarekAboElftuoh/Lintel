@@ -168,7 +168,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let _drop_target = drop::attach(ui.as_weak(), scene, run);
     #[cfg(windows)]
-    lintel_app::icon::attach(ui.as_weak());
+    {
+        lintel_app::icon::attach(ui.as_weak());
+        lintel_app::chrome::attach(ui.as_weak());
+    }
 
     ui.run()
 }

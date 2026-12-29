@@ -1,0 +1,76 @@
+// Minimize, maximize and close, where Windows has them in every language.
+// Drawn over the sheets, so a window can always be closed. The system owns the
+// mouse over the middle one (src/chrome.rs), which gives it Snap Layouts.
+import { Theme } from "theme.slint";
+import { Tr, AppState } from "model.slint";
+import { Label } from "widgets.slint";
+
+component Caption inherits Rectangle {
+    in property <string> glyph;
+    in property <string> name;
+    in property <bool> hot: touch.has-hover;
+    in property <bool> danger;
+    callback clicked();
+
+    width: 46px;
+    height: Theme.bar;
+    background: !root.hot && !root.danger ? transparent : root.danger ? Theme.danger : Theme.track;
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        // One unit is one pixel, and the half stroke keeps the lines sharp.
+        x: 17px;
+        y: 16px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph;
+        stroke: root.danger ? Theme.on-main : root.hot ? Theme.text : Theme.text-dim;
+        stroke-width: 1px;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component WindowControls inherits HorizontalLayout {
+    // Closing now would end a transfer: that takes a second click.
+    Label {
+        visible: AppState.close-armed;
+        width: self.visible ? self.preferred-width + 24px : 0px;
+        horizontal-alignment: center;
+        text: Tr.t("close.sure");
+        color: Theme.danger;
+        font-size: Theme.type-small;
+        wrap: no-wrap;
+    }
+    Caption {
+        name: Tr.t("window.min");
+        glyph: "M0 5H10";
+        clicked => { AppState.window-command(0); }
+    }
+    Caption {
+        name: AppState.maximized ? Tr.t("window.restore") : Tr.t("window.max");
+        hot: AppState.max-hover;
+        glyph: AppState.maximized ? "M0 2H8V10H0ZM2 2V0H10V8H8" : "M0 0H10V10H0Z";
+        clicked => { AppState.window-command(1); }
+    }
+    close := Caption {
+        name: Tr.t("close");
+        danger: AppState.close-armed || self.hot;
+        glyph: "M0 0L10 10M10 0L0 10";
+        clicked => { AppState.window-command(2); }
+    }
+    Timer {
+        interval: Theme.arm-settle-ms;
+        running: AppState.close-armed && !AppState.close-settled;
+        triggered => { AppState.close-settled = true; }
+    }
+    Timer {
+        interval: Theme.arm-ms;
+        running: AppState.close-armed;
+        triggered => { AppState.close-armed = false; }
+    }
+}

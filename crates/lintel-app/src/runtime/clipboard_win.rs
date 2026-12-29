@@ -60,8 +60,14 @@ fn decode_utf16_zeroizing(units: &[u16]) -> Option<Zeroizing<Vec<u8>>> {
     Some(out)
 }
 
+/// What was copied. Kind 0 and no bytes stand for something that never leaves:
+/// it still takes the place of older text that waits for the phone.
 fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     let _guard = open()?;
+    Some(read_open().unwrap_or_default())
+}
+
+fn read_open() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     let (f_ex, f_ig, f_hi) = (reg_fmt(EXCLUDE_MONITOR_FORMAT), reg_fmt(CLIPBOARD_VIEWER_IGNORE_FORMAT), reg_fmt(CAN_INCLUDE_HISTORY_FORMAT));
     let snap = ExclusionSnapshot {
         exclude_monitor: f_ex != 0 && unsafe { IsClipboardFormatAvailable(f_ex) }.is_ok(),

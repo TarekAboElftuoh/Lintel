@@ -52,7 +52,7 @@ fun LintelLogoMark(modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(R.drawable.ic_lintel),
         contentDescription = null,
-        modifier = modifier.size(26.dp),
+        modifier = modifier,
     )
 }
 

@@ -137,8 +137,8 @@ fun InWindowSheetHost(
                         is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
                         is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
                         is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
-                        ActiveSheet.Receive -> ReceiveSheetBody(ui.lang, ui.receiveSettings, actions)
-                        ActiveSheet.History -> HistorySheetBody(ui.lang, ui.historySummary)
+                        ActiveSheet.Receive -> ReceiveSheetBody(ui, actions)
+                        ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
                         ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
                         ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
                         ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
@@ -162,27 +162,21 @@ private fun SasSheetBody(lang: LintelLang, session: SasSession, settings: Receiv
         return
     }
     if (session.mutualMatched && !session.authenticatedName.isNullOrBlank()) {
-        BasicText(
-            text = LintelFormat.own(session.authenticatedName),
-            style = LintelType.headline(live = true, color = LintelColors.Ok),
+        PeerRow(lang, session.peerId, session.authenticatedName, actions, LintelType.headline(live = true, color = LintelColors.Ok))
+        ArmButton(
+            LintelStrings.get(lang, "peer.unpair"),
+            LintelStrings.get(lang, "sure"),
+            Modifier.fillMaxWidth(),
+            actions::sasNoMatch,
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
-            SecondaryButton(LintelStrings.get(lang, "peer.rename"), Modifier.weight(1f)) {}
-            SecondaryButton(
-                LintelStrings.get(lang, "peer.unpair"),
-                Modifier.weight(1f),
-                borderColor = LintelColors.Danger,
-                textColor = LintelColors.Danger,
-            ) { actions.sasNoMatch() }
-        }
         // Offered here too, and still off until it is accepted.
         ClipboardRow(lang, settings, actions)
         PrimaryButton(LintelStrings.get(lang, "close"), true, actions::closeSheet, Modifier.fillMaxWidth())
         return
     }
 
-    val via = LintelStrings.get(lang, "route.via", "route" to LintelStrings.routeName(lang, session.transport))
-    val expires = LintelStrings.get(lang, "sas.expires", "time" to LintelFormat.countdown(session.secondsLeft))
+    val via = LintelStrings.routeName(lang, session.transport)
+    val expires = LintelFormat.countdown(session.secondsLeft)
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = LintelSpace.M),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -79,7 +79,7 @@ async fn raced_sas_prompt_cannot_take_the_shown_codes_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_sends_only_its_payload_to_its_device() {
     let (mut a, _rx, dir) = actor("send", &[A, B]);
-    a.ensure_engine(B, "b".into(), Channel::Wifi);
+    a.ensure_engine(B, Channel::Wifi);
     let [x, y] = ["x.jpg", "y.jpg"].map(|name| {
         let file = dir.join(name);
         std::fs::write(&file, b"x").unwrap();
@@ -137,7 +137,7 @@ async fn offer_answer_removes_exactly_the_named_offer() {
     let prefs = ReceivePrefs { trusted: false, ..Default::default() };
     a.store.set_prefs(prefs).unwrap();
     for key in [A, B] {
-        a.ensure_engine(key, "p".into(), Channel::Wifi);
+        a.ensure_engine(key, Channel::Wifi);
         let title = "t".into();
         a.on_core_event(key, Event::Offered { transfer: 1, title, entries: 1, bytes: 1 });
     }
@@ -224,7 +224,7 @@ async fn pc_first_match_waits_for_the_phone_and_pairs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unpair_revokes_trust_and_forgets_the_peer() {
     let (mut a, _rx, dir) = actor("unpair", &[A, B]);
-    a.ensure_engine(A, "a".into(), Channel::Wifi);
+    a.ensure_engine(A, Channel::Wifi);
     a.on_core_event(A, Event::LinkUp { link: 1, channel: TransportChannel::WifiLan });
     a.on_command(Command::SelectDevice(Some(DeviceId::Paired(A)))).await;
     a.on_command(Command::Unpair { peer_key: A }).await;

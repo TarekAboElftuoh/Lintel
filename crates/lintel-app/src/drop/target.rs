@@ -40,6 +40,21 @@ mod imp {
         }
     }
 
+    /// Closing the app ends a running transfer, so the first attempt only arms
+    /// the close button. Also for Alt+F4 and the taskbar.
+    fn may_close(win: &MainWindow) -> bool {
+        use crate::Screen::{Active, Degraded, Stalled, Verifying, Waiting};
+        let app = win.global::<AppState>();
+        if !matches!(app.get_screen(), Waiting | Active | Degraded | Stalled | Verifying) {
+            return true;
+        }
+        if !app.get_close_armed() {
+            app.set_close_settled(false);
+            app.set_close_armed(true);
+        }
+        app.get_close_settled()
+    }
+
     /// Registers `IDropTarget` as soon as `winit_window()` resolves (PoC fix #3),
     /// revokes before HWND teardown (PoC fix #4), and keeps winit's fallback if
     /// registration fails.
@@ -72,18 +87,21 @@ mod imp {
                 ) {
                     Ok(registration) => {
                         *reg.borrow_mut() = Some(registration);
-                        let reg_close = reg.clone();
-                        win.window().on_close_requested(move || {
-                            if let Some(mut r) = reg_close.borrow_mut().take() {
-                                r.revoke();
-                            }
-                            CloseRequestResponse::HideWindow
-                        });
                     }
                     Err(err) => {
                         eprintln!("IDropTarget unavailable ({err}); keeping winit fallback");
                     }
                 }
+                let (ui, reg) = (ui.clone(), reg.clone());
+                win.window().on_close_requested(move || {
+                    if ui.upgrade().is_some_and(|win| !may_close(&win)) {
+                        return CloseRequestResponse::KeepWindowShown;
+                    }
+                    if let Some(mut r) = reg.borrow_mut().take() {
+                        r.revoke();
+                    }
+                    CloseRequestResponse::HideWindow
+                });
                 true
             }
         };

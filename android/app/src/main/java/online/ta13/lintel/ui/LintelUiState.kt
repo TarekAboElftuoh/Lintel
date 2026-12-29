@@ -1,6 +1,7 @@
 package online.ta13.lintel.ui
 
 import java.io.File
+import online.ta13.lintel.store.HistoryEntry
 import online.ta13.lintel.ui.fibre.RouteKind
 import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelLang
@@ -89,7 +90,6 @@ data class ShareReview(
 )
 
 data class ReceiveSettings(
-    val autoTrusted: Boolean = false,
     val background: Boolean = false,
     val clipboard: Boolean = false,
     val skipExisting: Boolean = false,
@@ -131,7 +131,7 @@ data class LintelUiState(
     val hasAllFilesAccess: Boolean = false,
     val sheet: ActiveSheet = ActiveSheet.None,
     val receiveSettings: ReceiveSettings = ReceiveSettings(),
-    val historySummary: List<String> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
 ) {
     val selectedPeer: PeerDevice?
         get() = peers.firstOrNull { it.id == selectedPeerId }
@@ -167,6 +167,10 @@ interface LintelActions {
     fun sasNoMatch()
     fun offerAccept(policy: ConflictPolicy)
     fun offerDecline()
+    fun renamePeer(peerId: String, name: String)
+    fun openHistory(id: Long)
+    fun sendAgain(id: Long)
+    fun clearHistory()
     fun updateReceiveSettings(settings: ReceiveSettings)
     fun shareSelectPeer(peerId: String)
     fun shareConfirm(peerId: String)

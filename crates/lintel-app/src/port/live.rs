@@ -21,8 +21,17 @@ pub struct LiveTrayItem {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveHistory {
+    pub id: u64,
+    /// The device, as it is called now.
     pub name: String,
+    pub title: String,
+    pub more: u32,
     pub bytes: u64,
+    pub received: bool,
+    /// Unix seconds.
+    pub at: u64,
+    /// Its files are known, so it can be sent once more.
+    pub again: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -91,6 +100,8 @@ pub struct LiveView {
     pub offer: Option<LiveOffer>,
     pub portal: LivePortal,
     pub history: Vec<LiveHistory>,
+    /// A device the window should choose, applied once per new number.
+    pub choice: (i32, String),
     pub prefs: LivePrefs,
     /// Bumped when the UI toggles must be re-read from `prefs`.
     pub prefs_rev: i32,

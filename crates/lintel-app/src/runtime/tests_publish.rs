@@ -30,7 +30,7 @@ async fn a_stored_pairing_is_listed_only_while_connected() {
     // Both can still be unpaired from settings.
     assert_eq!(seen.trusted.len(), 2);
 
-    a.ensure_engine(A, "a".into(), Channel::Wifi);
+    a.ensure_engine(A, Channel::Wifi);
     assert!(view(&mut a).devices.is_empty(), "an engine alone is no link");
     a.on_core_event(A, Event::LinkUp { link: 1, channel: TransportChannel::Usb });
     let seen = view(&mut a);
@@ -50,7 +50,7 @@ async fn a_stored_pairing_is_listed_only_while_connected() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connected_device_is_not_listed_again_by_its_beacon() {
     let (mut a, _rx, dir) = actor("twice", &[A]);
-    a.ensure_engine(A, "a".into(), Channel::Wifi);
+    a.ensure_engine(A, Channel::Wifi);
     a.discovered = vec![nearby(1, "192.168.1.7"), nearby(2, "192.168.1.8")];
     a.ctx.remember("192.168.1.7".parse().unwrap(), A);
     assert_eq!(view(&mut a).devices.len(), 2, "not connected yet: both are nearby");
@@ -80,7 +80,7 @@ async fn files_and_folders_go_together_and_folders_stay_whole() {
     assert_eq!(tray, [("trip", 1000, true), ("note.txt", 50, false)]);
     assert_eq!(seen.tray_total_bytes, 1050);
 
-    a.ensure_engine(A, "a".into(), Channel::Wifi);
+    a.ensure_engine(A, Channel::Wifi);
     a.on_command(Command::Send { peer_key: A }).await;
     assert!(a.tray.is_empty() && a.peers[&A].active_transfer.is_some());
     assert_eq!(a.model.state, State::Waiting);

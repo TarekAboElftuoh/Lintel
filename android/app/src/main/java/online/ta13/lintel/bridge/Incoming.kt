@@ -11,9 +11,12 @@ import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.ConflictPolicy
 import online.ta13.lintel.ui.IncomingOffer
 import online.ta13.lintel.ui.TransferPhase
+import java.io.File
 
 /** A received transfer: done only when event 10 was seen and every file got event 21. */
-internal class Incoming(val transfer: Int, val totalBytes: Long) {
+internal class Incoming(val transfer: Int, val totalBytes: Long, val title: String) {
+    /** The first two files that arrived whole: one alone can be opened from History. */
+    val saved = ArrayList<File>(2)
     var writer: ReceiveWriter? = null
     val targets = HashMap<Int, ReceiveTarget>()
     val pending = HashSet<Int>()
@@ -27,11 +30,11 @@ internal fun EngineController.onOffered(session: EngineSession, e: JniEvent.Offe
         session.command(JniCodec.decline(e.transfer))
         return
     }
-    incoming = Incoming(e.transfer, e.bytes)
+    incoming = Incoming(e.transfer, e.bytes, e.title)
     // The offer replaces the pairing screen, which then has to close.
     if (ui.sheet is ActiveSheet.Connect && pairState.dial == null) cancelPairing()
     val name = session.peerId?.let { store?.peer(it)?.name }.orEmpty()
-    val offer = IncomingOffer(name, e.title, e.entries.toInt(), e.bytes)
+    val offer = IncomingOffer(name, e.title, e.entries.toInt(), e.bytes, if (ui.receiveSettings.skipExisting) ConflictPolicy.Skip else ConflictPolicy.KeepBoth)
     ui = ui.copy(sheet = ActiveSheet.Offer(offer), activePeerName = name)
 }
 
@@ -134,7 +137,7 @@ internal fun EngineController.onFileSaved(e: JniEvent.FileSaved) {
     val target = receive.targets.remove(e.file) ?: return
     io.execute { writer.finish(target, e.ok && !receive.cancelled) }
     receive.pending.remove(e.file)
-    if (!e.ok) receive.error = 7
+    if (e.ok) receive.keep(target) else receive.error = 7
 }
 
 /** Called after an engine event or an idle poll: every event 20 is then in. */
@@ -152,6 +155,7 @@ internal fun EngineController.finishIncoming(session: EngineSession) {
         errorCode = error,
         errorOnLocalSide = true,
     )
+    if (!receive.cancelled && error == null) logReceived(receive)
     activated()
 }
 

@@ -37,12 +37,11 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
         return listOf(NodeLook(name, "", LintelIcons.Nearby, chosen = true, clickable = false))
     }
     return peers.mapIndexed { slot, peer ->
-        val route = "route" to LintelStrings.routeName(ui.lang, peer.transport)
         val running = gathered && slot == peerSlot
         val name = ui.activePeerName?.takeIf { running }?.let(LintelFormat::own) ?: peer.displayName(ui.lang)
         NodeLook(
             title = name,
-            hint = LintelStrings.get(ui.lang, "device.trusted", route).let {
+            hint = LintelStrings.routeName(ui.lang, peer.transport).let {
                 if (ui.receiveSettings.clipboard && peer.id == ui.selectedPeerId) {
                     LintelStrings.get(ui.lang, "device.clip", "hint" to it)
                 } else {

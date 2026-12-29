@@ -127,7 +127,11 @@ private fun LiveDock(ui: LintelUiState, actions: LintelActions) {
     Row(horizontalArrangement = line) {
         val pauseKey = if (ui.paused) "dock.resume" else "dock.pause"
         SecondaryButton(LintelStrings.get(ui.lang, pauseKey), onClick = actions::togglePause)
-        SecondaryButton(LintelStrings.get(ui.lang, "dock.cancel"), onClick = actions::cancelTransfer)
+        ArmButton(
+            LintelStrings.get(ui.lang, "dock.cancel"),
+            LintelStrings.get(ui.lang, "dock.cancel.sure"),
+            onConfirm = actions::cancelTransfer,
+        )
     }
 }
 

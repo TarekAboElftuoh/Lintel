@@ -62,6 +62,13 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
             }
         }
     });
+    let entry = |build: fn(u64) -> Command| {
+        let run = run.clone();
+        move |id: slint::SharedString| if let Ok(id) = id.parse() { run(build(id)) }
+    };
+    app.on_history_show(entry(|id| Command::Reveal { id }));
+    app.on_history_again(entry(|id| Command::SendAgain { id }));
+    app.on_history_clear(send(Command::ClearHistory));
     app.on_receive_changed({
         let (run, ui) = (run.clone(), ui.as_weak());
         move || {

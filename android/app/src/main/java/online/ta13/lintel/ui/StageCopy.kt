@@ -47,23 +47,21 @@ internal fun stageHeadline(ui: LintelUiState): String {
 internal fun stageSubline(ui: LintelUiState): String {
     val lang = ui.lang
     val key = when {
-        ui.paused -> "sub.paused"
+        ui.paused -> return ""
         else -> when (ui.phase) {
             TransferPhase.Idle -> when {
                 ui.declinedBy != null -> return ""
-                stagePeers(ui).isNotEmpty() -> "sub.idle"
+                // The headline and the button below it say it all.
+                stagePeers(ui).isNotEmpty() -> return ""
                 // Later an unknown beacon is a known device waking up: no need to say so.
                 ui.peers.none { it.paired } && ui.peers.isNotEmpty() -> "sub.nearby"
                 else -> "sub.idle.none"
             }
-            TransferPhase.Held -> "sub.held"
-            TransferPhase.Waiting -> "sub.waiting"
             TransferPhase.Active, TransferPhase.Degraded -> {
                 if (ui.totalBytes > 0) return LintelFormat.progress(lang, ui.ackedBytes, ui.totalBytes, ui.etaSeconds)
-                "sub.active"
+                return ""
             }
             TransferPhase.Stalled -> "sub.stalled"
-            TransferPhase.Verifying -> "sub.verifying"
             TransferPhase.Done -> when {
                 ui.skippedCount > 0 ->
                     return LintelStrings.get(lang, "sub.done.skipped", "count" to ui.skippedCount.toString())
@@ -72,7 +70,8 @@ internal fun stageSubline(ui: LintelUiState): String {
             }
             TransferPhase.Failed ->
                 return ui.errorCode?.let { LintelStrings.errorMessage(lang, it, ui.errorOnLocalSide) } ?: ""
-            TransferPhase.Pairing -> return ""
+            // The headline alone says it.
+            TransferPhase.Held, TransferPhase.Waiting, TransferPhase.Verifying, TransferPhase.Pairing -> return ""
         }
     }
     return LintelStrings.get(lang, key, "name" to ui.peerName)

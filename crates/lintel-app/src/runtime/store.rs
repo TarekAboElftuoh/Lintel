@@ -8,10 +8,20 @@ use lintel_crypto::StaticKeypair;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::runtime::dpapi::{protect, unprotect};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredPeer {
     pub static_key: [u8; 32],
     pub name: String,
+    /// Named here by the user: what the device calls itself never replaces it.
+    /// Vaults from before this field may hold such a name, so they count as it.
+    #[serde(default = "yes")]
+    pub custom: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +128,11 @@ impl IdentityStore {
         fs::rename(&tmp, &self.path)
     }
 
+    /// Another file of this app, in the vault's folder.
+    pub(crate) fn beside(&self, name: &str) -> PathBuf {
+        self.path.with_file_name(name)
+    }
+
     pub fn keypair(&self) -> &StaticKeypair {
         &self.keypair
     }
@@ -135,95 +150,29 @@ impl IdentityStore {
         self.save()
     }
 
+    /// Pairs a device, or takes the name it now gives itself.
     pub fn upsert_peer(&mut self, static_key: [u8; 32], name: String) -> io::Result<()> {
-        if let Some(existing) = self.peers.iter_mut().find(|p| p.static_key == static_key) {
-            existing.name = name;
-        } else {
-            self.peers.push(StoredPeer { static_key, name });
+        match self.peers.iter_mut().find(|p| p.static_key == static_key) {
+            Some(known) if known.custom || known.name == name => return Ok(()),
+            Some(known) => known.name = name,
+            None => self.peers.push(StoredPeer { static_key, name, custom: false }),
         }
         self.save()
+    }
+
+    /// The user's own name for a paired device.
+    pub fn rename_peer(&mut self, static_key: &[u8; 32], name: String) -> io::Result<()> {
+        let Some(peer) = self.peers.iter_mut().find(|p| p.static_key == *static_key) else { return Ok(()) };
+        (peer.name, peer.custom) = (name, true);
+        self.save()
+    }
+
+    pub fn peer_name(&self, static_key: &[u8; 32]) -> Option<&str> {
+        self.peers.iter().find(|p| p.static_key == *static_key).map(|p| p.name.as_str())
     }
 
     pub fn remove_peer(&mut self, static_key: &[u8; 32]) -> io::Result<()> {
         self.peers.retain(|p| p.static_key != *static_key);
         self.save()
     }
-}
-
-#[cfg(windows)]
-fn protect(plain: &[u8]) -> io::Result<Vec<u8>> {
-    use windows::Win32::Foundation::{HLOCAL, LocalFree};
-    use windows::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
-    };
-    use windows::core::PCWSTR;
-
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(plain.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "vault too large"))?,
-        pbData: plain.as_ptr().cast_mut(),
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        CryptProtectData(
-            &input,
-            PCWSTR::null(),
-            None,
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-        .map_err(|e| io::Error::other(format!("CryptProtectData: {e}")))?;
-        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        if !output.pbData.is_null() {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-        Ok(bytes)
-    }
-}
-
-#[cfg(windows)]
-fn unprotect(protected: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
-    use windows::Win32::Foundation::{HLOCAL, LocalFree};
-    use windows::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-    };
-
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(protected.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "vault too large"))?,
-        pbData: protected.as_ptr().cast_mut(),
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        CryptUnprotectData(
-            &input,
-            None,
-            None,
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-        .map_err(|e| io::Error::other(format!("CryptUnprotectData: {e}")))?;
-        let slice = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
-        let plain = Zeroizing::new(slice.to_vec());
-        // Zeroize unwrapped DPAPI plaintext buffer before releasing it to the OS.
-        slice.zeroize();
-        if !output.pbData.is_null() {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-        Ok(plain)
-    }
-}
-
-#[cfg(not(windows))]
-fn protect(plain: &[u8]) -> io::Result<Vec<u8>> {
-    Ok(plain.to_vec())
-}
-
-#[cfg(not(windows))]
-fn unprotect(protected: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
-    Ok(Zeroizing::new(protected.to_vec()))
 }

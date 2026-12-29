@@ -60,7 +60,7 @@ fn mixed_arabic_and_units_are_isolated() {
 fn a_name_cannot_break_out_of_its_isolate() {
     assert_eq!(own("a\u{2069}\u{202E}b"), "\u{2068}ab\u{2069}");
     let line = fill("state.waiting", true, &[("name", &own("{name}"))]);
-    assert_eq!(line, "مستني موافقة \u{2068}{name}\u{2069}");
+    assert_eq!(line, "مستني \u{2068}{name}\u{2069}");
 }
 
 #[test]
@@ -99,13 +99,13 @@ fn declined_and_paused_use_their_own_copy() {
     declined.error = Some(2);
     assert_eq!(
         headline(&declined, "Phone", false).0,
-        "\u{2068}Phone\u{2069} said no"
+        "\u{2068}Phone\u{2069} declined"
     );
 
     let mut paused = MockPort::in_state(State::Degraded).snapshot();
     paused.paused = true;
     assert_eq!(
         headline(&paused, "Phone", false),
-        ("Paused".into(), "No data is moving.".into())
+        ("Paused".into(), String::new())
     );
 }

@@ -6,15 +6,19 @@ import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.accept
 import online.ta13.lintel.bridge.applyReceiveSettings
 import online.ta13.lintel.bridge.cancelCurrent
+import online.ta13.lintel.bridge.clearHistory
 import online.ta13.lintel.bridge.decline
 import online.ta13.lintel.bridge.declineStoragePrompt
 import online.ta13.lintel.bridge.dismissSheet
 import online.ta13.lintel.bridge.matchSas
+import online.ta13.lintel.bridge.openEntry
 import online.ta13.lintel.bridge.pairNearby
 import online.ta13.lintel.bridge.rejectSas
 import online.ta13.lintel.bridge.removeItem
+import online.ta13.lintel.bridge.renamePeer
 import online.ta13.lintel.bridge.reset
 import online.ta13.lintel.bridge.select
+import online.ta13.lintel.bridge.sendAgain
 import online.ta13.lintel.bridge.sendLocalSelection
 import online.ta13.lintel.bridge.sendShared
 import online.ta13.lintel.bridge.sendTrayTo
@@ -90,10 +94,11 @@ class ShellActions(
 
     override fun offerDecline() = engine.decline()
 
-    /** Accepting without asking stays off: every offer is shown. */
-    override fun updateReceiveSettings(settings: ReceiveSettings) {
-        engine.applyReceiveSettings(settings.copy(autoTrusted = false))
-    }
+    override fun renamePeer(peerId: String, name: String) = engine.renamePeer(peerId, name)
+    override fun openHistory(id: Long) = engine.openEntry(id)
+    override fun sendAgain(id: Long) = engine.sendAgain(id)
+    override fun clearHistory() = engine.clearHistory()
+    override fun updateReceiveSettings(settings: ReceiveSettings) = engine.applyReceiveSettings(settings)
 
     override fun shareSelectPeer(peerId: String) {
         val review = (engine.ui.sheet as? ActiveSheet.Share)?.review ?: return

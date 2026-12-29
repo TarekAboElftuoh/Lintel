@@ -17,6 +17,8 @@ export struct DeviceInfo {
     paired: bool,
     // 0 phone, 1 computer, 2 not paired yet: nothing is known about it.
     kind: int,
+    // The label without its direction marks, for editing.
+    name: string,
 }
 
 export struct RouteInfo {
@@ -30,8 +32,12 @@ export struct RouteInfo {
 }
 
 export struct HistoryRow {
-    name: string,
+    id: string,
+    title: string,
+    // Device, size, and how long ago.
     detail: string,
+    received: bool,
+    again: bool,
 }
 
 export struct TrayItem {
@@ -112,12 +118,25 @@ export global AppState {
     // 0 compare, 1 waiting, 2 matched, 3 rejected, 4 no attempt yet.
     in property <int> sas-phase;
     in property <string> sas-name;
+    // The same without direction marks, for editing.
+    in property <string> sas-raw-name;
     in property <string> sas-peer;
     in property <string> offer-peer;
     in property <string> offer-transfer;
     in property <string> portal-request-id;
     in-out property <int> sheet-seq;
     in-out property <int> prefs-rev;
+    in-out property <int> choice-seq;
+
+    // The window's own bar (src/chrome.rs).
+    in-out property <length> nav-end;
+    in-out property <bool> max-hover;
+    in-out property <bool> maximized;
+    // Closing would end a transfer: the first attempt only arms it.
+    in-out property <bool> close-armed;
+    in-out property <bool> close-settled;
+    // 0 minimize, 1 maximize or restore, 2 close.
+    callback window-command(int);
 
     in property <string> offer-name;
     in property <string> offer-summary;
@@ -134,6 +153,9 @@ export global AppState {
     in-out property <bool> receive-clipboard: false;
     in-out property <bool> receive-skip: true;
 
+    callback history-show(string);
+    callback history-again(string);
+    callback history-clear();
     callback qr-new();
     callback portal-answer(bool);
     callback receive-changed();

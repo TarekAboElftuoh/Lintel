@@ -57,6 +57,7 @@ internal fun EngineController.onComplete(transfer: Int) {
     outgoing = null
     send.trayIds.forEach(tray::remove)
     val error = ui.errorCode
+    if (error == null) logSent(send)
     ui = ui.copy(
         phase = if (error == null) TransferPhase.Done else TransferPhase.Failed,
         tray = tray.items(),

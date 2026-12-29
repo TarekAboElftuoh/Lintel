@@ -154,7 +154,7 @@ pub async fn dial_adb_ik(
     peer_static: [u8; 32],
 ) -> Result<SecureLink, CoreError> {
     let stream = open_device_tunnel(ADB_ADDR, serial, remote_port).await?;
-    dial_ik(Box::new(stream), TransportChannel::Usb, &ctx.keys, peer_static, &ctx.identity).await
+    dial_ik(Box::new(stream), TransportChannel::Usb, &ctx.keys, peer_static, &ctx.identity()).await
 }
 
 /// Periodically probes `127.0.0.1:5037` and emits changes to the runtime actor.

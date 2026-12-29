@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Tr, AppState, Sheet, FibreLayout } from "model.slint";
 import { TopBar } from "topbar.slint";
+import { WindowControls } from "controls.slint";
 import { Stage } from "stage.slint";
 import { Dock } from "dock.slint";
 import { ConnectSheet } from "sheets/connect.slint";
@@ -17,6 +18,8 @@ export { Theme, Tr, AppState, Browse }
 export component MainWindow inherits Window {
     title: Tr.t("app.name");
     // Windows then gets the exact sizes from the exe (src/icon.rs).
+    // One bar, drawn here: the system gives the shadow, the corners and Snap.
+    no-frame: true;
     icon: @image-url("../../../design/logo/png/lintel-icon-256.png");
     min-width: 720px;
     min-height: 560px;
@@ -53,4 +56,6 @@ export component MainWindow inherits Window {
     if AppState.sheet == Sheet.history: HistorySheet { }
     if AppState.sheet == Sheet.receive: ReceiveSheet { }
     if AppState.sheet == Sheet.browse: BrowseSheet { }
+
+    WindowControls { x: root.width - self.width; y: 0px; width: self.preferred-width; height: Theme.bar; }
 }

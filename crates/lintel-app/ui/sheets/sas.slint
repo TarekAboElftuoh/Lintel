@@ -5,6 +5,8 @@
 import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
 import { ActionButton, Label } from "../widgets.slint";
+import { ArmButton } from "../arm.slint";
+import { NameField } from "device_row.slint";
 import { SheetFrame, Hairline } from "frame.slint";
 import { ClipboardRow } from "clipboard.slint";
 
@@ -94,46 +96,24 @@ export component SasCard inherits SheetFrame {
 
         Hairline { }
 
-        Rectangle {
-            min-height: Theme.primary-height;
-            border-radius: Theme.radius-control;
-            background: Theme.well;
-            border-width: Theme.edge-width;
-            border-color: rename-input.has-focus ? Theme.main : Theme.edge;
-
-            rename-input := TextInput {
-                x: Theme.space-m;
-                width: parent.width - 2 * Theme.space-m;
-                height: parent.height;
-                text: root.matched-name;
-                color: Theme.text;
-                selection-background-color: Theme.aim;
-                selection-foreground-color: Theme.main;
-                font-family: Theme.font-ui;
-                font-size: Theme.type-body;
-                horizontal-alignment: Theme.rtl ? right : left;
-                vertical-alignment: center;
-                accessible-role: text-input;
-                accessible-label: Tr.t("peer.rename");
-            }
-        }
-
         HorizontalLayout {
             spacing: Theme.space-s;
-            ActionButton {
+            field := NameField {
                 layout-order: 1 * root.way;
                 horizontal-stretch: 1;
-                preferred-width: 200px;
-                text: Tr.t("peer.rename");
-                enabled: rename-input.text != "";
-                clicked => { AppState.peer-rename(AppState.sas-peer, rename-input.text); }
+                name: AppState.sas-raw-name;
+                done => { AppState.peer-rename(AppState.sas-peer, self.typed); }
             }
             ActionButton {
                 layout-order: 2 * root.way;
-                horizontal-stretch: 1;
-                preferred-width: 200px;
-                text: Tr.t("peer.unpair");
-                clicked => {
+                text: Tr.t("peer.rename");
+                enabled: field.typed != "";
+                clicked => { AppState.peer-rename(AppState.sas-peer, field.typed); }
+            }
+            ArmButton {
+                layout-order: 3 * root.way;
+                label: Tr.t("peer.unpair");
+                confirmed => {
                     AppState.peer-unpair(AppState.sas-peer);
                     AppState.sheet = Sheet.none;
                 }

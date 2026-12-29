@@ -75,6 +75,14 @@ pub enum Command {
     Unpair {
         peer_key: [u8; 32],
     },
+    /// History: show an item in its folder, or send it once more.
+    Reveal {
+        id: u64,
+    },
+    SendAgain {
+        id: u64,
+    },
+    ClearHistory,
 }
 
 impl Command {

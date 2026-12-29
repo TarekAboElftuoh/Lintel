@@ -14,6 +14,9 @@ use crate::runtime::net_if::pick_portal_ip;
 use crate::runtime::pairing::{LinkOrigin, from_transport, to_transport};
 use crate::runtime::sas::{SasPrompt, dial_sas};
 
+/// As long as a name in `HELLO` may be on the phone.
+const MAX_NAME: usize = 64;
+
 impl RuntimeActor {
     pub(crate) async fn on_sheet_changed(&mut self, sheet: Sheet) {
         // Sheets the runtime opened itself are already current: nothing to redo.
@@ -116,7 +119,7 @@ impl RuntimeActor {
                 }
                 self.sas = Some(SasSession {
                     id: attempt_id, code, channel, deadline, phase: 0,
-                    name: String::new(), peer: None, answer: Some(answer_tx),
+                    peer: None, answer: Some(answer_tx),
                 });
                 self.model.state = State::Pairing;
                 self.request_sheet(Sheet::Sas);
@@ -134,7 +137,7 @@ impl RuntimeActor {
                 }
                 self.sas = Some(SasSession {
                     id: 0, code: String::new(), channel: Channel::Wifi, deadline: Instant::now(),
-                    phase: 3, name: String::new(), peer: None, answer: None,
+                    phase: 3, peer: None, answer: None,
                 });
                 self.close_pairing_mode();
             }
@@ -156,20 +159,26 @@ impl RuntimeActor {
         match origin {
             // A reconnect that raced an unpair is dropped.
             LinkOrigin::Ik if !self.is_paired(&peer_key) => return,
-            LinkOrigin::Ik => {}
+            // It may have a new name of its own by now.
+            LinkOrigin::Ik => self.save_failed |= self.store.upsert_peer(peer_key, peer_name).is_err(),
             // Only the attempt the user confirmed may be stored.
             LinkOrigin::Sas(id) => {
                 let Some(s) = self.sas.as_mut().filter(|s| s.id == id && s.phase == 1) else {
                     return;
                 };
-                (s.phase, s.name, s.peer) = (2, peer_name.clone(), Some(peer_key));
+                (s.phase, s.peer) = (2, Some(peer_key));
                 self.close_pairing_mode();
                 self.trust(peer_key, &peer_name);
             }
-            LinkOrigin::Qr => self.trust(peer_key, &peer_name),
+            LinkOrigin::Qr => {
+                self.trust(peer_key, &peer_name);
+                // As after a compared code: the new device is the chosen one.
+                let id = DeviceId::Paired(peer_key);
+                self.choice = (self.choice.0.wrapping_add(1), id.encode());
+                self.selected = Some(id);
+            }
         }
-        let engine = self.ensure_engine(peer_key, peer_name, channel);
-        let _ = engine.add_link(link).await;
+        let _ = self.ensure_engine(peer_key, channel).add_link(link).await;
         self.publish();
     }
 
@@ -179,15 +188,15 @@ impl RuntimeActor {
         if let Ok(mut paired) = self.ctx.peers.lock() { paired.add(peer_key); }
     }
 
-    pub(crate) fn ensure_engine(&mut self, peer_key: [u8; 32], name: String, channel: Channel) -> Engine {
+    pub(crate) fn ensure_engine(&mut self, peer_key: [u8; 32], channel: Channel) -> Engine {
         if let Some(existing) = self.peers.get(&peer_key) {
             return existing.engine.clone();
         }
         // Core clipboard reception follows user opt-in so unsolicited CLIP frames
         // are rejected with protocol §6 ERROR(11) while sync is disabled.
+        let clipboard = self.store.prefs().clipboard;
         let mut cfg = Config::new(self.inbox.clone());
-        cfg.leases = self.leases.clone();
-        cfg.clipboard = self.store.prefs().clipboard;
+        (cfg.leases, cfg.clipboard) = (self.leases.clone(), clipboard);
         cfg.auto_accept = None;
         let (engine, mut events) = Engine::start(cfg, *self.ctx.keys.public(), peer_key);
         let tx = self.core_tx.clone();
@@ -195,16 +204,15 @@ impl RuntimeActor {
             while let Some(ev) = events.recv().await { if tx.send((peer_key, ev)).is_err() { break; } }
         });
         self.peers.insert(peer_key, PeerHandle {
-            engine: engine.clone(), name, channel, active_transfer: None, routes: Vec::new(),
+            engine: engine.clone(), channel, active_transfer: None, clipboard, routes: Vec::new(),
         });
         engine
     }
 
     pub(crate) fn rename(&mut self, peer_key: [u8; 32], name: String) {
-        // `upsert` would otherwise pair an unknown key.
-        if !self.is_paired(&peer_key) { return; }
-        self.save_failed = self.store.upsert_peer(peer_key, name.clone()).is_err();
-        if let Some(p) = self.peers.get_mut(&peer_key) { p.name = name; }
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        if name.is_empty() || !self.is_paired(&peer_key) { return; }
+        self.save_failed = self.store.rename_peer(&peer_key, name).is_err();
     }
 
     /// Revokes trust, stops the engine and its links, and forgets its prompts.
@@ -222,16 +230,11 @@ impl RuntimeActor {
             }
         }
         self.offers.retain(|o| o.peer_key != peer_key);
+        self.forget_clip_for(&peer_key);
+        // Paired again, its phone may still know this group's clip ids.
+        self.regroup = true;
+        self.sync_consent();
         if self.selected == Some(DeviceId::Paired(peer_key)) { self.selected = None; }
         if self.sas.as_ref().is_some_and(|s| s.peer == Some(peer_key)) { self.sas = None; }
-    }
-
-    pub(crate) fn reset_idle_engines(&mut self) {
-        let idle: Vec<[u8; 32]> = self.peers.iter().filter(|(_, p)| p.active_transfer.is_none()).map(|(&k, _)| k).collect();
-        for key in idle {
-            if let Some(h) = self.peers.remove(&key) {
-                for (channel, link) in h.routes { self.model.apply(PortEvent::LinkDown { link, channel }); }
-            }
-        }
     }
 }

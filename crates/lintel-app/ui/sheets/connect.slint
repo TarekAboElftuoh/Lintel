@@ -107,7 +107,8 @@ export component ConnectSheet inherits SheetFrame {
                 QrPlate { source: AppState.qr-image; }
             }
             if root.mode != 1 && root.mode != 4: BigIcon { icon: root.icons[root.mode]; }
-            if root.mode != 1: Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
+            // With a device already listed, the row itself says what to do.
+            if root.mode != 1 && (root.mode != 0 || root.found == 0): Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
 
             if root.mode == 1 || root.mode == 4: VerticalLayout {
                 Note { text: AppState.qr-time; }
@@ -133,11 +134,11 @@ export component ConnectSheet inherits SheetFrame {
                     clicked => { AppState.pair-with(dev.id); AppState.sheet = Sheet.sas; }
                 }
             }
-            if root.mode == 0 && root.found > 0 && !root.show-check: HorizontalLayout {
+            if root.mode == 0 && !root.show-check: HorizontalLayout {
                 alignment: center;
                 QuietButton { icon: Icons.shield; text: Tr.t("check.title"); clicked => { root.show-check = true; } }
             }
-            if root.mode == 0 && (root.found == 0 || root.show-check): VerticalLayout {
+            if root.mode == 0 && root.show-check: VerticalLayout {
                 for key in ["check.guest", "check.firewall", "check.vpn", "check.permission"]: Note {
                     text: Tr.t(key);
                     font-size: Theme.type-small;

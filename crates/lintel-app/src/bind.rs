@@ -58,17 +58,14 @@ pub fn headline(model: &UiModel, peer: &str, arabic: bool) -> (String, String) {
     };
     let head = fill(&key, arabic, &[("name", &own(peer))]);
     let sub = match state {
-        State::Stalled if model.paused => tr("sub.paused", arabic),
+        State::Stalled if model.paused => String::new(),
         State::Idle if model.error == Some(2) => String::new(),
         State::Idle => tr(idle_key(model), arabic),
-        State::Held | State::Waiting | State::Verifying | State::Stalled => {
-            tr(&format!("sub.{}", state.name()), arabic)
-        }
+        State::Stalled => tr("sub.stalled", arabic),
         State::Done if !model.failed.is_empty() => {
             let count = model.failed.len().to_string();
             fill("sub.done.skipped", arabic, &[("count", &count)])
         }
-        State::Active | State::Degraded => tr("sub.active", arabic),
         State::Done if !peer.is_empty() => {
             let key = if model.receiving { "sub.done.from" } else { "sub.done.to" };
             fill(key, arabic, &[("name", &own(peer))])

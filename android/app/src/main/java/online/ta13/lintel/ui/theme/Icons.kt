@@ -60,6 +60,10 @@ object LintelIcons {
         "M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"
     const val ArrowUp =
         "M12 5l0 14M18 11l-6 -6M6 11l6 -6"
+    const val ArrowDown =
+        "M12 5l0 14M18 13l-6 6M6 13l6 6"
+    const val Pencil =
+        "M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4M13.5 6.5l4 4"
     const val Check =
         "M5 12l5 5l10 -10"
     const val Text =

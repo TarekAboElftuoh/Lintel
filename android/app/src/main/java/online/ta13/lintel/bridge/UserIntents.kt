@@ -67,16 +67,15 @@ fun EngineController.sendShared(peerId: String, uris: List<Uri>): Boolean {
 }
 
 /** Sends mixed local files+folders directly to the selected paired peer, or stages them in tray. */
-fun EngineController.sendLocalSelection(selected: List<File>) {
+fun EngineController.sendLocalSelection(selected: List<File>, to: String? = ui.selectedPeer?.takeIf { it.paired }?.id) {
     if (selected.isEmpty()) return
     io.execute {
         val collected = LocalBrowser.collect(context, selected, JniCodec.MAX_ROOTS)
         val label = if (selected.size == 1) selected.first().name else "${selected.first().name} +${selected.size - 1}"
         main.post {
             if (collected.isEmpty()) return@post
-            val peer = ui.selectedPeer?.takeIf { it.paired }
-            if (peer != null && !busy()) {
-                startSend(peer.id, collected, emptyList())
+            if (to != null && !busy()) {
+                startSend(to, collected, emptyList())
             } else {
                 tray.add(label, collected)
                 trayChanged()

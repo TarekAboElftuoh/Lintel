@@ -2,13 +2,17 @@
 
 pub mod actor;
 pub mod actor_ops;
+mod actor_parts;
 pub mod commands;
 pub mod adb;
 pub(crate) mod bluetooth;
 pub mod bridge;
+mod clip_sync;
 pub mod clipboard;
 pub mod discovery;
 mod discovery_run;
+mod dpapi;
+pub(crate) mod history;
 pub(crate) mod listen;
 pub mod net_if;
 pub(crate) mod net_watch;
@@ -20,6 +24,7 @@ mod prefixed;
 pub mod publish;
 pub mod qr;
 pub mod sas;
+mod reveal;
 pub mod shell;
 pub mod store;
 #[cfg(test)]
@@ -28,6 +33,10 @@ mod tests;
 mod tests_adapters;
 #[cfg(test)]
 mod tests_bt;
+#[cfg(test)]
+mod tests_clip;
+#[cfg(test)]
+mod tests_history;
 #[cfg(test)]
 mod tests_hotplug;
 #[cfg(test)]

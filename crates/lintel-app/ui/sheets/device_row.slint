@@ -1,0 +1,96 @@
+// A paired device: its name, which can be changed in place, and the way out.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, DeviceInfo } from "../model.slint";
+import { FocusRing, Label, QuietButton } from "../widgets.slint";
+import { ArmButton } from "../arm.slint";
+import { Icon, Icons } from "../icons.slint";
+import { Hairline } from "frame.slint";
+
+export component NameField inherits Rectangle {
+    in property <string> name;
+    in-out property <string> typed <=> input.text;
+    callback done();
+    callback cancelled();
+    public function take-focus() { input.focus(); input.select-all(); }
+
+    min-height: 40px;
+    border-radius: Theme.radius-chip;
+    background: Theme.well;
+    border-width: Theme.edge-width;
+    border-color: input.has-focus ? Theme.main : Theme.edge;
+    input := TextInput {
+        x: Theme.space-m;
+        width: parent.width - 2 * Theme.space-m;
+        height: parent.height;
+        text: root.name;
+        color: Theme.text;
+        selection-background-color: Theme.aim;
+        selection-foreground-color: Theme.main;
+        font-family: Theme.font-ui;
+        font-size: Theme.type-body;
+        horizontal-alignment: Theme.rtl ? right : left;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-role: text-input;
+        accessible-label: Tr.t("peer.rename");
+        accepted => { root.done(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component DeviceRow inherits VerticalLayout {
+    in property <DeviceInfo> device;
+    property <bool> editing: false;
+    property <string> typed;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    Hairline { }
+    HorizontalLayout {
+        min-height: 56px;
+        spacing: Theme.space-m;
+        cross-axis-alignment: center;
+        Icon { layout-order: 1 * root.way; commands: Icons.device(root.device.kind); tint: Theme.main; }
+        if !root.editing: Label {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            text: root.device.label;
+            font-weight: Theme.label;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if !root.editing: QuietButton {
+            layout-order: 3 * root.way;
+            icon: Icons.pencil;
+            name: Tr.t("peer.rename");
+            clicked => { root.typed = root.device.name; root.editing = true; }
+        }
+        if root.editing: field := NameField {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            // Without the direction marks that the label carries.
+            name: root.device.name;
+            changed typed => { root.typed = self.typed; }
+            init => { self.take-focus(); }
+            done => { AppState.peer-rename(root.device.id, self.typed); root.editing = false; }
+            cancelled => { root.editing = false; }
+        }
+        if root.editing: QuietButton {
+            layout-order: 3 * root.way;
+            icon: Icons.check;
+            name: Tr.t("peer.rename");
+            hover-tint: Theme.main;
+            clicked => { AppState.peer-rename(root.device.id, root.typed); root.editing = false; }
+        }
+        if !root.editing: ArmButton {
+            layout-order: 4 * root.way;
+            label: Tr.t("peer.unpair");
+            confirmed => { AppState.peer-unpair(root.device.id); }
+        }
+    }
+}

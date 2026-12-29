@@ -2,17 +2,23 @@
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
-use crate::bind::text::{device_hint, device_kind, item_detail, item_kind};
+use crate::bind::text::{device_hint, device_kind, history_row, item_detail, item_kind};
 use crate::format::{ltr, own, size};
 use crate::port::{DeviceId, LiveDevice, LiveView, UiModel};
 use crate::runtime::qr;
 use crate::strings::{fill, tr};
-use crate::{AppState, DeviceInfo, HistoryRow, MainWindow, Sheet, TrayItem};
+use crate::{AppState, DeviceInfo, MainWindow, Sheet, TrayItem};
 
 fn rows<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+/// New rows, or `None` when they are what is shown already: a new model would
+/// throw away a name that is being typed, and disarm a button.
+fn changed<T: Clone + PartialEq + 'static>(shown: &ModelRc<T>, items: Vec<T>) -> Option<ModelRc<T>> {
+    (!shown.iter().eq(items.iter().cloned())).then(|| rows(items))
 }
 
 fn mmss(secs: u64) -> String {
@@ -33,6 +39,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
             transport: device_hint(d.channel, synced, arabic).into(),
             paired: true,
             kind: device_kind(true, &d.label),
+            name: d.label.as_str().into(),
         }
     }).collect()));
     // Not paired: no name to show, so the row says what it does.
@@ -47,9 +54,10 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         label: own(name).into(),
         paired: true,
         kind: device_kind(true, name),
+        name: name.as_str().into(),
         ..Default::default()
     });
-    app.set_trusted(rows(trusted.collect()));
+    if let Some(rows) = changed(&app.get_trusted(), trusted.collect()) { app.set_trusted(rows); }
 
     let tray: Vec<TrayItem> = live
         .tray
@@ -67,6 +75,14 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         bytes => fill("dock.send", arabic, &[("size", &size(bytes))]).into(),
     });
 
+    if app.get_choice_seq() != live.choice.0 {
+        app.set_choice_seq(live.choice.0);
+        app.set_selected_id(live.choice.1.as_str().into());
+    }
+    // A device that is no longer paired cannot stay the choice.
+    if !app.get_selected_id().is_empty() && !live.trusted.iter().any(|(id, _)| *id == app.get_selected_id().as_str()) {
+        app.set_selected_id(SharedString::new());
+    }
     // A fresh pairing becomes the selection, so held files can be sent.
     if let Some(sas) = &live.sas
         && sas.phase == 2
@@ -94,11 +110,11 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_sas_attempt(sas.attempt_id.to_string().into());
         app.set_sas_phase(i32::from(sas.phase));
         app.set_sas_name(own(&sas.matched_name).into());
+        app.set_sas_raw_name(sas.matched_name.as_str().into());
         app.set_sas_peer(sas.peer_id.as_str().into());
         app.set_sas_code(ltr(&sas.code).into());
-        let via = fill("route.via", arabic, &[("route", &tr(sas.channel.key(), arabic))]);
-        app.set_sas_transport(via.into());
-        app.set_sas_time(fill("sas.expires", arabic, &[("time", &ltr(&mmss(sas.remaining_secs)))]).into());
+        app.set_sas_transport(tr(sas.channel.key(), arabic).into());
+        app.set_sas_time(ltr(&mmss(sas.remaining_secs)).into());
     } else {
         app.set_sas_phase(4);
         for clear in [
@@ -129,13 +145,11 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_receive_skip(live.prefs.skip);
     }
 
-    app.set_qr_time(fill("qr.expires", arabic, &[("time", &ltr(&mmss(live.qr_remaining_secs)))]).into());
+    app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
     app.set_portal_link(ltr(&live.portal.url).into());
     app.set_portal_fingerprint(ltr(&live.portal.fingerprint).into());
-    app.set_portal_time(
-        fill("portal.expires", arabic, &[("time", &ltr(&mmss(live.portal.remaining_secs)))]).into(),
-    );
+    app.set_portal_time(ltr(&mmss(live.portal.remaining_secs)).into());
     let (request_id, request) = live
         .portal
         .pending
@@ -154,15 +168,9 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     };
     app.set_qr_image(qr_img);
 
-    let history: Vec<HistoryRow> = live
-        .history
-        .iter()
-        .map(|h| HistoryRow {
-            name: own(&h.name).into(),
-            detail: size(h.bytes).into(),
-        })
-        .collect();
-    app.set_history(rows(history));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let history = live.history.iter().map(|h| history_row(h, now, arabic)).collect();
+    if let Some(rows) = changed(&app.get_history(), history) { app.set_history(rows); }
 
     if let Some(sheet) = live.open_sheet
         && app.get_sheet_seq() != live.sheet_seq

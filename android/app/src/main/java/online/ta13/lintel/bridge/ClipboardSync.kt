@@ -66,7 +66,9 @@ internal class ClipboardSync(private val engine: EngineController) {
     fun apply(session: EngineSession, event: JniEvent.Clip) {
         val bytes = event.bytes
         val peer = session.peerId
-        if (since != null && peer != null && event.kind == TEXT && ClipGuard.maySync(bytes) && !guard.knows(peer, bytes)) {
+        // Also text that came before: this clipboard may hold something else by now.
+        // The PC never returns what it got from here, so this cannot go in circles.
+        if (since != null && peer != null && event.kind == TEXT && ClipGuard.maySync(bytes)) {
             // Before the write: the listener may report it at once.
             guard.remember(peer, bytes)
             val clip = ClipData.newPlainText("Lintel", bytes.toString(Charsets.UTF_8))

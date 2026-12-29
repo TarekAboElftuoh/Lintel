@@ -81,7 +81,8 @@ pub fn build_qr_payload(
 /// Shared pairing state accessed by the accept loops and runtime actor.
 pub struct PairingContext {
     pub keys: Arc<StaticKeypair>,
-    pub identity: Identity,
+    /// Read it with [`Self::identity`]: its group changes with the engines.
+    pub identity: Mutex<Identity>,
     pub peers: Arc<Mutex<PairedPeers>>,
     pub slots: Arc<HandshakeSlots>,
     pub mode: Arc<Mutex<PairingMode>>,
@@ -96,6 +97,18 @@ pub struct PairingContext {
 }
 
 impl PairingContext {
+    /// What this PC says about itself in the next `HELLO`.
+    pub(crate) fn identity(&self) -> Identity {
+        self.identity.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// A new group, as after a restart: peers forget the ids of the old engines.
+    pub(crate) fn regroup(&self) -> bool {
+        let Ok(fresh) = Secret::<16>::random() else { return false };
+        self.identity.lock().unwrap_or_else(|e| e.into_inner()).group_id = *fresh.expose();
+        true
+    }
+
     pub(crate) fn remember(&self, ip: IpAddr, peer: [u8; 32]) {
         if let Ok(mut known) = self.known_ips.lock() { known.insert(ip, peer); }
     }
@@ -158,7 +171,7 @@ pub async fn accept_connection<S: Transport>(
     match preface.pattern {
         Pattern::Ik => {
             let io: Box<dyn Transport> = Box::new(PrefixedStream { prefix, pos: 0, inner: stream });
-            let link = accept_ik(io, kind, &ctx.keys, &ctx.peers, &ctx.slots, &ctx.identity).await?;
+            let link = accept_ik(io, kind, &ctx.keys, &ctx.peers, &ctx.slots, &ctx.identity()).await?;
             Ok((link, LinkOrigin::Ik))
         }
         Pattern::XxPsk3 => {
@@ -198,7 +211,7 @@ async fn accept_qr(
         };
         exchange_hello(
             io, est.channel, kind, preface.session_id, false,
-            *ctx.keys.public(), est.remote_static, &ctx.identity,
+            *ctx.keys.public(), est.remote_static, &ctx.identity(),
         ).await
     })
     .await
@@ -212,5 +225,5 @@ pub async fn dial_ik_peer(
     peer_static: [u8; 32],
 ) -> Result<SecureLink, CoreError> {
     let stream = lintel_core::net::connect(addr).await?;
-    dial_ik(Box::new(stream), kind, &ctx.keys, peer_static, &ctx.identity).await
+    dial_ik(Box::new(stream), kind, &ctx.keys, peer_static, &ctx.identity()).await
 }

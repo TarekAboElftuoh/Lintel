@@ -1,7 +1,8 @@
 //! Small display values that the live and the demo binding share.
 
-use crate::format::{ltr, size};
-use crate::port::Channel;
+use crate::HistoryRow;
+use crate::format::{ltr, middle_ellipsis, own, size};
+use crate::port::{Channel, LiveHistory};
 use crate::strings::{fill, tr};
 
 /// The big number alone; its unit is drawn next to it.
@@ -33,10 +34,35 @@ pub fn left(done: u64, total: u64, bytes_per_sec: u64, arabic: bool) -> String {
     fill("dock.done.left", arabic, &[("done", &moved), ("total", &all), ("left", &left)])
 }
 
-/// Second line of a node: trust, route, and whether copied text is shared.
+/// Second line of a node: its route, and whether copied text is shared.
 pub fn device_hint(channel: Channel, synced: bool, arabic: bool) -> String {
-    let hint = fill("device.trusted", arabic, &[("route", &tr(channel.key(), arabic))]);
+    let hint = tr(channel.key(), arabic);
     if synced { fill("device.clip", arabic, &[("hint", &hint)]) } else { hint }
+}
+
+/// "5 min" since `at`, both in Unix seconds.
+pub fn ago(at: u64, now: u64, arabic: bool) -> String {
+    let (key, n) = match now.saturating_sub(at) {
+        0..=59 => return tr("ago.now", arabic),
+        s @ 60..=3599 => ("ago.mins", s / 60),
+        s @ 3600..=86_399 => ("ago.hours", s / 3600),
+        s => ("ago.days", s / 86_400),
+    };
+    fill(key, arabic, &[("n", &ltr(&n.to_string()))])
+}
+
+/// One line of History. Names and sizes are isolated, so nothing else in the
+/// line would tell an Arabic one where to start.
+pub fn history_row(entry: &LiveHistory, now: u64, arabic: bool) -> HistoryRow {
+    let more = if entry.more > 0 { format!(" {}", ltr(&format!("+{}", entry.more))) } else { String::new() };
+    let start = if arabic { "\u{200F}" } else { "" };
+    HistoryRow {
+        id: entry.id.to_string().into(),
+        title: format!("{start}{}{more}", own(&middle_ellipsis(&entry.title, 48))).into(),
+        detail: format!("{start}{}", [own(&entry.name), size(entry.bytes), ago(entry.at, now, arabic)].join("  ·  ")).into(),
+        received: entry.received,
+        again: entry.again,
+    }
 }
 
 /// Icon only. Peers do not announce what they are, so a paired device counts
@@ -80,6 +106,13 @@ mod tests {
         assert_eq!(left(0, 0, 0, true), "");
         assert_eq!(figure(134_000_000), "134");
         assert_eq!((figure(200_000), figure(0)), ("0.2".into(), "0".into()));
+    }
+
+    #[test]
+    fn age_is_one_short_unit() {
+        let ages = [5, 60, 7200, 200_000].map(|s| ago(1_000_000, 1_000_000 + s, false));
+        assert_eq!(ages, ["now".into(), format!("{} min", ltr("1")), format!("{} h", ltr("2")), format!("{} d", ltr("2"))]);
+        assert_eq!(ago(50, 10, false), "now", "a clock that was set back");
     }
 
     #[test]
