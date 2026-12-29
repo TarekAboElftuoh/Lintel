@@ -114,7 +114,7 @@ internal val LintelStringsAr: Map<String, String> = mapOf(
     "receive.skip.hint" to "الجديد بس يتنقل",
     "qr.scan" to "صوّر الكود",
     "lang.title" to "اللغة",
-    "lang.name" to "مصري",
+    "lang.name" to "العربية",
     "connect.qr.how" to "الكود على شاشة الكمبيوتر",
     "storage.title" to "الوصول للملفات",
     "storage.body" to "عشان الملفات تتحفظ في فولدر Lintel وتختار ملفات وفولدرات مع بعض.",

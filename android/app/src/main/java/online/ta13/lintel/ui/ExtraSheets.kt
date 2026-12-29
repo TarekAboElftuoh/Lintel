@@ -100,7 +100,10 @@ internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
         SecondaryButton(LintelStrings.get(lang, "lang.switch"), onClick = actions::toggleLang)
     }
     // Every paired device can be named, also one that is away.
-    ui.peers.filter { it.paired }.forEach { PeerRow(lang, it.id, it.authenticatedName.orEmpty(), actions) }
+    ui.peers.filter { it.paired }.forEach {
+        Hairline()
+        PeerRow(lang, it.id, it.authenticatedName.orEmpty(), actions)
+    }
 }
 
 @Composable
@@ -127,6 +130,9 @@ internal fun IdentityResetSheetBody(lang: LintelLang, actions: LintelActions) {
     }
 }
 
+@Composable
+private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
+
 /** Icon, title, hint, and whatever sits at the far end, under a hairline. */
 @Composable
 internal fun SheetRow(
@@ -137,7 +143,7 @@ internal fun SheetRow(
     end: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
+        Hairline()
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = LintelSize.MinTarget).padding(vertical = LintelSpace.S),
             horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),

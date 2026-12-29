@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +47,9 @@ fun LintelShell(
     val context = LocalContext.current
     val engine = remember(context) { EngineController.get(context) }
     val scope = rememberCoroutineScope()
+    // The sheets make room for the keyboard; panning the window as well would move them twice.
+    val window = LocalActivity.current?.window
+    LaunchedEffect(window) { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
     val pendingCapturePath = rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {

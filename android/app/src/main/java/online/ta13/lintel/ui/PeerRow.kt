@@ -5,9 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -27,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -56,8 +61,9 @@ internal fun PeerRow(
 ) {
     var editing by remember(id) { mutableStateOf(false) }
     val rename = LintelStrings.get(lang, "peer.rename")
+    val inView = remember { BringIntoViewRequester() }
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(inView).heightIn(min = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -74,6 +80,9 @@ internal fun PeerRow(
             editing = false
         }
         LaunchedEffect(Unit) { focus.requestFocus() }
+        // The field itself scrolls only its cursor above the keyboard: bring the whole row.
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(keyboard) { inView.bringIntoView() }
         val shape = RoundedCornerShape(LintelRadius.Chip)
         Box(
             Modifier
