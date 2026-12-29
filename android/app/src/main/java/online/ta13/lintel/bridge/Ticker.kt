@@ -31,7 +31,9 @@ class Ticker(private val engine: EngineController) {
                 scanAt = now
                 engine.onNetworkChanged()
             }
-            // Bluetooth is the fallback when no IP link answered a pending send.
+            // Bluetooth is the fallback when no IP link answered a pending send;
+            // IP gets 4 s first, also for a send that starts long after the ticker.
+            if (engine.outgoing == null) bluetoothAt = now - 6_000
             if (elapsed(now, bluetoothAt, 10_000) && engine.outgoing?.request == null &&
                 engine.outgoing != null && !engine.links.isNotEmpty()
             ) {

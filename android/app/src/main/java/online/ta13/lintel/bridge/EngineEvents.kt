@@ -120,7 +120,12 @@ private fun EngineController.onRequestFailed(session: EngineSession, request: In
     if (session === pairing) {
         onPairingFailed(request)
     } else if (outgoing?.request == request) {
-        if (outgoing?.cancelled == true) outgoing = null else failTransfer(0)
+        if (outgoing?.cancelled == true) {
+            outgoing = null
+            activated()
+        } else {
+            failTransfer(0)
+        }
     }
 }
 

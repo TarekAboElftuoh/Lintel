@@ -93,9 +93,22 @@ object StorageAccess {
      * there, so that saving is a rename and not a second copy.
      */
     fun inboxDir(context: Context): File {
+        dropOldSpools(context)
         val beside = ensureLintelDir(context)?.let { File(it, SPOOL_NAME) }
             ?.takeIf { (it.mkdir() || it.isDirectory) && !isSymlink(it) }
         return beside ?: File(context.filesDir, "inbox").apply { mkdirs() }
+    }
+
+    private var oldSpoolsDropped = false
+
+    /**
+     * The engine only clears the inbox it is given, so whatever a killed process
+     * left in the private one goes here: once, before any session can use it.
+     */
+    private fun dropOldSpools(context: Context) {
+        if (oldSpoolsDropped) return
+        oldSpoolsDropped = true
+        File(context.filesDir, "inbox").listFiles()?.forEach { it.deleteRecursively() }
     }
 
     fun isSymlink(file: File): Boolean = try {
