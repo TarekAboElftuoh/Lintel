@@ -37,7 +37,9 @@ internal fun connectSheet(ui: LintelUiState) = ActiveSheet.Connect(nearby = stag
 /** Brand mark on the start edge; four actions on the far edge, all with a name in sight. */
 @Composable
 internal fun TopBar(ui: LintelUiState, width: Dp, actions: LintelActions) {
-    val full = width >= LintelSize.BarLabels
+    // Larger text needs more room: the name gives way first, never the last action.
+    val room = width / LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val full = room >= LintelSize.BarLabels
     val more = morePeers(ui)
     fun text(key: String) = LintelStrings.get(ui.lang, key)
     val connect = if (more > 0) "${text("nav.connect")} \u2066+$more\u2069" else text("nav.connect")
@@ -52,7 +54,7 @@ internal fun TopBar(ui: LintelUiState, width: Dp, actions: LintelActions) {
         ) {
             LintelLogoMark()
             // On the narrowest phones the mark stands for the name.
-            if (width >= NAME_FROM) BasicText(text("app.name"), style = LintelType.numeric(17.sp, LintelColors.Text))
+            if (room >= NAME_FROM) BasicText(text("app.name"), style = LintelType.numeric(17.sp, LintelColors.Text))
         }
         Spacer(Modifier.weight(1f))
         NavItem(connect, connect, LintelIcons.Connect, full) { actions.openSheet(connectSheet(ui)) }
