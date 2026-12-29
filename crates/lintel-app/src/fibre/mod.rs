@@ -2,7 +2,11 @@
 
 mod gl;
 mod gl_state;
+mod pace;
+#[cfg(debug_assertions)]
+pub mod preview;
 mod shader;
+mod shader_light;
 mod state;
 mod tether;
 mod tone;
@@ -11,12 +15,14 @@ mod uniforms;
 mod tests;
 #[cfg(test)]
 mod tests_drift;
+#[cfg(test)]
+mod tests_pace;
 
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
-use crate::MainWindow;
+use crate::{AppState, MainWindow};
 use crate::scene::SharedScene;
 
 /// Re-check OS reduced-motion setting periodically without per-frame overhead.
@@ -24,8 +30,8 @@ const SETTINGS_POLL: Duration = Duration::from_secs(2);
 /// Moving light gets 60 frames a second. Asking for the next one at once would
 /// not wait for the display everywhere, and then takes a whole core.
 const LIGHT_FRAME: Duration = Duration::from_millis(16);
-/// Drift alone is slow, so it gets about 25.
-const DRIFT_FRAME: Duration = Duration::from_millis(40);
+/// Drift alone is slow, so it gets 30: every second refresh of a 60 Hz display.
+const DRIFT_FRAME: Duration = Duration::from_millis(33);
 
 /// Installs the window's only rendering notifier. `scene` is read each frame;
 /// `ui` is used for `request_redraw()` at 60 frames a second
@@ -77,7 +83,8 @@ pub fn install(
                 if let Some(renderer) = renderer.as_mut() {
                     renderer.draw(&light, phys.width as i32, phys.height as i32, scale);
                 }
-                let pace = if light.needs_frame() {
+                let rail = light.rail();
+                let pace = if light.needs_frame() || rail != ui.global::<AppState>().get_rail() {
                     LIGHT_FRAME
                 } else if light.drifts() {
                     DRIFT_FRAME
@@ -89,6 +96,9 @@ pub fn install(
                     let wait = pace.saturating_sub(started.elapsed());
                     next.start(slint::TimerMode::SingleShot, wait, move || {
                         if let Some(ui) = ui.upgrade() {
+                            // Here, in step with the light: an `animate` in Slint
+                            // redraws as fast as it can.
+                            ui.global::<AppState>().set_rail(rail);
                             ui.window().request_redraw();
                         }
                     });

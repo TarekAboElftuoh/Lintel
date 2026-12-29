@@ -98,7 +98,8 @@ class FibreWeave {
         val homeY = spec.top + (atY + driftY + 0.5f) * high
         val length = max(wide, high) * (0.34f + 0.28f * wj)
         val girth = small * (0.05f + 0.1f * wk) * tables.girth[n]
-        val roll = 0.8f * sin(beat(16f, 14f, a, tau) + b * TURN)
+        // Strands of a wisp turn around its axis, half of the wisps the other way.
+        val roll = beat(14f, 18f, d, tau) * if (wk > 0.5f) 1f else -1f
         val rollCos = cos(roll)
         val rollSin = sin(roll)
         val shiverAt = beat(34f, 16f, wk, tau) + a * 2.5f
@@ -118,7 +119,7 @@ class FibreWeave {
 
         // Held: the tail stays where it floats, the tip is in the circle. Moving
         // bytes pull the same strand straight and its tail outwards.
-        val slack = state.tether.slack
+        val slack = state.tether.slackOf(g)
         val tight = 1f - slack
         val ex = spec.flip(state.tether.endX[g])
         val ey = state.tether.endY[g]
@@ -128,6 +129,8 @@ class FibreWeave {
         val fx = lx[0] - dirX * reach * 0.3f * tight
         val fy = ly[0] - dirY * reach * 0.3f * tight
         val len = reach * (1f + 0.3f * tight)
+        // One that floats right beside its device would curl into a hook: it goes dark.
+        val cramped = 1f - smooth((reach / max(wide, high) - 0.08f) / 0.14f)
         // It comes in at its own angle, so a wisp opens like a fan.
         val bend = ((wi - 0.5f) * 1.5f + (a - 0.5f) * 0.7f) * (0.35f + 0.65f * slack)
         val follow = 0.75f * slack
@@ -135,10 +138,7 @@ class FibreWeave {
         val p1y = fy + (dirY + (headY - dirY) * follow) * len * 0.36f
         val p2x = ex - (dirX * cos(bend) - dirY * sin(bend)) * len * 0.4f
         val p2y = ey - (dirX * sin(bend) + dirY * cos(bend)) * len * 0.4f
-        val twist = slack * 0.55f * sin(beat(44f, 34f, d, tau) + a * TURN)
-        val twistCos = cos(twist)
-        val twistSin = sin(twist)
-        val radius = small * (0.03f + 0.07f * wk) * tables.girth[n]
+        val radius = small * (0.03f + 0.07f * wk) * tables.girth[n] * (0.55f + 0.45f * slack)
         val bowAt = beat(38f, 9f, wj, tau) + wi * TURN
         val rippleAt = beat(58f, 30f, b, tau) + a * 9f
         val rippleSin = 0.016f * sin(rippleAt)
@@ -158,8 +158,8 @@ class FibreWeave {
             var z = lz[k]
             val grip = ease(caught - 0.7f * (u + (t - u) * leave)) * (1f - slack * 0.3f * u * u)
             if (grip > 0f) {
-                val wind = tables.windCos[at] * twistCos - tables.windSin[at] * twistSin
-                val rise = tables.windSin[at] * twistCos + tables.windCos[at] * twistSin
+                val wind = tables.windCos[at] * rollCos - tables.windSin[at] * rollSin
+                val rise = tables.windSin[at] * rollCos + tables.windCos[at] * rollSin
                 val sway = slack * len * tables.mid[k] * (0.05f * sin(bowAt + t * 2.4f) +
                     rippleSin * tables.rippleCos[k] + rippleCos * tables.rippleSin[k])
                 val off = radius * tables.mid[k] * u * wind + sway
@@ -175,7 +175,9 @@ class FibreWeave {
             hold[at] = grip
             // Loose ends fade out instead of being cut off.
             val looseness = if (grip < 0.75f) 1f else (1f - grip) * 4f
-            dim[at] = zones.at(px[at], y) * (1f + looseness * (tables.endFade[k] - 1f))
+            // Hundreds of strands meet in the circle: each gives way to the others.
+            dim[at] = zones.at(px[at], y) * (1f + looseness * (tables.endFade[k] - 1f)) *
+                (1f - grip * tables.crowd[k]) * (1f - grip * cramped)
         }
     }
 

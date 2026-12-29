@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Optical Fibers Compose Canvas (blueprint §3.2).
- * - Every frame while light or a device moves; 20 a second while strands only drift.
+ * - Every frame while light or a device moves; 30 a second while strands only drift.
  * - Zero frames with animations off or in battery saver: the strands are there, but still.
  * - The tick is read ONLY in draw and placement, preventing any recomposition while flowing.
  * - Stops automatically below `Lifecycle.State.STARTED`.
@@ -90,5 +90,5 @@ private fun isReducedMotion(context: Context): Boolean = try {
 
 private const val MIN_FRAME_NS = 15_000_000L
 private const val FIRST_STEP = 0.016f
-/** With the wait for the next display frame this comes to 20 frames a second. */
-private const val DRIFT_GAP_MS = 40L
+/** With the wait for the next display frame this comes to 30 frames a second. */
+private const val DRIFT_GAP_MS = 26L

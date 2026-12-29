@@ -20,10 +20,10 @@ const STRIP_VERTS: i32 = ((SEGMENTS + 1) * 2) as i32;
 
 struct UniformLocs(HashMap<&'static str, glow::UniformLocation>);
 
-const UNIFORMS: [&str; 22] = [
+const UNIFORMS: [&str; 23] = [
     "res", "E", "ph", "cut", "lit", "hot", "wave", "ink", "loose", "dpr",
     "strands", "calm", "fade", "rev", "gain", "flip",
-    "free", "leave", "tau", "slack", "stage", "tag",
+    "free", "leave", "rush", "tau", "slack", "stage", "tag",
 ];
 
 impl UniformLocs {
@@ -51,14 +51,15 @@ impl UniformLocs {
             gl.uniform_4_f32(at("calm"), calm[0], calm[1], calm[2], calm[3]);
             for (name, value) in [
                 ("dpr", d), ("fade", CALM_FADE * d),
-                ("rev", u.rev), ("gain", gain), ("tau", u.tau), ("slack", u.slack),
+                ("rev", u.rev), ("gain", gain), ("tau", u.tau),
                 ("flip", if u.ltr { -1.0 } else { 1.0 }),
             ] {
                 gl.uniform_1_f32(at(name), value);
             }
             for (name, values) in [
                 ("ph", &u.phase), ("cut", &u.cut), ("lit", &u.lit),
-                ("hot", &u.hot), ("wave", &u.wave), ("free", &u.free), ("leave", &u.leave),
+                ("hot", &u.hot), ("wave", &u.wave), ("free", &u.free),
+                ("leave", &u.leave), ("rush", &u.rush), ("slack", &u.slack),
             ] {
                 gl.uniform_1_f32_slice(at(name), values);
             }
@@ -160,7 +161,7 @@ fn pick_header(gl: &glow::Context) -> Option<&'static str> {
 
 unsafe fn compile_program(gl: &glow::Context, header: &str) -> Option<glow::Program> {
     let vs = unsafe { compile_shader(gl, glow::VERTEX_SHADER, header, shader::VERTEX_SRC)? };
-    let fs = match unsafe { compile_shader(gl, glow::FRAGMENT_SHADER, header, shader::FRAGMENT_SRC) }
+    let fs = match unsafe { compile_shader(gl, glow::FRAGMENT_SHADER, header, super::shader_light::FRAGMENT_SRC) }
     {
         Some(fs) => fs,
         None => {

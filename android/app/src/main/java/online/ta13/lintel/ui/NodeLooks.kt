@@ -1,6 +1,8 @@
 package online.ta13.lintel.ui
 
+import androidx.compose.ui.graphics.Color
 import online.ta13.lintel.ui.fibre.FibreTether
+import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelStrings
@@ -22,6 +24,7 @@ internal class NodeLook(
     val aimed: Boolean = false,
     val visible: Boolean = true,
     val clickable: Boolean = true,
+    val ink: Color = LintelColors.Main,
 )
 
 /** What each of the places shows right now. */
@@ -34,7 +37,7 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
     val chosenName = ui.selectedPeer?.authenticatedName
     if (gathered && (peerSlot < 0 || (ui.activePeerName != null && ui.activePeerName != chosenName))) {
         val name = ui.activePeerName?.let(LintelFormat::own).orEmpty()
-        return listOf(NodeLook(name, "", LintelIcons.Nearby, chosen = true, clickable = false))
+        return listOf(NodeLook(name, "", LintelIcons.Nearby, chosen = true, clickable = false, ink = stateInk(ui)))
     }
     return peers.mapIndexed { slot, peer ->
         val running = gathered && slot == peerSlot
@@ -53,8 +56,17 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
             aimed = peer.id == aimed?.id,
             visible = !gathered || running,
             clickable = !gathered,
+            ink = if (running) stateInk(ui) else LintelColors.Main,
         )
     }
+}
+
+/** What the transfer's fibres are saying, for all that goes with them. */
+internal fun stateInk(ui: LintelUiState): Color = when {
+    ui.phase == TransferPhase.Failed -> LintelColors.Danger
+    ui.phase == TransferPhase.Done -> LintelColors.Ok
+    ui.paused || ui.phase == TransferPhase.Waiting || ui.phase == TransferPhase.Stalled -> LintelColors.Warn
+    else -> LintelColors.Main
 }
 
 /** Devices in reach that the stage has no place for. */

@@ -1,5 +1,7 @@
 package online.ta13.lintel.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -22,7 +24,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -41,6 +46,7 @@ import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
+import online.ta13.lintel.ui.theme.LintelMotion
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.ui.theme.LintelType
@@ -133,6 +139,12 @@ internal fun RouteCell(lang: LintelLang, route: RouteTelemetry, modifier: Modifi
             )
         }
         BasicText(status, maxLines = 1, style = LintelType.body(color = statusInk, size = 12.sp))
-        Box(Modifier.padding(top = 4.dp).fillMaxWidth(share).height(2.dp).background(LintelColors.Main))
+        val wide by animateFloatAsState(share, tween(LintelMotion.FADE_MS * 3 / 2, easing = LintelMotion.Ease), label = "share")
+        Box(
+            Modifier.padding(top = 4.dp).fillMaxWidth().height(2.dp).drawBehind {
+                val long = size.width * wide
+                drawRoundRect(LintelColors.Main, Offset((size.width - long) / 2f, 0f), Size(long, size.height), CornerRadius(size.height / 2f))
+            },
+        )
     }
 }

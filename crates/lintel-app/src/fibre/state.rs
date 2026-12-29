@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use super::pace::{self, Beat, flow_from_bps};
 use super::shader::BUNDLES;
 use super::tether::{Tether, drift};
 use super::tone;
@@ -20,10 +21,11 @@ const HEAL_RATE: f32 = 3.0;
 const LIT_RATE: f32 = 5.0;
 const HOT_RATE: f32 = 4.0;
 const INK_RATE: f32 = 5.0;
+/// Mint to red leads through grey: a break takes the short way.
+const BREAK_RATE: f32 = 11.0;
+const RAIL_RATE: f32 = 6.0;
 const MAX_DT: f32 = 0.05;
 const EPS: f32 = 0.003;
-/// Phase stays small enough for `fract` in a day-long transfer.
-const PHASE_WRAP: f32 = 4096.0;
 /// Strands that no device holds, and those of a device not chosen.
 pub const FREE_LIGHT: f32 = 1.0;
 pub const UNCHOSEN_LIGHT: f32 = 0.3;
@@ -44,6 +46,9 @@ pub struct Light {
     moving: bool,
     drifting: bool,
     last_tick: Option<Instant>,
+    beat: Beat,
+    /// The progress line, on its way from one report to the next.
+    rail: f32,
 }
 
 impl Light {
@@ -59,6 +64,8 @@ impl Light {
             moving: false,
             drifting: false,
             last_tick: None,
+            beat: Beat::default(),
+            rail: 0.0,
         }
     }
 
@@ -77,6 +84,10 @@ impl Light {
         self.drifting
     }
 
+    pub fn rail(&self) -> f32 {
+        self.rail
+    }
+
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
     }
@@ -88,6 +99,7 @@ impl Light {
         let dt = self
             .last_tick
             .map_or(0.016, |prev| now.saturating_duration_since(prev).as_secs_f32());
+        let dt = self.beat.even(dt);
         let active = self.step_dt(scene, height, dt);
         self.last_tick = (active || self.drifting).then_some(now);
         active
@@ -120,6 +132,11 @@ impl Light {
                 busy |= approach(value, target, rate, dt);
             }
         };
+        // A new transfer starts at its start: the line never runs backwards.
+        if self.rail > scene.progress {
+            self.rail = scene.progress;
+        }
+        go(&mut self.rail, scene.progress, RAIL_RATE);
         for i in 0..BUNDLES {
             let severed = scene.broken(i);
             let flowing = !severed && matches!(scene.state, State::Active | State::Degraded);
@@ -131,7 +148,7 @@ impl Light {
             go(&mut u.cut[i], gap, if severed { CUT_RATE } else { HEAL_RATE });
             let ink = tone::held(scene, i, severed || cancelled);
             for (now, to) in u.ink[i].iter_mut().zip(ink) {
-                go(now, to, INK_RATE);
+                go(now, to, if severed || cancelled { BREAK_RATE } else { INK_RATE });
             }
             go(&mut u.lit[i], bundle_light(scene, i), LIT_RATE);
             go(&mut u.hot[i], hot, HOT_RATE);
@@ -143,11 +160,8 @@ impl Light {
         for i in 0..BUNDLES {
             let severed = scene.broken(i);
             let flowing = !severed && matches!(scene.state, State::Active | State::Degraded);
-            if !still && flowing && scene.speed[i] > 0 {
-                let speed = 0.18 + 0.75 * flow_from_bps(scene.speed[i]);
-                u.phase[i] = (u.phase[i] + speed * dt) % PHASE_WRAP;
-                busy = true;
-            }
+            let flow = if flowing && !still { flow_from_bps(scene.speed[i]) } else { 0.0 };
+            busy |= pace::advance(u, i, flow, dt, snap);
             if scene.waves[i] != self.seen_waves[i] {
                 self.seen_waves[i] = scene.waves[i];
                 u.wave[i] = 0.0;
@@ -184,15 +198,6 @@ impl Light {
             [x, y + NAME_DROP, view.names[i] * 0.5, NAME_HALF]
         });
     }
-}
-
-/// Blueprint 1.3: `clamp(log10(1 + MBps) / log10(121), 0.12, 1.0)` when > 0.
-pub fn flow_from_bps(bytes_per_sec: u64) -> f32 {
-    if bytes_per_sec == 0 {
-        return 0.0;
-    }
-    let mbps = bytes_per_sec as f32 / 1_000_000.0;
-    ((1.0 + mbps).log10() / 121.0_f32.log10()).clamp(0.12, 1.0)
 }
 
 fn bundle_light(scene: &Scene, bundle: usize) -> f32 {

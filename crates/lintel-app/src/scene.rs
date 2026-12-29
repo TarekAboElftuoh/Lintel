@@ -58,6 +58,8 @@ pub struct Scene {
     pub state: State,
     pub rtl: bool,
     pub receiving: bool,
+    /// Share of the transfer that is done, 0..=1.
+    pub progress: f32,
     /// Bytes per second per bundle. Bundles take turns on the routes that are
     /// there, so one route alone still lights them all.
     pub speed: [u64; 4],
@@ -121,6 +123,10 @@ impl Scene {
     }
 
     pub fn place(&mut self, at: &FibreLayout) {
+        #[cfg(debug_assertions)]
+        if self.state == State::Active && let Some(speed) = crate::fibre::preview::bytes_per_sec() {
+            self.speed = [speed; 4];
+        }
         self.view = View {
             top: at.top,
             height: at.height,
@@ -143,6 +149,7 @@ impl Scene {
         let previous = self.state;
         (self.state, self.rtl, self.receiving) = (state, rtl, model.receiving);
         let present: Vec<&Route> = model.routes.iter().filter(|route| route.present()).collect();
+        self.progress = if model.total == 0 { 0.0 } else { (model.done as f64 / model.total as f64) as f32 };
         let moving = matches!(state, State::Active | State::Degraded);
         // A route lost in a transfer that is over is nobody's news any more.
         let running = moving || state == State::Stalled;

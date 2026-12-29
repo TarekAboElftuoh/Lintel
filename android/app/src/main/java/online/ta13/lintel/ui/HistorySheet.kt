@@ -1,6 +1,5 @@
 package online.ta13.lintel.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +9,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,12 +55,7 @@ private fun EntryRow(lang: LintelLang, entry: HistoryEntry, now: Long, actions: 
         LintelFormat.ago(lang, entry.at, now),
     ).filter { it.length > 2 }.joinToString("  ·  ")
     val way = LintelStrings.get(lang, if (entry.received) "history.received" else "history.sent")
-    val open = if (!entry.received) Modifier else Modifier.clickable(
-        interactionSource = null,
-        indication = null,
-        role = Role.Button,
-        onClickLabel = LintelStrings.get(lang, "history.show"),
-    ) { actions.openHistory(entry.id) }
+    val open = if (!entry.received) Modifier else Modifier.tap(LintelStrings.get(lang, "history.show")) { actions.openHistory(entry.id) }
     Row(
         modifier = Modifier.fillMaxWidth().then(open).heightIn(min = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),

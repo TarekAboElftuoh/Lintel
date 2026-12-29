@@ -2,6 +2,7 @@ package online.ta13.lintel.ui.fibre
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -24,9 +25,17 @@ internal class StrandTables(val strands: Int) {
         val wisp = (it / strands) + 4f * (it % strands % WISPS)
         0.55f * hash(hash(wisp + 901f) * 61f + d[it]) + 0.35f * a[it]
     }
+    /** One in eight is a glass fibre: a sheath around its core. */
+    val glass = BooleanArray(count) { part(c[it] * 7.31f) >= 0.875f }
+    /** Which strands carry packets first, and how far each one is torn by a cut. */
+    val turn = FloatArray(count) { part(c[it] * 3.77f) }
+    val tear = FloatArray(count) { 0.88f + 0.26f * part(c[it] * 5.13f) }
 
     // Per point along any strand.
     val mid = line { max(sin(PI.toFloat() * it), 0f) }
+    /** Strands taper towards both ends, and give way where they all meet. */
+    val taper = line { 0.6f + 0.4f * max(sin(PI.toFloat() * it), 0f) }
+    val crowd = line { 0.7f - 0.7f * smooth((1f - it) / 0.16f) }
     val looseEnv = line { 0.35f + 0.65f * sin(PI.toFloat() * it) }
     val endFade = line { smooth(it / 0.16f) * smooth((1f - it) / 0.16f) }
     val rippleSin = line { sin(it * 6f) }
@@ -45,6 +54,8 @@ internal class StrandTables(val strands: Int) {
     private inline fun line(f: (Float) -> Float) = FloatArray(POINTS) { f(it / (POINTS - 1f)) }
     private inline fun grid(f: (Int, Float) -> Float) =
         FloatArray(count * POINTS) { f(it / POINTS, (it % POINTS) / (POINTS - 1f)) }
+
+    private fun part(v: Float) = v - floor(v)
 
     companion object {
         const val POINTS = FibreState.SEGMENTS + 1

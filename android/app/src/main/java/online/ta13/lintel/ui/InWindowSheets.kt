@@ -7,12 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,11 +15,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +38,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -63,15 +70,23 @@ fun InWindowSheetHost(
         if (ui.sheet is ActiveSheet.Share) actions.shareDiscard() else actions.closeSheet()
     }
 
+    // A sheet that closes keeps what it showed while it fades, and takes no more taps.
+    val last = remember { mutableStateOf(ui.sheet) }
+    SideEffect { if (open) last.value = ui.sheet }
+    val shown = if (open) ui.sheet else last.value
+
     AnimatedVisibility(
         visible = open,
         enter = fadeIn(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)),
         exit = fadeOut(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)),
         modifier = modifier.fillMaxSize(),
     ) {
+        // Nothing of it, a code least of all, outlives the fade.
+        DisposableEffect(Unit) { onDispose { last.value = ActiveSheet.None } }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowTouches() })
                 .background(LintelColors.Canvas.copy(alpha = 0.72f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -84,44 +99,45 @@ fun InWindowSheetHost(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            val title = sheetTitle(ui.lang, ui.sheet)
+            val title = sheetTitle(ui.lang, shown)
             val shape = RoundedCornerShape(LintelRadius.Sheet)
-            AnimatedVisibility(
-                visible = open,
-                enter = slideInVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
-                exit = slideOutVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
+            val isPicker = shown is ActiveSheet.UnifiedPicker
+            val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier.verticalScroll(rememberScrollState())
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = slideInVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
+                        exit = slideOutVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
+                    )
+                    .safeDrawingPadding()
+                    .padding(horizontal = LintelSpace.L, vertical = LintelSpace.Xl)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .then(scrollMod)
+                    .clip(shape)
+                    .background(LintelColors.Canvas)
+                    .border(LintelSize.EdgeWidth, LintelColors.Hairline, shape)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(LitEdge, size = Size(size.width, 1.dp.toPx()))
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .semantics { paneTitle = title }
+                    .padding(LintelSpace.L),
+                verticalArrangement = Arrangement.spacedBy(LintelSpace.M),
             ) {
-                val isPicker = ui.sheet is ActiveSheet.UnifiedPicker
-                val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier.verticalScroll(rememberScrollState())
-                Column(
-                    modifier = Modifier
-                        .safeDrawingPadding()
-                        .padding(horizontal = LintelSpace.L, vertical = LintelSpace.Xl)
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .then(scrollMod)
-                        .clip(shape)
-                        .background(LintelColors.Canvas)
-                        .border(LintelSize.EdgeWidth, LintelColors.Hairline, shape)
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(LitEdge, size = Size(size.width, 1.dp.toPx()))
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .semantics { paneTitle = title }
-                        .padding(LintelSpace.L),
-                    verticalArrangement = Arrangement.spacedBy(LintelSpace.M),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
+                    BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
+                    // The cross, not its target, lines up with the edge below it.
+                    Box(Modifier.offset(x = 14.dp)) {
                         IconButton(
                             icon = LintelIcons.Close,
                             contentDesc = LintelStrings.get(ui.lang, "close"),
@@ -130,81 +146,28 @@ fun InWindowSheetHost(
                             },
                         )
                     }
+                }
 
-                    when (val sheet = ui.sheet) {
-                        ActiveSheet.None -> Unit
-                        is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
-                        is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
-                        is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
-                        is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
-                        ActiveSheet.Receive -> ReceiveSheetBody(ui, actions)
-                        ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
-                        ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
-                        ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
-                        ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
-                    }
+                when (val sheet = shown) {
+                    ActiveSheet.None -> Unit
+                    is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
+                    is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
+                    is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
+                    is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
+                    ActiveSheet.Receive -> ReceiveSheetBody(ui, actions)
+                    ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
+                    ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
+                    ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
+                    ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
                 }
             }
         }
     }
 }
 
-/**
- * SAS card (blueprint §1.6, decision U3):
- * Pre-Match: `XXX XXX` + transport ONLY (no peer name).
- * Post-Match: authenticated `HELLO.name` + Rename/Unpair; NEVER auto-sends held files.
- */
-@Composable
-private fun SasSheetBody(lang: LintelLang, session: SasSession, settings: ReceiveSettings, actions: LintelActions) {
-    if (session.rejected) {
-        BasicText(text = LintelStrings.get(lang, "sas.rejected"), style = LintelType.body(color = LintelColors.Danger))
-        PrimaryButton(LintelStrings.get(lang, "close"), true, actions::closeSheet, Modifier.fillMaxWidth())
-        return
-    }
-    if (session.mutualMatched && !session.authenticatedName.isNullOrBlank()) {
-        PeerRow(lang, session.peerId, session.authenticatedName, actions, LintelType.headline(live = true, color = LintelColors.Ok))
-        ArmButton(
-            LintelStrings.get(lang, "peer.unpair"),
-            LintelStrings.get(lang, "sure"),
-            Modifier.fillMaxWidth(),
-            actions::sasNoMatch,
-        )
-        // Offered here too, and still off until it is accepted.
-        ClipboardRow(lang, settings, actions)
-        PrimaryButton(LintelStrings.get(lang, "close"), true, actions::closeSheet, Modifier.fillMaxWidth())
-        return
-    }
-
-    val via = LintelStrings.routeName(lang, session.transport)
-    val expires = LintelFormat.countdown(session.secondsLeft)
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = LintelSpace.M),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        BasicText(text = LintelFormat.sas(session.code), style = LintelType.sas(), maxLines = 1)
-        BasicText(text = via, style = LintelType.body(color = LintelColors.TextDim))
-        BasicText(text = expires, style = LintelType.small())
-    }
-
-    if (session.localMatched) {
-        BasicText(text = LintelStrings.get(lang, "sas.waiting"), style = LintelType.body(color = LintelColors.Main))
-    } else {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
-            SecondaryButton(
-                label = LintelStrings.get(lang, "sas.nomatch"),
-                modifier = Modifier.weight(1f),
-                onClick = actions::sasNoMatch,
-            )
-            SecondaryButton(
-                label = LintelStrings.get(lang, "sas.match"),
-                modifier = Modifier.weight(1f),
-                borderColor = LintelColors.Main,
-                textColor = LintelColors.OnMain,
-                fillColor = LintelColors.Main,
-                onClick = actions::sasMatch,
-            )
-        }
-    }
+/** Eats every touch before a control sees it. */
+private suspend fun PointerInputScope.swallowTouches() = awaitPointerEventScope {
+    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
 }
 
 /** The one lit line of the prototype's sheets, along their top edge. */

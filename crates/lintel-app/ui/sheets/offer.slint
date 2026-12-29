@@ -10,6 +10,7 @@ component ConflictChip inherits Rectangle {
     callback clicked();
 
     horizontal-stretch: 1;
+    preferred-width: 120px;
     min-height: Theme.target;
     border-radius: Theme.radius-chip;
     background: root.selected ? Theme.pick : Theme.canvas;
@@ -50,6 +51,7 @@ component ConflictChip inherits Rectangle {
 export component OfferSheet inherits SheetFrame {
     title: AppState.offer-name != "" ? AppState.offer-name : Tr.t("nav.receive");
     closable: false;
+    card-width: 560px;
     // 0 = keep both (default), 1 = skip, 2 = replace
     in-out property <int> conflict: 0;
     property <int> way: Theme.rtl ? -1 : 1;
@@ -57,7 +59,7 @@ export component OfferSheet inherits SheetFrame {
     Label {
         text: AppState.offer-summary;
         color: Theme.text-dim;
-        font-size: 18px;
+        font-size: Theme.type-body-large;
     }
 
     HorizontalLayout {

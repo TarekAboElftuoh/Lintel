@@ -14,7 +14,11 @@ enum class RouteKind(val index: Int) {
 class BundleState(val kind: RouteKind) {
     var targetOpacity: Float = 0f
     var opacity: Float = 0f
+    /** Measured speed, 0..1. What is drawn eases towards it as [pace]. */
     var flow: Float = 0f
+    var pace: Float = 0f
+    /** How much of a rush [pace] is: slow and fast transfers look different, not only quicker. */
+    var rush: Float = 0f
     /** How white-hot the packets run; follows [flow]. */
     var hot: Float = 0f
     var phase: Float = 0.2f + kind.index * 0.5f

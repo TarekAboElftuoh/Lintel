@@ -156,6 +156,7 @@ component RouteCell inherits Rectangle {
     Rectangle {
         width: (parent.width - 24px) * clamp(root.route.share, 0, 1);
         height: 2px;
+        border-radius: 1px;
         x: (parent.width - self.width) / 2;
         y: 43px;
         background: Theme.main;
@@ -176,12 +177,14 @@ export component RouteStrip inherits HorizontalLayout {
 export component LiveControls inherits HorizontalLayout {
     property <int> way: Theme.rtl ? -1 : 1;
     spacing: Theme.space-s;
+    // Two of one width, so the pair stands on the axis of the window.
     ActionButton {
+        min-width: stop.min-width;
         layout-order: 1 * root.way;
         text: AppState.paused ? Tr.t("dock.resume") : Tr.t("dock.pause");
         clicked => { AppState.pause(); }
     }
-    ArmButton {
+    stop := ArmButton {
         layout-order: 2 * root.way;
         label: Tr.t("dock.cancel");
         sure: Tr.t("dock.cancel.sure");

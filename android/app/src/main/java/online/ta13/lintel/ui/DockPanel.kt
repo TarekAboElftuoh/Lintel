@@ -1,6 +1,9 @@
 package online.ta13.lintel.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,19 +16,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcons
+import online.ta13.lintel.ui.theme.LintelMotion
 import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
@@ -72,24 +83,34 @@ fun DockPanel(ui: LintelUiState, actions: LintelActions, drag: TrayDrag, modifie
 @Composable
 private fun Rail(ui: LintelUiState) {
     val label = LintelStrings.get(ui.lang, "dock.progress")
-    val ink = when (ui.phase) {
-        TransferPhase.Done -> LintelColors.Ok
-        TransferPhase.Failed -> LintelColors.Danger
-        else -> LintelColors.Main
+    val ink by animateColorAsState(stateInk(ui), tween(LintelMotion.FADE_MS), label = "ink")
+    // Eased between two reports; a new transfer starts at its start.
+    val done = remember { Animatable(ui.progressFraction) }
+    LaunchedEffect(ui.progressFraction) {
+        if (ui.progressFraction < done.value) done.snapTo(ui.progressFraction)
+        done.animateTo(ui.progressFraction, tween(RAIL_MS, easing = LinearEasing))
     }
     Box(
         Modifier
             .fillMaxWidth()
             .height(2.dp)
-            .background(LintelColors.Hairline)
+            .drawBehind {
+                val round = CornerRadius(size.height / 2f)
+                drawRoundRect(LintelColors.Hairline, cornerRadius = round)
+                val wide = size.width * done.value
+                val from = if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f
+                drawRoundRect(ink, Offset(from, 0f), Size(wide, size.height), round)
+            }
             .semantics {
                 contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(ui.progressFraction, 0f..1f)
             },
-    ) {
-        Box(Modifier.fillMaxWidth(ui.progressFraction).height(2.dp).background(ink))
-    }
+    )
 }
+
+private const val RAIL_MS = 260
+/** Pause and Cancel are of one width, so the pair stands on the axis. */
+private val PairWidth = 136.dp
 
 /** One button: it picks files and folders, then sends what is waiting. */
 @Composable
@@ -126,10 +147,11 @@ private fun LiveDock(ui: LintelUiState, actions: LintelActions) {
     }
     Row(horizontalArrangement = line) {
         val pauseKey = if (ui.paused) "dock.resume" else "dock.pause"
-        SecondaryButton(LintelStrings.get(ui.lang, pauseKey), onClick = actions::togglePause)
+        SecondaryButton(LintelStrings.get(ui.lang, pauseKey), Modifier.widthIn(min = PairWidth), onClick = actions::togglePause)
         ArmButton(
             LintelStrings.get(ui.lang, "dock.cancel"),
             LintelStrings.get(ui.lang, "dock.cancel.sure"),
+            Modifier.widthIn(min = PairWidth),
             onConfirm = actions::cancelTransfer,
         )
     }

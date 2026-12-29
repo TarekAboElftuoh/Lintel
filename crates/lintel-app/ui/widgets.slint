@@ -140,6 +140,9 @@ export component QuietButton inherits Rectangle {
     preferred-width: self.min-width;
     min-height: Theme.target;
     border-radius: Theme.radius-chip;
+    background: touch.has-hover ? Theme.track.with-alpha(0.55) : transparent;
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate background, transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: root.name;
     accessible-action-default => { root.clicked(); }

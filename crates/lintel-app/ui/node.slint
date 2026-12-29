@@ -60,6 +60,11 @@ export component DeviceNode inherits Rectangle {
         }
     ]
 
+    // The peer of a transfer wears the colour of its fibres.
+    property <color> tone: root.peer ? AppState.ink : Theme.main;
+    property <float> give: touch.pressed ? 0.93 : 1;
+    animate give { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+
     // Shrunk away means gone, for a screen reader too.
     visible: root.birth > 0;
     accessible-role: button;
@@ -112,10 +117,10 @@ export component DeviceNode inherits Rectangle {
         width: Theme.node;
         height: Theme.node;
         border-radius: self.width / 2;
-        background: root.filled ? Theme.main : Theme.canvas;
+        background: root.filled ? root.tone : Theme.canvas;
         border-width: Theme.edge-width;
-        border-color: root.filled || touch.has-hover ? Theme.main : Theme.edge;
-        transform-scale: root.birth;
+        border-color: root.filled || touch.has-hover ? root.tone : Theme.edge;
+        transform-scale: root.birth * root.give;
         opacity: min(1, root.birth * 3);
         animate background, border-color {
             duration: Theme.aim-ms;

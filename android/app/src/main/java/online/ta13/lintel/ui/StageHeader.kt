@@ -1,9 +1,14 @@
 package online.ta13.lintel.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -51,9 +56,11 @@ internal fun SpeedFigure(ui: LintelUiState, size: Float, modifier: Modifier = Mo
     ) {
         LeftToRight {
             // Digits are .7 of their size: the rest of the line is air.
-            BasicText(value, style = LintelType.speed((size * fit).sp).copy(lineHeight = (size * fit * 0.86f).sp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Tight tracking leaves its gap behind the last digit: take it back.
+            BasicText(value, Modifier.offset(x = (-0.026f * size * fit * LocalDensity.current.fontScale).dp), style = LintelType.speed((size * fit).sp).copy(lineHeight = (size * fit * 0.86f).sp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(unit, style = LintelType.numeric((15f * fit).sp, LintelColors.Main))
+                Box(Modifier.size(3.dp).background(LintelColors.Unlit, CircleShape))
                 BasicText(percent, style = LintelType.numeric((15f * fit).sp, LintelColors.Text))
             }
         }

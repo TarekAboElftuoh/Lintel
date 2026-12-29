@@ -153,6 +153,7 @@ class FibreState {
         // Still true on the frame that arrives, which must be placed too.
         if (busy || nodesMoving) nodeFrame++
         nodesMoving = busy
+        for (b in bundles) tether.rush[b.kind.index] = b.rush
         // All of a bundle attached: one front of light says so.
         val moving = tether.step(nodeX, nodeY, spec?.density ?: 1f, dt, reducedMotion) { bundles[it].wave = 0f }
         busy = busy || moving
@@ -168,14 +169,19 @@ class FibreState {
             b.opacity = go(b.opacity, b.targetOpacity, 5f)
             val gap = if (b.severed) SEVER_GAP else if (cancelled) CANCEL_GAP else 0f
             b.severGap = go(b.severGap, gap, if (gap > 0f) SEVER_RATE else 3f)
+            // Mint to red leads through grey: a break takes the short way.
+            val rate = if (cancelled || b.severed) BREAK_RATE else INK_RATE
             if (cancelled) {
-                b.ink.step(FibreInk.SEVERED) { now, to -> go(now, to, INK_RATE, 1f) }
+                b.ink.step(FibreInk.SEVERED) { now, to -> go(now, to, rate, 1f) }
             } else {
-                b.ink.step { now, to -> go(now, to, INK_RATE, 1f) }
+                b.ink.step { now, to -> go(now, to, rate, 1f) }
             }
             b.hot = go(b.hot, if (flowing) 0.35f + 0.65f * b.flow else 0f, 4f)
-            if (flowing) {
-                b.phase = (b.phase + (FLOW_BASE + FLOW_GAIN * b.flow) * dt) % PHASE_WRAP
+            val pace = if (flowing) b.flow else 0f
+            b.pace = go(b.pace, pace, if (pace > b.pace) FibrePace.FASTER else FibrePace.SLOWER)
+            b.rush = FibrePace.rush(b.pace)
+            if (b.pace > 0f) {
+                b.phase = (b.phase + FibrePace.velocity(b.pace) * dt) % PHASE_WRAP
                 busy = true
             }
             if (reducedMotion || b.severed) {
@@ -194,13 +200,12 @@ class FibreState {
         const val BUNDLES = 4
         val STRAND_TIERS = intArrayOf(32, 22, 14)
         const val SEGMENTS = 40
-        const val FLOW_BASE = 0.18f
-        const val FLOW_GAIN = 0.75f
         const val SEVER_GAP = 0.5f
         const val SEVER_RATE = 5f
         const val CANCEL_SECS = 1.1f
         const val CANCEL_GAP = 0.4f
         const val INK_RATE = 5f
+        const val BREAK_RATE = 11f
         const val WAVE_RATE = 1.35f
         const val WAVE_END = 1.6f
         const val END_RATE = 4f

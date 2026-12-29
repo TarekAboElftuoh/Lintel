@@ -78,7 +78,7 @@ fn a_second_device_takes_its_share_without_a_jump() {
     let u = light.uniforms();
     assert_eq!(u.ends.map(|end| end[0]), [285.0; 4]);
     assert_eq!((u.ends[0][1], u.ends[3][1]), (325.5, 334.5));
-    assert!(u.slack < 0.5, "moving bytes pull the bundle taut");
+    assert!(u.slack.iter().all(|slack| *slack < 0.5), "moving bytes pull the bundle taut");
 }
 
 #[test]

@@ -53,7 +53,10 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
         ..Default::default()
     }]));
     #[cfg(debug_assertions)]
-    if std::env::var_os("LINTEL_DEMO").is_some() {
+    if std::env::var_os("LINTEL_DEMO").is_some() || std::env::var_os("LINTEL_MBPS").is_some() {
+        if let Some(bps) = crate::fibre::preview::bytes_per_sec() {
+            app.set_speed(super::text::figure(bps).into());
+        }
         let ui = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
             if let Some(ui) = ui.upgrade() { apply(&ui, ui.global::<crate::Tr>().get_arabic()) }

@@ -22,6 +22,7 @@ export component Dock inherits Rectangle {
         Rectangle {
             y: 8px;
             height: 2px;
+            border-radius: 1px;
             background: Theme.hairline;
             opacity: root.ready ? 0 : 1;
             animate opacity { duration: Theme.fade-ms; }
@@ -29,10 +30,11 @@ export component Dock inherits Rectangle {
             accessible-label: Tr.t("dock.progress");
             accessible-value: round(AppState.progress * 100);
             Rectangle {
-                width: parent.width * clamp(AppState.progress, 0, 1);
+                width: parent.width * clamp(AppState.rail, 0, 1);
                 x: Theme.rtl ? parent.width - self.width : 0px;
-                background: AppState.screen == Screen.failed ? Theme.danger
-                    : AppState.screen == Screen.done ? Theme.ok : Theme.main;
+                border-radius: 1px;
+                background: AppState.ink;
+                animate background { duration: Theme.fade-ms; }
             }
         }
 

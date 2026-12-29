@@ -21,10 +21,12 @@ class FibreTether {
     /** In a transfer all bundles meet on its device. */
     var together = false
 
-    /** A link at rest hangs loose (1); moving bytes pull it taut. */
-    var slack = 1f
-        private set
-    var slackTarget = 1f
+    /** How loosely each bundle hangs: 1 at rest. Its [rush] pulls it taut from [rest]. */
+    private val slack = Array(FibreState.BUNDLES) { FibreSpring(1f) }
+    val rest = FloatArray(FibreState.BUNDLES) { 1f }
+    val rush = FloatArray(FibreState.BUNDLES)
+
+    fun slackOf(bundle: Int): Float = slack[bundle].value
 
     private val holder = IntArray(FibreState.BUNDLES) { NOBODY }
     private val awayX = FloatArray(FibreState.BUNDLES)
@@ -88,7 +90,7 @@ class FibreTether {
                 if (free[i] == 0f) caught(i)
             }
         }
-        slack = go(slack, slackTarget, SLACK_RATE, 0.004f)
+        for (i in slack.indices) if (slack[i].step(rest[i] - TAUT * rush[i], dt, snap)) busy = true
         return busy
     }
 
@@ -100,7 +102,7 @@ class FibreTether {
         const val CATCH_SECS = 2.8f
         const val RELEASE_SECS = 2.6f
         private const val HAND_OVER_RATE = 2.6f
-        private const val SLACK_RATE = 2.5f
+        private const val TAUT = 0.29f
         private const val PEER_GAP = 3f
     }
 }

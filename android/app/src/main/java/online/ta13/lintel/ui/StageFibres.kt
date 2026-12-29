@@ -18,7 +18,6 @@ internal fun syncFibreState(ui: LintelUiState, fibre: FibreState, litSlot: Int) 
     val tether = fibre.tether
     for (slot in tether.tied.indices) tether.tied[slot] = slot < connected
     tether.together = ui.gathered
-    tether.slackTarget = slackIn(ui)
     // Declined is an answer, not a break.
     val broken = ui.phase == TransferPhase.Failed && ui.declinedBy == null
     val running = ui.phase in setOf(TransferPhase.Active, TransferPhase.Degraded, TransferPhase.Stalled)
@@ -27,6 +26,7 @@ internal fun syncFibreState(ui: LintelUiState, fibre: FibreState, litSlot: Int) 
         val route = present.getOrNull(i % present.size.coerceAtLeast(1))
         val holder = tether.holderOf(i)
         b.severed = holder != FibreTether.NOBODY && (broken || running && route?.severed == true)
+        tether.rest[i] = slackIn(ui, b.severed)
         val moving = running && ui.phase != TransferPhase.Stalled && !ui.paused && !b.severed && route?.active == true
         b.flow = if (moving && route != null) {
             BundleState.flowFromMbps(route.speedMbps, route.sinceAckMs, route.kind == RouteKind.BLUETOOTH)
@@ -51,11 +51,12 @@ private fun heldInk(ui: LintelUiState, moving: Boolean): FibreInk = when (ui.pha
     else -> FibreInk.LINKED
 }
 
-/** At rest a bundle hangs loose; moving bytes pull it taut. */
-private fun slackIn(ui: LintelUiState): Float = when (ui.phase) {
-    TransferPhase.Idle, TransferPhase.Held, TransferPhase.Pairing -> 1f
-    TransferPhase.Waiting, TransferPhase.Verifying, TransferPhase.Done -> 0.6f
-    else -> 0.2f
+/** At rest a bundle hangs loose, in a transfer less so, and a cut one goes limp. Speed does the rest. */
+private fun slackIn(ui: LintelUiState, severed: Boolean): Float = when {
+    ui.phase in setOf(TransferPhase.Idle, TransferPhase.Held, TransferPhase.Pairing) -> 1f
+    severed -> 0.9f
+    ui.phase == TransferPhase.Active || ui.phase == TransferPhase.Degraded -> if (ui.paused) 0.6f else 0.34f
+    else -> 0.6f
 }
 
 private fun BundleState.level(ui: LintelUiState, holder: Int, litSlot: Int, moving: Boolean): Float = when {

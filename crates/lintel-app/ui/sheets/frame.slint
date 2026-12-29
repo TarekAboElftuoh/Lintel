@@ -14,11 +14,13 @@ export component SheetFrame inherits Rectangle {
     // Set where the content scrolls by itself: the height it would like.
     in property <length> body-height;
     property <bool> shown: false;
-    init => { root.shown = true; }
+    // Not in `init`: a value set there is the first one, and nothing animates.
+    Timer { interval: 1ms; running: !root.shown; triggered => { root.shown = true; } }
 
     // Dims the stage and swallows its clicks.
     Rectangle {
-        background: Theme.canvas.with-alpha(0.72);
+        background: Theme.canvas.with-alpha(root.shown ? 0.72 : 0);
+        animate background { duration: Theme.sheet-ms; easing: ease-out; }
         TouchArea { clicked => { if (root.closable && root.backdrop-closes) { AppState.sheet = Sheet.none; } } }
     }
 
@@ -37,7 +39,8 @@ export component SheetFrame inherits Rectangle {
             // Never under the bar: the window's buttons are drawn and hit there.
             height: min(parent.height - Theme.bar - 24px, self.preferred-height);
             y: max(Theme.bar + 8px, (parent.height - self.height) / 2) + (root.shown ? 0px : 12px);
-            animate y { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            opacity: root.shown ? 1 : 0;
+            animate opacity, y { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
             border-radius: Theme.radius-sheet;
             background: Theme.canvas;
             border-width: Theme.edge-width;
@@ -62,11 +65,18 @@ export component SheetFrame inherits Rectangle {
                         wrap: no-wrap;
                         overflow: elide;
                     }
-                    if root.closable: QuietButton {
+                    // The cross, not its target, lines up with the edge below it.
+                    if root.closable: Rectangle {
                         layout-order: Theme.rtl ? 1 : 2;
-                        icon: Icons.close;
-                        name: Tr.t("close");
-                        clicked => { AppState.sheet = Sheet.none; }
+                        width: Theme.target - 13px;
+                        height: Theme.target;
+                        QuietButton {
+                            x: Theme.rtl ? -13px : 0px;
+                            width: Theme.target;
+                            icon: Icons.close;
+                            name: Tr.t("close");
+                            clicked => { AppState.sheet = Sheet.none; }
+                        }
                     }
                 }
 

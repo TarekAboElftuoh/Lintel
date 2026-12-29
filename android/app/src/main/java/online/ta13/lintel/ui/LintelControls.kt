@@ -158,7 +158,7 @@ fun IconButton(icon: String, contentDesc: String, onClick: () -> Unit) {
         modifier = Modifier
             .size(LintelSize.MinTarget)
             .semantics { contentDescription = contentDesc }
-            .clickable(role = Role.Button, onClick = onClick),
+            .tap(to = 0.88f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         LintelIcon(icon, LintelColors.TextDim)

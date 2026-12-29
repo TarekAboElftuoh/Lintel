@@ -1,6 +1,7 @@
 //! Unit tests for `Light`: light, waves, breaks and cancels.
 
-use super::state::{Light, SEVERED_GAP_TARGET, flow_from_bps};
+use super::pace::flow_from_bps;
+use super::state::{Light, SEVERED_GAP_TARGET};
 use super::tone::{LINKED, MOVING, SEVERED};
 use crate::port::State;
 use crate::scene::{Rect, Scene, View};

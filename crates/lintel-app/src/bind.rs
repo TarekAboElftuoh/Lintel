@@ -112,7 +112,8 @@ fn routes(model: &UiModel, arabic: bool) -> Vec<RouteInfo> {
                 share: if total == 0 {
                     0.0
                 } else {
-                    bps as f32 / total as f32
+                    // Coarse, so the bar only moves when there is something to see.
+                    (bps as f32 / total as f32 * 50.0).round() / 50.0
                 },
             }
         })

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,8 @@ internal fun DeviceNode(
         return
     }
 
+    val touch = remember { MutableInteractionSource() }
+    val press = pressScale(touch, 0.93f)
     val place = Modifier
         .layout { measurable, constraints ->
             val item = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -107,7 +110,7 @@ internal fun DeviceNode(
             if (!here) hideFromAccessibility()
         }
         .clickable(
-            interactionSource = null,
+            interactionSource = touch,
             indication = null,
             enabled = here && shown.clickable,
             role = Role.Button,
@@ -123,8 +126,8 @@ internal fun DeviceNode(
             }
         }
         .graphicsLayer {
-            scaleX = birth.value
-            scaleY = birth.value
+            scaleX = birth.value * press.value
+            scaleY = scaleX
             alpha = (birth.value * 3f).coerceAtMost(1f)
         }
 
@@ -150,8 +153,8 @@ private fun NodeText(text: String, style: TextStyle) {
 private fun NodeCircle(look: NodeLook, modifier: Modifier) {
     val filled = look.aimed || look.chosen
     val spec = tween<Color>(LintelMotion.AIM_MS, easing = LintelMotion.Ease)
-    val fill by animateColorAsState(if (filled) LintelColors.Main else LintelColors.Canvas, spec, label = "fill")
-    val edge by animateColorAsState(if (filled) LintelColors.Main else LintelColors.Edge, spec, label = "edge")
+    val fill by animateColorAsState(if (filled) look.ink else LintelColors.Canvas, spec, label = "fill")
+    val edge by animateColorAsState(if (filled) look.ink else LintelColors.Edge, spec, label = "edge")
     val scale by animateFloatAsState(
         targetValue = if (look.aimed) LintelMotion.AIM_SCALE else 1f,
         animationSpec = tween(LintelMotion.AIM_MS, easing = LintelMotion.Ease),

@@ -15,7 +15,8 @@ component SpeedFigure inherits Rectangle {
     accessible-label: AppState.speed + " MB/s, " + AppState.percent;
 
     figure := Text {
-        x: (parent.width - self.width) / 2;
+        // Tight tracking leaves its gap behind the last digit: take it back.
+        x: (parent.width - self.width) / 2 - 0.026 * root.digits;
         y: -0.178 * root.digits;
         text: AppState.speed;
         color: Theme.text;
@@ -30,9 +31,11 @@ component SpeedFigure inherits Rectangle {
         height: 22px;
         alignment: center;
         spacing: 10px;
-        for part in [{ text: "MB/s", ink: Theme.main }, { text: AppState.percent, ink: Theme.text }]: Text {
+        for part in [{ text: "MB/s", ink: Theme.main }, { text: "", ink: Theme.unlit }, { text: AppState.percent, ink: Theme.text }]: Text {
             text: part.text;
             color: part.ink;
+            min-width: 3px;
+            if part.text == "": Rectangle { y: (parent.height - 3px) / 2; width: 3px; height: 3px; border-radius: 1.5px; background: part.ink; }
             font-family: Theme.font-numeric;
             font-weight: Theme.numeric-weight;
             font-size: 16px;

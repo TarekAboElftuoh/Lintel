@@ -1,6 +1,5 @@
 package online.ta13.lintel.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +87,7 @@ private fun NavItem(
     onClick: () -> Unit,
 ) {
     val area = modifier
-        .clickable(interactionSource = null, indication = null, onClick = onClick)
+        .tap(to = 0.92f, onClick = onClick)
         .clearAndSetSemantics {
             contentDescription = name
             role = Role.Button

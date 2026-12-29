@@ -13,6 +13,9 @@ pub struct Uniforms {
     pub cut: [f32; BUNDLES],
     pub lit: [f32; BUNDLES],
     pub hot: [f32; BUNDLES],
+    /// Eased speed, 0..=1, and how much of a rush it is.
+    pub flow: [f32; BUNDLES],
+    pub rush: [f32; BUNDLES],
     /// Colour of each bundle where a device holds it, and of loose strands.
     pub ink: [Ink; BUNDLES],
     pub loose: Ink,
@@ -30,7 +33,8 @@ pub struct Uniforms {
     pub leave: [f32; BUNDLES],
     /// Drift clock, an angle.
     pub tau: f32,
-    pub slack: f32,
+    /// How loosely each bundle hangs: 1 at rest, 0 taut.
+    pub slack: [f32; BUNDLES],
     /// Top and bottom edge of the stage.
     pub stage: [f32; 2],
 }
@@ -45,6 +49,8 @@ impl Default for Uniforms {
             cut: [0.0; BUNDLES],
             lit: [0.0; BUNDLES],
             hot: [0.0; BUNDLES],
+            flow: [0.0; BUNDLES],
+            rush: [0.0; BUNDLES],
             ink: [LOOSE; BUNDLES],
             loose: LOOSE,
             wave: [-1.0; BUNDLES],
@@ -54,7 +60,7 @@ impl Default for Uniforms {
             free: [1.0; BUNDLES],
             leave: [0.0; BUNDLES],
             tau: 0.0,
-            slack: 1.0,
+            slack: [1.0; BUNDLES],
             stage: [0.0; 2],
         }
     }
