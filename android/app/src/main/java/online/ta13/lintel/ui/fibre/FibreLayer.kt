@@ -41,7 +41,7 @@ fun FibreLayer(state: FibreState, modifier: Modifier = Modifier) {
     }
     DisposableEffect(gl) { onDispose { gl?.close() } }
     LaunchedEffect(owner, gl) {
-        val screen = Screen(view, window.takeIf { gl != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R })
+        val screen = Screen(view, window.takeIf { gl != null })
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { drive(state, screen, gl) }
     }
     if (gl != null) FibreSurface(gl, modifier) else FibreCanvas(state, modifier)
@@ -110,7 +110,10 @@ private class Screen(private val view: View, private val window: Window?) {
         wish = FramePace.wish(same.map { it.refreshRate })
     }
 
-    /** Before Android 11 only a window can ask, not a surface. */
+    /**
+     * The window asks as well as the surface: before Android 11 only it can, and
+     * ColorOS holds a window that does not at 60, whatever its surfaces want.
+     */
     fun ask(fps: Float) {
         if (window == null || asked == fps) return
         asked = fps
