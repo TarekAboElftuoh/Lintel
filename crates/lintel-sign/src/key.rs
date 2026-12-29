@@ -48,7 +48,10 @@ pub fn open(file: &Path, passphrase: &str) -> Result<Zeroizing<[u8; 32]>, String
         return Err(format!("{} is not a Lintel key", file.display()));
     }
     let sealed = std::fs::read(file).map_err(|e| e.to_string())?;
-    let plain = open_with_passphrase(passphrase, &sealed).map_err(|_| "wrong passphrase, or a damaged key file")?;
+    let plain = open_with_passphrase(passphrase, &sealed).map_err(|e| match e.kind() {
+        std::io::ErrorKind::Unsupported => e.to_string(),
+        _ => "wrong passphrase, or a damaged key file".into(),
+    })?;
     let mut seed = Zeroizing::new([0; 32]);
     if plain.len() != seed.len() {
         return Err(format!("{} is not a Lintel key", file.display()));

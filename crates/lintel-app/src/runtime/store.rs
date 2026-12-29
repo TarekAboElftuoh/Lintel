@@ -88,13 +88,6 @@ pub struct IdentityStore {
 }
 
 impl IdentityStore {
-    pub fn default_path() -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("Lintel").join("vault.dpapi")
-    }
-
     /// Creates a new identity only when no vault file exists. A vault that
     /// cannot be read, unwrapped or parsed is an error and stays untouched.
     pub fn load_or_create(path: PathBuf) -> io::Result<Self> {

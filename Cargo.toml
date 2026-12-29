@@ -4,7 +4,7 @@ members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal"
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 publish = false
 
@@ -24,6 +24,19 @@ opt-level = "s"
 [profile.release-android]
 inherits = "release"
 lto = "off"
+
+# The passphrase KDF: unoptimized it takes many seconds, also in tests.
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.blake2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 # The record ciphers.
 [profile.release.package.aes]

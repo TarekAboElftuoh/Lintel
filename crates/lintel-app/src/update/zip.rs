@@ -5,6 +5,8 @@ const END: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
 const ENTRY: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
 const LOCAL: [u8; 4] = [0x50, 0x4b, 0x03, 0x04];
 const END_LEN: usize = 22;
+const ENTRY_LEN: usize = 46;
+const LOCAL_LEN: usize = 30;
 const MAX_COMMENT: usize = 0xffff;
 
 fn part(bytes: &[u8], at: usize, len: usize) -> Option<&[u8]> {
@@ -24,22 +26,26 @@ pub fn extract(zip: &[u8], name: &str, size: u64) -> Option<Vec<u8>> {
     let size = usize::try_from(size).ok()?;
     let last = zip.len().checked_sub(END_LEN)?;
     let end = (last.saturating_sub(MAX_COMMENT)..=last).rev().find(|at| part(zip, *at, 4) == Some(&END[..]))?;
-    let mut at = u32_at(zip, end + 16)?;
-    for _ in 0..u16_at(zip, end + 10)? {
-        if part(zip, at, 4)? != ENTRY {
+    let tail = part(zip, end, END_LEN)?;
+    let mut at = u32_at(tail, 16)?;
+    for _ in 0..u16_at(tail, 10)? {
+        // Offsets come from the file: inside a fixed-size header they cannot overflow.
+        let entry = part(zip, at, ENTRY_LEN)?;
+        if entry[..4] != ENTRY {
             return None;
         }
-        let [method, packed, full] = [u16_at(zip, at + 10)?, u32_at(zip, at + 20)?, u32_at(zip, at + 24)?];
-        let [names, extra, comment] = [u16_at(zip, at + 28)?, u16_at(zip, at + 30)?, u16_at(zip, at + 32)?];
-        if part(zip, at + 46, names)? == name.as_bytes() {
+        let [method, packed, full] = [u16_at(entry, 10)?, u32_at(entry, 20)?, u32_at(entry, 24)?];
+        let [names, extra, comment] = [u16_at(entry, 28)?, u16_at(entry, 30)?, u16_at(entry, 32)?];
+        if part(zip, at.checked_add(ENTRY_LEN)?, names)? == name.as_bytes() {
             if full != size {
                 return None;
             }
-            let local = u32_at(zip, at + 42)?;
-            if part(zip, local, 4)? != LOCAL {
+            let local = u32_at(entry, 42)?;
+            let head = part(zip, local, LOCAL_LEN)?;
+            if head[..4] != LOCAL {
                 return None;
             }
-            let data = local + 30 + u16_at(zip, local + 26)? + u16_at(zip, local + 28)?;
+            let data = local.checked_add(LOCAL_LEN)?.checked_add(u16_at(head, 26)?)?.checked_add(u16_at(head, 28)?)?;
             let data = part(zip, data, packed)?;
             return match method {
                 0 => Some(data.to_vec()),
@@ -48,7 +54,7 @@ pub fn extract(zip: &[u8], name: &str, size: u64) -> Option<Vec<u8>> {
             }
             .filter(|out| out.len() == size);
         }
-        at = at.checked_add(46 + names + extra + comment)?;
+        at = at.checked_add(ENTRY_LEN + names + extra + comment)?;
     }
     None
 }

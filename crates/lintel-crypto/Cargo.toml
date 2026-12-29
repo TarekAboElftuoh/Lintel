@@ -12,6 +12,10 @@ zeroize.workspace = true
 # Pure-Rust resolver only: no C compiler, no `ring`.
 snow = "0.10.3"
 subtle = "2.6"
+# Passphrase keys (vault and release key).
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+# Argon2's inner hash: listed only so that its state is wiped too.
+blake2 = { version = "0.11", default-features = false, features = ["zeroize"] }
 # `pure` skips the C and assembly backends.
 blake3 = { version = "1.8", features = ["pure", "zeroize"] }
 rand = { version = "0.10", default-features = false, features = ["sys_rng"] }

@@ -1,42 +1,47 @@
-//! Passphrase-protected portable vault encryption (D3): ChaCha20-Poly1305 with
-//! iterated BLAKE3 key derivation, fresh 32-byte random salt per save, and zeroized keys.
+//! Passphrase-protected sealing (D3, D4): ChaCha20-Poly1305 under an Argon2id key,
+//! fresh 32-byte random salt per save, and wiped key and work memory.
 //! Plaintext vaults are never accepted or written.
 
 use std::io;
 
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use snow::params::CipherChoice;
 use zeroize::Zeroizing;
 
 use crate::resolver::zeroizing;
 use crate::secret::Secret;
 
-/// Magic header identifying a passphrase-protected portable vault (`v1`).
-pub const MAGIC: &[u8; 5] = b"LNTP\x01";
+/// Marks a passphrase-protected blob of any format version.
+const FAMILY: &[u8; 4] = b"LNTP";
+/// Format `v2`: Argon2id with the parameters below. They belong to the version
+/// and are never read from the file. `v1` (iterated BLAKE3) was never released.
+pub const MAGIC: &[u8; 5] = b"LNTP\x02";
 const SALT_LEN: usize = 32;
 const TAG_LEN: usize = 16;
 const HEADER_LEN: usize = MAGIC.len() + SALT_LEN;
-const CONTEXT: &str = "Lintel-Portable-Vault-v1";
+// RFC 9106, second recommended profile: 64 MiB, 3 passes, 4 lanes.
+const MEMORY_KIB: u32 = 64 * 1024;
+const PASSES: u32 = 3;
+const LANES: u32 = 4;
 
-#[cfg(test)]
-const KDF_ROUNDS: u32 = 1_000;
-#[cfg(not(test))]
-const KDF_ROUNDS: u32 = 200_000;
-
-/// True when `data` begins with the portable passphrase vault magic header.
+/// True when `data` is a passphrase blob, of a known version or not.
 pub fn is_passphrase_blob(data: &[u8]) -> bool {
-    data.starts_with(MAGIC)
+    data.starts_with(FAMILY)
 }
 
-fn derive_key(passphrase: &str, salt: &[u8; SALT_LEN]) -> Secret<32> {
-    let mut seed = Zeroizing::new(Vec::with_capacity(passphrase.len() + salt.len()));
-    seed.extend_from_slice(passphrase.as_bytes());
-    seed.extend_from_slice(salt);
-    let mut cur = Zeroizing::new(blake3::derive_key(CONTEXT, &seed));
-    for _ in 0..KDF_ROUNDS {
-        let next = blake3::keyed_hash(&cur, salt);
-        cur.copy_from_slice(next.as_bytes());
-    }
-    Secret::take_from(&mut cur)
+fn derive_key(passphrase: &str, salt: &[u8; SALT_LEN]) -> io::Result<Secret<32>> {
+    let failed = |e: argon2::Error| io::Error::other(format!("argon2id: {e}"));
+    let params = Params::new(MEMORY_KIB, PASSES, LANES, Some(32)).map_err(failed)?;
+    // Allocated here so that it can be wiped, and so that no memory is an error.
+    let mut work = Zeroizing::new(Vec::new());
+    work.try_reserve_exact(params.block_count())
+        .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    work.resize(params.block_count(), Block::default());
+    let mut key = Zeroizing::new([0u8; 32]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(passphrase.as_bytes(), salt, &mut key[..], &mut work[..])
+        .map_err(failed)?;
+    Ok(Secret::take_from(&mut key))
 }
 
 /// Seals `plain` with a non-empty `passphrase` and a fresh random 32-byte salt.
@@ -48,7 +53,7 @@ pub fn seal_with_passphrase(passphrase: &str, plain: &[u8]) -> io::Result<Vec<u8
         ));
     }
     let salt = Secret::<SALT_LEN>::random().map_err(|e| io::Error::other(e.to_string()))?;
-    let key = derive_key(passphrase, salt.expose());
+    let key = derive_key(passphrase, salt.expose())?;
     let mut cipher = zeroizing()
         .resolve_cipher(&CipherChoice::ChaChaPoly)
         .ok_or_else(|| io::Error::other("chacha unavailable"))?;
@@ -67,7 +72,13 @@ pub fn seal_with_passphrase(passphrase: &str, plain: &[u8]) -> io::Result<Vec<u8
 
 /// Opens a passphrase-protected vault blob; fails on wrong passphrase or tampering.
 pub fn open_with_passphrase(passphrase: &str, sealed: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
-    if passphrase.is_empty() || !is_passphrase_blob(sealed) || sealed.len() < HEADER_LEN + TAG_LEN {
+    if is_passphrase_blob(sealed) && sealed.get(FAMILY.len()).is_some_and(|v| *v != MAGIC[4]) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unsupported passphrase vault format version",
+        ));
+    }
+    if passphrase.is_empty() || !sealed.starts_with(MAGIC) || sealed.len() < HEADER_LEN + TAG_LEN {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid portable vault",
@@ -78,7 +89,7 @@ pub fn open_with_passphrase(passphrase: &str, sealed: &[u8]) -> io::Result<Zeroi
     let aad = &sealed[..HEADER_LEN];
     let body = &sealed[HEADER_LEN..];
 
-    let key = derive_key(passphrase, &salt);
+    let key = derive_key(passphrase, &salt)?;
     let mut cipher = zeroizing()
         .resolve_cipher(&CipherChoice::ChaChaPoly)
         .ok_or_else(|| io::Error::other("chacha unavailable"))?;
@@ -111,5 +122,34 @@ mod tests {
         let last = tampered.len() - 1;
         tampered[last] ^= 0x01;
         assert!(open_with_passphrase("correct-horse-battery", &tampered).is_err());
+
+        let mut salted = sealed.clone();
+        salted[MAGIC.len()] ^= 0x01;
+        assert!(open_with_passphrase("correct-horse-battery", &salted).is_err());
+        for cut in [0, 4, MAGIC.len(), HEADER_LEN, HEADER_LEN + TAG_LEN - 1] {
+            assert!(open_with_passphrase("correct-horse-battery", &sealed[..cut]).is_err());
+        }
+    }
+
+    #[test]
+    fn other_format_versions_are_named_as_such() {
+        for version in [0x01, 0x03] {
+            let mut old = seal_with_passphrase("correct-horse-battery", b"x").unwrap();
+            old[4] = version;
+            assert!(is_passphrase_blob(&old), "must never be taken for a DPAPI blob");
+            let err = open_with_passphrase("correct-horse-battery", &old).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        }
+    }
+
+    #[test]
+    fn the_key_is_argon2id_with_the_stated_parameters() {
+        let salt = [7u8; SALT_LEN];
+        let params = Params::new(65_536, 3, 4, Some(32)).unwrap();
+        let mut expected = [0u8; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(b"correct-horse-battery", &salt, &mut expected)
+            .unwrap();
+        assert_eq!(derive_key("correct-horse-battery", &salt).unwrap().expose(), &expected);
     }
 }

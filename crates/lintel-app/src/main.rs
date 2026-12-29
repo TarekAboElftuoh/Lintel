@@ -107,7 +107,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .unwrap_or_default();
         Rc::new(RefCell::new(Box::new(MockPort::in_state(state))))
     } else {
-        Rc::new(RefCell::new(Box::new(LivePort::start_with_app_paths(app_paths, notify))))
+        Rc::new(RefCell::new(Box::new(LivePort::start_with_app_paths(app_paths, notify).map_err(|e| format!("runtime: {e}"))?)))
     };
     if !cli.send_paths.is_empty() {
         port.borrow_mut().command(Command::AddFiles(cli.send_paths.clone()));

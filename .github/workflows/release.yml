@@ -22,9 +22,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $tag = $env:GITHUB_REF_NAME.TrimStart('v')
           $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if ($tag -ne $ver) { throw "Tag v$tag != workspace version $ver" }
+      - name: Refuse a release without both update keys
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          foreach ($name in 'current.pub', 'next.pub') {
+            # Raw bytes: Get-Content would silently drop a byte order mark.
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "crates/lintel-update/keys/$name"))
+            $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+            if ($text -notmatch '\A[0-9a-fA-F]{64}(\r?\n)?\z') { throw "$name must hold 64 hex digits, no BOM (found 'unset' or malformed)" }
+          }
       - name: Setup Rust GNU toolchain
         shell: pwsh
         run: |
@@ -55,7 +65,7 @@ jobs:
       - name: Package standard exe & Portable zip (D3)
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v0.0.0-dev" }
+          $tag = if ($env:GITHUB_REF_NAME.StartsWith("v")) { $env:GITHUB_REF_NAME } else { "v0.0.0-dev" }
           New-Item -ItemType Directory -Force dist, stage-portable | Out-Null
           $exe = "target/release/lintel-app.exe"
           Copy-Item $exe "dist/Lintel-$tag-windows-x64.exe"
@@ -172,6 +182,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --draft --verify-tag --generate-notes \
             --notes "Draft release. Sign manifest.json locally with Ed25519 (D4) before publishing. Note: Android release key (D2) requires one uninstall from v1.0.0 debug APK; Windows exe is unsigned (D8)."
