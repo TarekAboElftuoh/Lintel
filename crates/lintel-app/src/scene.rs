@@ -28,20 +28,27 @@ impl Rect {
     }
 }
 
+/// Devices the stage can show at once.
+pub const PLACES: usize = 3;
+
 /// Where the stage and its nodes are in the frame being drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
     pub top: f32,
     pub height: f32,
-    /// Circle centre each bundle runs to.
-    pub nodes: [[f32; 2]; 4],
-    /// Real devices on the stage. Bundles past them stay dark.
-    pub devices: usize,
-    /// The bundle of the chosen (or aimed at) device.
+    /// Circle centres of the three places.
+    pub nodes: [[f32; 2]; PLACES],
+    /// Widths of the names beside them, 0 where none shows.
+    pub names: [f32; PLACES],
+    /// Places with a connected device. Only a connection holds fibres.
+    pub tied: [bool; PLACES],
+    /// The place of a transfer's device.
+    pub peer: usize,
+    /// The place of the chosen (or aimed at) device.
     pub lit: Option<usize>,
 }
 
-/// While true, bundles fan out to every device instead of gathering on one.
+/// While true, bundles are shared out among devices instead of meeting on one.
 pub fn fans_out(state: State) -> bool {
     matches!(state, State::Idle | State::Held | State::Pairing)
 }
@@ -89,17 +96,29 @@ impl Scene {
         self.devices[index] = rect;
     }
 
+    /// The place that holds a bundle. One device gets all four, more devices
+    /// take turns, and with none connected every bundle is adrift.
+    pub fn holder(&self, bundle: usize) -> Option<usize> {
+        if !fans_out(self.state) {
+            return Some(self.view.peer.min(PLACES - 1));
+        }
+        let tied = || (0..PLACES).filter(|&slot| self.view.tied[slot]);
+        tied().nth(bundle % tied().count().max(1))
+    }
+
     /// Whether bundle `i` leads to something real right now.
     pub fn carries(&self, bundle: usize) -> bool {
-        if fans_out(self.state) { bundle < self.view.devices } else { self.level[bundle] > 0.0 }
+        if fans_out(self.state) { self.holder(bundle).is_some() } else { self.level[bundle] > 0.0 }
     }
 
     pub fn place(&mut self, at: &FibreLayout) {
         self.view = View {
             top: at.top,
             height: at.height,
-            nodes: [[at.x0, at.y0], [at.x1, at.y1], [at.x2, at.y2], [at.x3, at.y3]],
-            devices: usize::try_from(at.devices).unwrap_or(0),
+            nodes: [[at.x0, at.y0], [at.x1, at.y1], [at.x2, at.y2]],
+            names: [at.name0, at.name1, at.name2],
+            tied: [at.tied0, at.tied1, at.tied2],
+            peer: usize::try_from(at.peer).unwrap_or(0),
             lit: usize::try_from(at.lit).ok(),
         };
         self.calm = Rect {
@@ -122,15 +141,8 @@ impl Scene {
             let moving = matches!(state, State::Active | State::Degraded);
             self.speed[i] = if moving { route.bytes_per_sec() } else { 0 };
             self.level[i] = match state {
-                State::Idle | State::Held => 1.0,
+                State::Idle | State::Held | State::Pairing => 1.0,
                 State::Failed => if route.severed { 1.0 } else { 0.0 },
-                State::Pairing => {
-                    if i == 0 {
-                        0.5
-                    } else {
-                        0.16
-                    }
-                }
                 // No link, no fibre: a route that is not there is not drawn.
                 _ if !route.present() => 0.0,
                 State::Waiting | State::Verifying => 0.5,
@@ -186,8 +198,14 @@ mod tests {
         }
         scene.update(&MockPort::in_state(State::Idle).snapshot(), true);
         assert!((0..4).all(|i| !scene.carries(i)));
-        scene.view.devices = 1;
-        assert!(scene.carries(0) && !scene.carries(1));
+        // The first device gets every fibre, wherever it is; more share them.
+        scene.view.tied = [false, true, false];
+        assert_eq!([0, 1, 2, 3].map(|i| scene.holder(i)), [Some(1); 4]);
+        scene.view.tied = [true, false, true];
+        assert_eq!([0, 1, 2, 3].map(|i| scene.holder(i)), [Some(0), Some(2), Some(0), Some(2)]);
+        // A transfer gathers them on its own device.
+        scene.update(&MockPort::in_state(State::Active).snapshot(), true);
+        assert_eq!([0, 1, 2, 3].map(|i| scene.holder(i)), [Some(0); 4]);
     }
 
     #[test]

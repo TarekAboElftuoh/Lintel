@@ -1,4 +1,4 @@
-//! Unit tests for Row C `Light` state transitions and idle stillness.
+//! Unit tests for `Light`: light, waves, breaks and gathering.
 
 use super::state::{Light, SEVERED_GAP_TARGET, flow_from_bps};
 use crate::port::State;
@@ -8,41 +8,6 @@ fn new_light() -> Light {
     let mut light = Light::new();
     light.set_reduced_motion(false);
     light
-}
-
-#[test]
-fn idle_draws_zero_frames() {
-    let mut light = new_light();
-    let mut scene = Scene {
-        view: View { lit: Some(0), devices: 4, ..View::default() },
-        ..Scene::default()
-    };
-    assert!(!light.step_dt(&scene, 1100.0, 720.0, 0.016));
-    assert!(!light.needs_frame());
-    // Repeated idle ticks stay completely still.
-    assert!(!light.step_dt(&scene, 1100.0, 720.0, 0.016));
-    assert!(!light.needs_frame());
-    // Idle chosen bundle is 100%, others 24% (blueprint 1.4).
-    assert_eq!(light.uniforms().lit, [1.0, 0.24, 0.24, 0.24]);
-
-    // Choosing another device moves the light there, then it is still again.
-    scene.view.lit = Some(2);
-    let mut steps = 0;
-    while light.step_dt(&scene, 1100.0, 720.0, 0.05) {
-        steps += 1;
-        assert!(steps < 80, "a new choice must settle");
-    }
-    assert_eq!(light.uniforms().lit, [0.24, 0.24, 1.0, 0.24]);
-    // With no device chosen, nothing is lit.
-    scene.view.lit = None;
-    while light.step_dt(&scene, 1100.0, 720.0, 0.05) {}
-    assert_eq!(light.uniforms().lit, [0.24; 4]);
-    // No device, no light, and no wave towards one either.
-    scene.view.devices = 0;
-    scene.waves = [1; 4];
-    while light.step_dt(&scene, 1100.0, 720.0, 0.05) {}
-    assert_eq!(light.uniforms().lit, [0.0; 4]);
-    assert_eq!(light.uniforms().wave, [-1.0; 4]);
 }
 
 #[test]
@@ -103,7 +68,7 @@ fn severed_route_opens_gap_and_stops_pulses() {
 #[test]
 fn single_light_wave_decays_and_never_loops() {
     let mut light = new_light();
-    let mut scene = Scene { view: View { devices: 4, ..View::default() }, ..Scene::default() };
+    let mut scene = Scene { view: View { tied: [true; 3], ..View::default() }, ..Scene::default() };
     assert!(!light.step_dt(&scene, 1100.0, 720.0, 0.016));
 
     // Trigger wave on bundle 0.
@@ -127,7 +92,7 @@ fn single_light_wave_decays_and_never_loops() {
 #[test]
 fn drag_gather_converges_and_releases_to_idle() {
     let mut light = new_light();
-    let mut scene = Scene { view: View { devices: 4, ..View::default() }, ..Scene::default() };
+    let mut scene = Scene { view: View { tied: [true; 3], ..View::default() }, ..Scene::default() };
     light.step_dt(&scene, 1100.0, 720.0, 0.016);
 
     // Pointer enters with held file.
@@ -137,12 +102,12 @@ fn drag_gather_converges_and_releases_to_idle() {
     for _ in 0..40 {
         light.step_dt(&scene, 1100.0, 720.0, 0.05);
     }
-    // A held file that rests is still too.
+    // A held file that rests needs no fast frames.
     assert!(!light.needs_frame());
     assert!(light.uniforms().pull[2] > 0.95);
     assert!((light.uniforms().pull[0] - 420.0).abs() < 1.0);
 
-    // Drag leaves: releases at 8/s and returns to zero-frame stillness.
+    // Drag leaves: releases at 8/s and returns to the slow drift.
     scene.state = State::Idle;
     scene.gather = None;
     let mut steps = 0;
@@ -173,7 +138,7 @@ fn reduced_motion_jumps_and_never_animates() {
         ..Scene::default()
     };
     assert!(!light.step_dt(&scene, 1100.0, 720.0, 0.05));
-    assert!(!light.needs_frame());
+    assert!(!light.needs_frame() && !light.drifts());
     assert_eq!(light.uniforms().cut[1], SEVERED_GAP_TARGET);
     assert_eq!(light.uniforms().hot[0], 0.0);
     assert_eq!(light.uniforms().wave[0], -1.0);

@@ -112,6 +112,8 @@ export component QuietButton inherits Rectangle {
     in property <string> text;
     in property <string> name: root.text;
     in property <color> hover-tint: Theme.text;
+    // Set for the one action in a row that adds something.
+    in property <bool> accent;
     in property <length> side: root.text == "" ? 12px : 16px;
     callback clicked();
 
@@ -137,7 +139,7 @@ export component QuietButton inherits Rectangle {
         Icon {
             layout-order: Theme.rtl ? 2 : 1;
             commands: root.icon;
-            tint: root.ink;
+            tint: root.accent ? Theme.main : root.ink;
         }
         if root.text != "": Text {
             layout-order: Theme.rtl ? 1 : 2;

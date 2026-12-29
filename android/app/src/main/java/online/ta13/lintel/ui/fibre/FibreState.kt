@@ -8,29 +8,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
 
-/** Four transport bundles in protocol order (blueprint §1.3). */
-enum class RouteKind(val index: Int) {
-    WIFI(0),
-    USB(1),
-    DIRECT(2),
-    BLUETOOTH(3),
-}
-
-/** Per-bundle live draw state; mutated off-composition and read only in Canvas draw. */
-class BundleState(val kind: RouteKind) {
-    var targetOpacity: Float = 0f
-    var opacity: Float = 0f
-    var flow: Float = 0f
-    /** How white-hot the packets run; follows [flow]. */
-    var hot: Float = 0f
-    var phase: Float = 0.2f + kind.index * 0.5f
-    var severed: Boolean = false
-    var severGap: Float = 0f
-    var danger: Float = 0f
-    /** Light front along the strand, negative while there is none. */
-    var wave: Float = -1f
-}
-
 /**
  * Optical fibre simulation, step for step the approved prototype's `Light`.
  * [frame] is read in placement and draw only, so nothing recomposes.
@@ -41,9 +18,17 @@ class FibreState {
     var receiving: Boolean = false
     var reducedMotion: Boolean = false
 
-    /** Current end points: nodes and strands both sit here, so they never part. */
-    val endX = FloatArray(BUNDLES)
-    val endY = FloatArray(BUNDLES)
+    /** Current places of the devices: nodes and strands both follow them, so they never part. */
+    val nodeX = FloatArray(FibreTether.PLACES)
+    val nodeY = FloatArray(FibreTether.PLACES)
+    val tether = FibreTether()
+
+    /** Drift clock, an angle. */
+    var tau = 0f
+        private set
+
+    /** Text to dim around: the words, the speed, then each device's name. */
+    val zones = FloatArray((2 + FibreTether.PLACES) * QuietZones.SIZE)
     var sourceX = 0f
         private set
     var sourceY = 0f
@@ -86,6 +71,25 @@ class FibreState {
     var isBusy: Boolean = false
         private set
 
+    /** True while strands only drift: a few frames a second are enough. */
+    val isDrifting: Boolean
+        get() = !reducedMotion && spec != null && bundles.any { it.opacity > 0f }
+
+    /** Back on screen, perhaps with another motion setting. */
+    fun resume(reduced: Boolean) {
+        reducedMotion = reduced
+        isBusy = true
+    }
+
+    fun quiet(zone: Int, left: Float, top: Float, right: Float, bottom: Float, margin: Float) {
+        val at = zone * QuietZones.SIZE
+        zones[at] = left
+        zones[at + 1] = top
+        zones[at + 2] = right
+        zones[at + 3] = bottom
+        zones[at + 4] = margin
+    }
+
     fun wake() {
         isBusy = true
         wakeToken++
@@ -103,8 +107,8 @@ class FibreState {
     }
 
     private fun jumpToTargets() {
-        targets.x.copyInto(endX)
-        targets.y.copyInto(endY)
+        targets.x.copyInto(nodeX)
+        targets.y.copyInto(nodeY)
         sourceX = targets.sourceX
         sourceY = targets.sourceY
     }
@@ -112,7 +116,10 @@ class FibreState {
     /** Triggers a single non-looping light wave (740 ms front, about 1.2 s with its tail). */
     fun triggerWave(only: RouteKind? = null) {
         if (reducedMotion) return
-        for (b in bundles) if (only == null || b.kind == only) b.wave = 0f
+        for (b in bundles) {
+            // Light runs to a device; with none there is nowhere to run.
+            if ((only == null || b.kind == only) && tether.free[b.kind.index] < 1f) b.wave = 0f
+        }
         wake()
     }
 
@@ -152,10 +159,13 @@ class FibreState {
             return now + (to - now) * (1f - exp(-rate * dt))
         }
 
-        for (i in 0 until BUNDLES) {
-            endX[i] = go(endX[i], targets.x[i], END_RATE, 0.3f)
-            endY[i] = go(endY[i], targets.y[i], END_RATE, 0.3f)
+        for (i in nodeX.indices) {
+            nodeX[i] = go(nodeX[i], targets.x[i], END_RATE, 0.3f)
+            nodeY[i] = go(nodeY[i], targets.y[i], END_RATE, 0.3f)
         }
+        // All of a bundle attached: one front of light says so.
+        val moving = tether.step(nodeX, nodeY, spec?.density ?: 1f, dt, reducedMotion) { bundles[it].wave = 0f }
+        busy = busy || moving
         sourceX = go(sourceX, targets.sourceX, END_RATE, 0.3f)
         sourceY = go(sourceY, targets.sourceY, END_RATE, 0.3f)
         if (gatherActive) {
@@ -163,7 +173,8 @@ class FibreState {
             gatherY = go(gatherY, toY, GATHER_RATE, 0.3f)
         }
         gatherStrength = go(gatherStrength, if (gatherActive) 1f else 0f, RELEASE_RATE)
-        if (busy) shapeVersion++
+        if (!reducedMotion) tau = (tau + dt * TURN / DRIFT_ROUND_SECS) % TURN
+        shapeVersion++
 
         for (b in bundles) {
             val flowing = b.flow > 0f && !b.severed && !reducedMotion
@@ -204,8 +215,10 @@ class FibreState {
         const val GATHER_RATE = 14f
         const val RELEASE_RATE = 8f
         const val PHASE_WRAP = 4096f
-        const val CALM_OPACITY = 0.05f
-        const val CALM_MARGIN = 110f
+        private const val TURN = 6.2831855f
+        /** One round of the drift clock; every cycle is a whole fraction of it. */
+        private const val DRIFT_ROUND_SECS = 600f
+        const val OPACITY_FREE = 0.62f
         const val OPACITY_UNCHOSEN = 0.24f
         const val OPACITY_SPARE = 0.16f
         const val OPACITY_STILL = 0.50f

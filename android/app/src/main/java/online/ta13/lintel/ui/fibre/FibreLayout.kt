@@ -16,38 +16,34 @@ data class StageSpec(
     val tall: Boolean,
     val rtl: Boolean,
     val live: Boolean,
-    /** Places in use: up to three devices and "new device". */
+    /** Devices on the stage, none to three. */
     val places: Int,
 )
 
-/** End points of the four bundles plus their shared source. */
+/** Where the three places are, plus the shared source of the strands. */
 class FibreTargets {
-    val x = FloatArray(FibreState.BUNDLES)
-    val y = FloatArray(FibreState.BUNDLES)
+    val x = FloatArray(FibreTether.PLACES)
+    val y = FloatArray(FibreTether.PLACES)
     var sourceX = 0f
     var sourceY = 0f
     var spread = 0f
 
     fun set(s: StageSpec) {
         val dp = s.density
-        for (i in x.indices) {
-            // A bundle with no device of its own runs to "new device".
-            val slot = i.coerceAtMost(s.places - 1)
+        for (slot in x.indices) {
+            // An empty place waits where its device will come up, so nothing slides in.
+            val places = maxOf(s.places, slot + 1)
+            val off = slot - (places - 1) / 2f
             if (s.tall) {
-                val centre = (s.places - 1) / 2f
-                val fan = if (s.places == 4) 0.86f - slot * 0.24f else 0.5f + (centre - slot) * 0.24f
-                x[i] = if (s.live) s.width * 0.5f + (i - 1.5f) * 3f * dp else s.width * fan
-                y[i] = s.top + NODE_LINE * dp + if (s.live) 0f else (slot % 2) * 38f * dp
+                x[slot] = s.width * if (s.live) 0.5f else 0.5f - off * fan(places)
+                y[slot] = s.top + NODE_LINE * dp +
+                    if (!s.live && places == FibreTether.PLACES) (slot % 2) * STAGGER * dp else 0f
             } else {
                 val column = (s.width * 0.2f).coerceIn(150f * dp, 232f * dp)
-                x[i] = if (s.live) column else column + s.width * COLUMN_SHIFT[slot]
-                y[i] = if (s.live) {
-                    s.top + s.height * 0.4f + (i - 1.5f) * 3f * dp
-                } else {
-                    s.top + s.height * (0.505f + (slot - (s.places - 1) / 2f) * 0.25f)
-                }
+                x[slot] = if (s.live) column else column + s.width * COLUMN_SHIFT[slot]
+                y[slot] = s.top + s.height * if (s.live) 0.4f else 0.505f + off * 0.25f
             }
-            x[i] = s.left + if (s.rtl) x[i] else s.width - x[i]
+            x[slot] = s.left + if (s.rtl) x[slot] else s.width - x[slot]
         }
         if (s.tall) {
             sourceX = s.left + s.width * 0.5f
@@ -60,9 +56,13 @@ class FibreTargets {
         }
     }
 
-    private companion object {
-        /** Lower edge of the circles, below the top of the stage. */
-        const val NODE_LINE = 84f
-        val COLUMN_SHIFT = floatArrayOf(0f, 0.05f, 0.03f, -0.02f)
+    companion object {
+        /** Lower edge of the circles, below the top of the stage: two lines of text fit above. */
+        private const val NODE_LINE = 106f
+        private const val STAGGER = 38f
+        private val COLUMN_SHIFT = floatArrayOf(0f, 0.05f, 0.03f)
+
+        /** Distance between neighbours on a phone, as a share of the width. */
+        fun fan(places: Int): Float = if (places <= 2) 0.42f else 0.3f
     }
 }

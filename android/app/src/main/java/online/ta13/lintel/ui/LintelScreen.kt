@@ -44,7 +44,6 @@ fun LintelScreen(
         val expandPx = with(LocalDensity.current) { LintelSize.DropExpand.toPx() }
 
         val peerBounds = remember { mutableStateMapOf<String, Rect>() }
-        var calmRect by remember { mutableStateOf(Rect.Zero) }
         var dragItem by remember { mutableStateOf<TrayItem?>(null) }
         var dragPos by remember { mutableStateOf(Offset.Zero) }
         var aimedPeer by remember { mutableStateOf<PeerDevice?>(null) }
@@ -88,7 +87,7 @@ fun LintelScreen(
             val sideDock = wide && maxHeight < 520.dp
             val screen = maxWidth
             val dockMax = maxHeight * 0.6f
-            FibreCanvas(state = fibreState, calmRect = calmRect, modifier = Modifier.fillMaxSize())
+            FibreCanvas(state = fibreState, modifier = Modifier.fillMaxSize())
 
             val stage: @Composable (Modifier) -> Unit = { place ->
                 Stage(
@@ -100,7 +99,6 @@ fun LintelScreen(
                     held = dragItem != null || ui.phase == TransferPhase.Held,
                     actions = actions,
                     onPeerBounds = { id, r -> peerBounds[id] = r },
-                    onCalmRect = { calmRect = it },
                     modifier = place,
                 )
             }
@@ -110,7 +108,7 @@ fun LintelScreen(
                     .safeDrawingPadding()
                     .semantics { if (sheetOpen) hideFromAccessibility() },
             ) {
-                TopBar(ui.lang, wide, actions)
+                TopBar(ui, screen, actions)
                 if (sideDock) {
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         stage(Modifier.weight(1.3f))

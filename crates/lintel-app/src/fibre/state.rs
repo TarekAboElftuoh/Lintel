@@ -1,9 +1,12 @@
 //! Animation state advanced from the shared `Scene`. Rates and layout come
-//! from the approved prototype; nothing here moves without a cause.
+//! from the approved prototype. Light moves only with a cause; the strands
+//! themselves always drift a little, unless motion is reduced.
 
 use std::time::Instant;
 
 use super::shader::BUNDLES;
+use super::tether::{Tether, drift};
+use super::uniforms::Uniforms;
 use crate::port::State;
 use crate::scene::{Scene, fans_out};
 
@@ -23,60 +26,34 @@ const MAX_DT: f32 = 0.05;
 const EPS: f32 = 0.003;
 /// Phase stays small enough for `fract` in a day-long transfer.
 const PHASE_WRAP: f32 = 4096.0;
-
-/// What one frame draws, in logical pixels.
-#[derive(Clone, Debug)]
-pub struct Uniforms {
-    pub source: [f32; 2],
-    /// Mirrors the picture for left-to-right languages.
-    pub ltr: bool,
-    pub ends: [[f32; 2]; BUNDLES],
-    pub spread: f32,
-    pub phase: [f32; BUNDLES],
-    pub cut: [f32; BUNDLES],
-    pub lit: [f32; BUNDLES],
-    pub hot: [f32; BUNDLES],
-    pub bad: [f32; BUNDLES],
-    /// Front position along the strand; negative while there is none.
-    pub wave: [f32; BUNDLES],
-    pub pull: [f32; 3],
-    /// Headline centre and half extents.
-    pub calm: [f32; 4],
-    /// 1 while receiving: the light runs from the device to here.
-    pub rev: f32,
-}
+/// Strands that no device holds, and those of a device not chosen.
+pub const FREE_LIGHT: f32 = 0.62;
+const UNCHOSEN_LIGHT: f32 = 0.24;
+/// From a circle's centre to its name, and half the height of the two lines.
+const NAME_GAP: f32 = 38.0;
+const NAME_HALF: f32 = 22.0;
 
 pub struct Light {
     uniforms: Uniforms,
+    tether: Tether,
     seen_waves: [u32; BUNDLES],
     reduced_motion: bool,
     initialized: bool,
     moving: bool,
+    drifting: bool,
     last_tick: Option<Instant>,
 }
 
 impl Light {
     pub fn new() -> Self {
         Self {
-            uniforms: Uniforms {
-                source: [0.0; 2],
-                ltr: false,
-                ends: [[0.0; 2]; BUNDLES],
-                spread: 100.0,
-                phase: [0.2, 0.6, 1.1, 1.7],
-                cut: [0.0; BUNDLES],
-                lit: [0.0; BUNDLES],
-                hot: [0.0; BUNDLES],
-                bad: [0.0; BUNDLES],
-                wave: [-1.0; BUNDLES],
-                pull: [0.0; 3],
-                calm: [0.0; 4],
-                rev: 0.0,
-            },
+            uniforms: Uniforms::default(),
+            tether: Tether::default(),
             seen_waves: [0; BUNDLES],
             reduced_motion: false,
             initialized: false,
             moving: false,
+            drifting: false,
             last_tick: None,
         }
     }
@@ -85,9 +62,15 @@ impl Light {
         &self.uniforms
     }
 
-    /// True only while something is still moving; idle draws zero frames.
+    /// True while light or a transition moves: every frame counts.
     pub fn needs_frame(&self) -> bool {
         self.moving
+    }
+
+    /// True while visible strands drift: a few frames a second are enough.
+    /// Always false with reduced motion.
+    pub fn drifts(&self) -> bool {
+        self.drifting
     }
 
     pub fn set_reduced_motion(&mut self, reduced: bool) {
@@ -102,7 +85,7 @@ impl Light {
             .last_tick
             .map_or(0.016, |prev| now.saturating_duration_since(prev).as_secs_f32());
         let active = self.step_dt(scene, width, height, dt);
-        self.last_tick = active.then_some(now);
+        self.last_tick = (active || self.drifting).then_some(now);
         active
     }
 
@@ -114,7 +97,11 @@ impl Light {
         self.initialized = true;
         let mut busy = self.place(scene, width.max(1.0), height.max(1.0), dt, snap);
 
+        busy |= self.tether.step(&mut self.uniforms, scene, dt, snap);
         let u = &mut self.uniforms;
+        if !still {
+            u.tau = drift(u.tau, dt);
+        }
         let mut go = |value: &mut f32, target: f32, rate: f32| {
             if snap {
                 *value = target;
@@ -168,10 +155,11 @@ impl Light {
             }
         }
         self.moving = busy;
+        self.drifting = !still && u.lit.iter().any(|lit| *lit > 0.0);
         busy
     }
 
-    /// Source, spread and ends. The ends follow the nodes, which Slint animates.
+    /// Source, spread and stage; `Tether` places the ends.
     fn place(&mut self, scene: &Scene, w: f32, h: f32, dt: f32, snap: bool) -> bool {
         let u = &mut self.uniforms;
         let view = &scene.view;
@@ -184,11 +172,17 @@ impl Light {
         u.source[0] = source;
         u.ltr = !scene.rtl;
         u.spread = (stage * 0.5).min(w * 0.24);
-        u.ends = view.nodes;
+        u.stage = [top, top + stage];
         u.rev = f32::from(u8::from(scene.receiving));
         let calm = &scene.calm;
         let half = [calm.width * 0.5, calm.height * 0.5];
         u.calm = [calm.x + half[0], calm.y + half[1], half[0], half[1]];
+        // The names sit outwards of their circles.
+        let out = if scene.rtl { -1.0 } else { 1.0 };
+        u.tags = std::array::from_fn(|i| {
+            let ([x, y], half) = (view.nodes[i], view.names[i] * 0.5);
+            [x + out * (NAME_GAP + half), y, half, NAME_HALF]
+        });
         if snap || turned {
             u.source[1] = level;
             return false;
@@ -207,16 +201,17 @@ pub fn flow_from_bps(bytes_per_sec: u64) -> f32 {
 }
 
 fn bundle_light(scene: &Scene, bundle: usize) -> f32 {
-    if !scene.carries(bundle) {
-        return 0.0;
+    if !fans_out(scene.state) {
+        return scene.level[bundle].clamp(0.0, 1.0);
     }
-    if matches!(scene.state, State::Idle | State::Held) {
-        return if scene.view.lit == Some(bundle) { 1.0 } else { 0.24 };
+    match scene.holder(bundle) {
+        None => FREE_LIGHT,
+        held if held == scene.view.lit => 1.0,
+        Some(_) => UNCHOSEN_LIGHT,
     }
-    scene.level[bundle].clamp(0.0, 1.0)
 }
 
-fn approach(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
+pub(super) fn approach(value: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
     let diff = target - *value;
     if diff.abs() <= EPS {
         *value = target;

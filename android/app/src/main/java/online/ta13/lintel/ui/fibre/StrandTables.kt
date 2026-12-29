@@ -1,0 +1,95 @@
+package online.ta13.lintel.ui.fibre
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import online.ta13.lintel.ui.fibre.FibreWeave.Companion.TURN
+import online.ta13.lintel.ui.fibre.FibreWeave.Companion.hash
+import online.ta13.lintel.ui.fibre.FibreWeave.Companion.smooth
+
+/** Everything about a strand that never changes, for one strand budget. */
+internal class StrandTables(val strands: Int) {
+    private val count = FibreState.BUNDLES * strands
+    private fun id(n: Int) = (n / strands) * 64f + n % strands
+
+    val a = FloatArray(count) { hash(id(it)) }
+    val b = FloatArray(count) { hash(id(it) + 71f) }
+    val c = FloatArray(count) { hash(id(it) + 313f) }
+    val d = FloatArray(count) { hash(id(it) + 517f) }
+    /** Distance from the bundle's axis, held and adrift. */
+    val reach = FloatArray(count) { 0.12f + 0.88f * sqrt(b[it]) }
+    val girth = FloatArray(count) { 0.2f + 0.8f * sqrt(b[it]) }
+
+    // Per point along any strand.
+    val mid = line { max(sin(PI.toFloat() * it), 0f) }
+    val env = line { 0.012f + (1f - it).pow(1.35f) * 0.95f + 0.42f * max(sin(PI.toFloat() * it), 0f).pow(1.6f) }
+    val looseEnv = line { 0.35f + 0.65f * sin(PI.toFloat() * it) }
+    val endFade = line { smooth(it / 0.16f) * smooth((1f - it) / 0.16f) }
+    val rippleSin = line { sin(it * 6f) }
+    val rippleCos = line { cos(it * 6f) }
+    val shiverSin = line { sin((it - 0.5f) * 11f) }
+    val shiverCos = line { cos((it - 0.5f) * 11f) }
+
+    // Per point of each strand: the winding, held and adrift.
+    private fun wind(n: Int, t: Float) = a[n] * TURN + t * (2.2f + b[n] * 2.6f) + REST_TWIST + (n / strands) * 1.571f
+    private fun coil(n: Int, t: Float) = a[n] * TURN + t * (2f + b[n] * 2.2f)
+    val windSin = grid { n, t -> sin(wind(n, t)) }
+    val windCos = grid { n, t -> cos(wind(n, t)) }
+    val looseSin = grid { n, t -> sin(coil(n, t)) }
+    val looseCos = grid { n, t -> cos(coil(n, t)) }
+
+    private inline fun line(f: (Float) -> Float) = FloatArray(POINTS) { f(it / (POINTS - 1f)) }
+    private inline fun grid(f: (Int, Float) -> Float) =
+        FloatArray(count * POINTS) { f(it / POINTS, (it % POINTS) / (POINTS - 1f)) }
+
+    companion object {
+        const val POINTS = FibreState.SEGMENTS + 1
+        /** Loose groups that a bundle falls into when it drifts. */
+        const val WISPS = 4
+        private const val REST_TWIST = 0.4f
+    }
+}
+
+/** Where strands dim so that text never fights the light. */
+internal class QuietZones {
+    private var zones = FloatArray(0)
+    private var top = 0f
+    private var bottom = 0f
+    private var density = 1f
+
+    fun set(from: FloatArray, spec: StageSpec) {
+        zones = from
+        top = spec.top
+        bottom = spec.top + spec.height
+        density = spec.density
+    }
+
+    fun at(x: Float, y: Float): Float {
+        var light = 1f
+        var z = 0
+        while (z < zones.size) {
+            val margin = zones[z + 4]
+            if (zones[z + 2] > zones[z]) {
+                val dx = max(max(zones[z] - x, x - zones[z + 2]), 0f)
+                val dy = max(max(zones[z + 1] - y, y - zones[z + 3]), 0f)
+                if (dx < margin && dy < margin) light *= FLOOR + (1f - FLOOR) * smooth(hypot(dx, dy) / margin)
+            }
+            z += SIZE
+        }
+        // Bars above and below the stage hold text: the light ends there.
+        val out = max(top - y, y - bottom)
+        if (out > -28f * density) light *= 1f - 0.9f * smooth(min(1f, (out / density + 28f) / 66f))
+        return light
+    }
+
+    companion object {
+        /** Left, top, right, bottom, margin. */
+        const val SIZE = 5
+        private const val FLOOR = 0.05f
+    }
+}

@@ -3,6 +3,7 @@
   "nav.connect": "اتصال",
   "nav.receive": "استقبال",
   "nav.history": "السجل",
+  "nav.add": "إضافة جهاز آخر",
   "lang.switch": "English",
   "close": "إغلاق",
 
@@ -37,9 +38,6 @@
   "drop.newdevice": "وصّل جهاز جديد",
   "drop.join": "ضيفه على النقل",
 
-  "device.new": "جهاز جديد",
-  "device.new.hint": "6 طرق للاتصال",
-  "device.rest": "باقي الأجهزة",
   "device.trusted": "موثوق، {route}",
   "device.first": "أول مرة، {route}",
   "device.unpaired": "جهاز قريب {n}",

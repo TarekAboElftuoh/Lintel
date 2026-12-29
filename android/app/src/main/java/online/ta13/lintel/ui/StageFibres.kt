@@ -2,6 +2,7 @@ package online.ta13.lintel.ui
 
 import online.ta13.lintel.ui.fibre.BundleState
 import online.ta13.lintel.ui.fibre.FibreState
+import online.ta13.lintel.ui.fibre.FibreTether
 import online.ta13.lintel.ui.fibre.RouteKind
 
 /**
@@ -12,8 +13,13 @@ import online.ta13.lintel.ui.fibre.RouteKind
 internal fun syncFibreState(ui: LintelUiState, fibre: FibreState, litSlot: Int) {
     fibre.receiving = ui.receiving
     val visiblePeers = stagePeers(ui)
-    val hasActivePeers = visiblePeers.isNotEmpty() || ui.gathered
-    val litOnline = visiblePeers.getOrNull(litSlot)?.online == true
+    val tether = fibre.tether
+    // A fibre means a connection: a device that is only nearby holds none.
+    for (slot in tether.tied.indices) {
+        tether.tied[slot] = visiblePeers.getOrNull(slot)?.let { it.paired && it.online } == true
+    }
+    tether.together = ui.gathered
+    tether.slackTarget = slackIn(ui)
     for (b in fibre.bundles) {
         val route = ui.routes.firstOrNull { it.kind == b.kind }
         val running = ui.live && ui.phase != TransferPhase.Waiting && ui.phase != TransferPhase.Verifying
@@ -25,24 +31,25 @@ internal fun syncFibreState(ui: LintelUiState, fibre: FibreState, litSlot: Int) 
         } else {
             0f
         }
-        b.targetOpacity = if (!hasActivePeers) 0f else b.level(ui.phase, litSlot, litOnline, moving, visiblePeers.size)
+        b.targetOpacity = b.level(ui.phase, tether.holderOf(b.kind.index), litSlot, moving)
     }
     fibre.wake()
 }
 
-private fun BundleState.level(
-    phase: TransferPhase,
-    litSlot: Int,
-    litOnline: Boolean,
-    moving: Boolean,
-    peerCount: Int,
-): Float = when (phase) {
-    TransferPhase.Idle, TransferPhase.Held -> when {
-        kind.index >= peerCount -> 0f
-        litSlot == kind.index && litOnline -> 1f
+/** At rest a bundle hangs loose; moving bytes pull it taut. */
+private fun slackIn(ui: LintelUiState): Float = when (ui.phase) {
+    TransferPhase.Idle, TransferPhase.Held, TransferPhase.Pairing -> 1f
+    TransferPhase.Waiting, TransferPhase.Verifying, TransferPhase.Done -> 0.6f
+    else -> 0.3f
+}
+
+private fun BundleState.level(phase: TransferPhase, holder: Int, litSlot: Int, moving: Boolean): Float = when (phase) {
+    TransferPhase.Idle, TransferPhase.Held, TransferPhase.Pairing -> when (holder) {
+        FibreTether.NOBODY -> FibreState.OPACITY_FREE
+        litSlot -> 1f
         else -> FibreState.OPACITY_UNCHOSEN
     }
-    TransferPhase.Pairing, TransferPhase.Waiting, TransferPhase.Verifying -> FibreState.OPACITY_STILL
+    TransferPhase.Waiting, TransferPhase.Verifying -> FibreState.OPACITY_STILL
     TransferPhase.Done -> FibreState.OPACITY_DONE
     else -> if (severed || moving) 1f else FibreState.OPACITY_SPARE
 }

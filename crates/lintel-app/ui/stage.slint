@@ -65,7 +65,7 @@ export component Stage inherits Rectangle {
     property <bool> live: root.gathered && AppState.screen != Screen.done && AppState.screen != Screen.failed;
     property <length> inset: clamp(root.window-width * 0.04, 20px, 56px);
 
-    // Up to three devices and "new device"; the rest are in the Connect sheet.
+    // Up to three devices; the rest are in the Connect sheet.
     property <int> shown: min(AppState.devices.length, 3);
     property <int> picked: AppState.selected-row;
     // A chosen device past the third takes the last place, so it stays in view.
@@ -81,16 +81,19 @@ export component Stage inherits Rectangle {
     pure function at-x(slot: int) -> length {
         return root.gathered ? 0px
             : slot == 1 ? root.window-width * 0.05
-            : slot == 2 ? root.window-width * 0.03
-            : slot == 3 ? root.window-width * -0.02 : 0px;
+            : slot == 2 ? root.window-width * 0.03 : 0px;
     }
     pure function place-x(slot: int) -> length {
-        return Theme.rtl ? root.column + root.at-x(min(slot, root.shown))
-            : root.window-width - root.column - root.at-x(min(slot, root.shown));
+        return Theme.rtl ? root.column + root.at-x(slot) : root.window-width - root.column - root.at-x(slot);
     }
+    // An empty place waits where its device will come up, so nothing slides in.
     pure function place-y(slot: int) -> length {
-        return root.gathered ? root.height * 0.4 + (slot - 1.5) * 3px
-            : root.height * (0.505 + (min(slot, root.shown) - root.shown / 2) * 0.25);
+        return root.gathered ? root.height * 0.4
+            : root.height * (0.505 + (slot - (max(root.shown, slot + 1) - 1) / 2) * 0.25);
+    }
+    // A fibre means a connection: a device that is only nearby has none.
+    pure function tied(slot: int) -> bool {
+        return slot < root.shown && AppState.devices[root.row-at(slot)].paired;
     }
 
     out property <FibreLayout> fibre: {
@@ -99,8 +102,9 @@ export component Stage inherits Rectangle {
         x0: n0.cx, y0: root.absolute-position.y + n0.cy,
         x1: n1.cx, y1: root.absolute-position.y + n1.cy,
         x2: n2.cx, y2: root.absolute-position.y + n2.cy,
-        x3: n3.cx, y3: root.absolute-position.y + n3.cy,
-        devices: root.shown,
+        name0: n0.ink, name1: n1.ink, name2: n2.ink,
+        tied0: root.tied(0), tied1: root.tied(1), tied2: root.tied(2),
+        peer: root.peer-slot,
         lit: root.aimed-slot >= 0 ? root.aimed-slot : root.picked-slot,
         calm-x: Theme.rtl ? root.width - root.inset - max(headline.ink, sub.ink) : root.inset,
         calm-y: root.absolute-position.y + words.y,
@@ -138,7 +142,9 @@ export component Stage inherits Rectangle {
             out property <length> ink: min(self.width, self.preferred-width);
             x: Theme.rtl ? parent.width - self.width : 0px;
             y: headline.height + 12px;
-            width: min(parent.width, 340px);
+            // One line where it fits, else two of about the same length.
+            property <length> cap: min(parent.width, 560px);
+            width: self.preferred-width > self.cap ? max(self.preferred-width * 0.62, self.cap * 0.62) : self.cap;
             height: self.preferred-height;
             text: AppState.subline;
             color: Theme.text-dim;
@@ -146,12 +152,10 @@ export component Stage inherits Rectangle {
         }
     }
 
-    n0 := DeviceNode { index: root.row-at(0); add: root.shown == 0; peer: root.gathered && root.peer-slot == 0;
+    n0 := DeviceNode { index: root.row-at(0); peer: root.gathered && root.peer-slot == 0;
         gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(0); to-y: root.place-y(0); }
-    n1 := DeviceNode { index: root.row-at(1); add: root.shown == 1; peer: root.gathered && root.peer-slot == 1;
+    n1 := DeviceNode { index: root.row-at(1); peer: root.gathered && root.peer-slot == 1;
         gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(1); to-y: root.place-y(1); }
-    n2 := DeviceNode { index: root.row-at(2); add: root.shown == 2; peer: root.gathered && root.peer-slot == 2;
+    n2 := DeviceNode { index: root.row-at(2); peer: root.gathered && root.peer-slot == 2;
         gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(2); to-y: root.place-y(2); }
-    n3 := DeviceNode { index: root.row-at(3); add: root.shown == 3; peer: false;
-        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(3); to-y: root.place-y(3); }
 }

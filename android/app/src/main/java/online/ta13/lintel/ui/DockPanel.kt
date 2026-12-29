@@ -109,13 +109,18 @@ private fun ReadyButtons(ui: LintelUiState, actions: LintelActions, modifier: Mo
                 enabled = true,
                 onClick = actions::openUnifiedPicker,
                 modifier = primaryMod,
+                icon = LintelIcons.Send,
             )
         } else {
             PrimaryButton(
                 label = LintelStrings.get(ui.lang, "dock.send", "size" to LintelFormat.bytes(ui.trayBytes)),
-                enabled = ui.selectedPeer?.paired == true,
-                onClick = actions::sendTray,
+                enabled = true,
+                // With no device to send to, ask for one, as on the PC.
+                onClick = {
+                    if (ui.selectedPeer?.paired == true) actions.sendTray() else actions.openSheet(connectSheet(ui))
+                },
                 modifier = primaryMod,
+                icon = LintelIcons.Send,
             )
         }
         SecondaryButton(

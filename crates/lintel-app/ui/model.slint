@@ -40,7 +40,7 @@ export struct TrayItem {
     kind: int,
 }
 
-// What the fibre layer reads each frame: the stage, the four node circles
+// What the fibre layer reads each frame: the stage, the three node circles
 // (animated, so light and node never part), and the words to dim around.
 export struct FibreLayout {
     top: length,
@@ -48,10 +48,13 @@ export struct FibreLayout {
     x0: length, y0: length,
     x1: length, y1: length,
     x2: length, y2: length,
-    x3: length, y3: length,
-    // Real devices on the stage; no light runs to an empty place.
-    devices: int,
-    // Chosen or aimed-at bundle, -1 for none.
+    // Widths of the names beside the circles, 0 where none shows.
+    name0: length, name1: length, name2: length,
+    // Places with a connected device; only those hold fibres.
+    tied0: bool, tied1: bool, tied2: bool,
+    // The place that a transfer gathers on.
+    peer: int,
+    // Chosen or aimed-at place, -1 for none.
     lit: int,
     calm-x: length, calm-y: length, calm-width: length, calm-height: length,
 }

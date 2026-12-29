@@ -3,6 +3,7 @@
   "nav.connect": "Connect",
   "nav.receive": "Receive",
   "nav.history": "History",
+  "nav.add": "Add another device",
   "lang.switch": "العربية",
   "close": "Close",
 
@@ -37,9 +38,6 @@
   "drop.newdevice": "Connect a new device",
   "drop.join": "Add it to this transfer",
 
-  "device.new": "New device",
-  "device.new.hint": "6 ways to connect",
-  "device.rest": "Other devices",
   "device.trusted": "Trusted, {route}",
   "device.first": "First time, {route}",
   "device.unpaired": "Nearby device {n}",

@@ -64,6 +64,8 @@ object LintelSize {
     val FocusWidth = 2.dp
     val FocusOffset = 3.dp
     val WideBreakpoint = 600.dp
+    /** From here the top bar has room for its four full labels. */
+    val BarLabels = 720.dp
     val DropExpand = 18.dp
     val GhostLift = 30.dp
 }
@@ -73,6 +75,7 @@ object LintelMotion {
     const val PRESS_SCALE = 0.97f
     const val SHEET_MS = 190
     const val FADE_MS = 220
+    const val EMERGE_MS = 620
     const val AIM_MS = 180
     const val AIM_SCALE = 1.28f
     val Ease = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)

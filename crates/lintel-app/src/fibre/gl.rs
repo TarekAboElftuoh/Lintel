@@ -9,7 +9,8 @@ use glow::HasContext;
 
 use super::gl_state::GlState;
 use super::shader::{self, BUNDLES, QUALITY_STEPS, SEGMENTS};
-use super::state::{Light, Uniforms};
+use super::state::Light;
+use super::uniforms::Uniforms;
 
 const SLOW_FRAME_MS: f32 = 12.0;
 const SLOW_FRAME_LIMIT: u32 = 30;
@@ -20,9 +21,10 @@ const STRIP_VERTS: i32 = ((SEGMENTS + 1) * 2) as i32;
 
 struct UniformLocs(HashMap<&'static str, glow::UniformLocation>);
 
-const UNIFORMS: [&str; 20] = [
-    "res", "S", "axis", "E", "ph", "cut", "lit", "hot", "wave", "bad", "spread", "rot", "dpr",
+const UNIFORMS: [&str; 25] = [
+    "res", "S", "E", "ph", "cut", "lit", "hot", "wave", "bad", "spread", "rot", "dpr",
     "pull", "strands", "calm", "fade", "rev", "gain", "flip",
+    "free", "leave", "tau", "slack", "stage", "tag",
 ];
 
 impl UniformLocs {
@@ -45,20 +47,21 @@ impl UniformLocs {
         unsafe {
             gl.uniform_2_f32(at("res"), size[0], size[1]);
             gl.uniform_2_f32(at("S"), source[0], source[1]);
-            gl.uniform_2_f32(at("axis"), -1.0, 0.0);
+            gl.uniform_2_f32(at("stage"), u.stage[0] * d, u.stage[1] * d);
             gl.uniform_2_f32_slice(at("E"), ends.as_flattened());
             gl.uniform_3_f32(at("pull"), pull[0], pull[1], u.pull[2]);
+            gl.uniform_4_f32_slice(at("tag"), u.tags.map(|t| t.map(|v| v * d)).as_flattened());
             gl.uniform_4_f32(at("calm"), calm[0], calm[1], calm[2], calm[3]);
             for (name, value) in [
                 ("spread", u.spread * d), ("rot", ROT), ("dpr", d), ("fade", CALM_FADE * d),
-                ("rev", u.rev), ("gain", gain),
+                ("rev", u.rev), ("gain", gain), ("tau", u.tau), ("slack", u.slack),
                 ("flip", if u.ltr { -1.0 } else { 1.0 }),
             ] {
                 gl.uniform_1_f32(at(name), value);
             }
             for (name, values) in [
                 ("ph", &u.phase), ("cut", &u.cut), ("lit", &u.lit),
-                ("hot", &u.hot), ("wave", &u.wave), ("bad", &u.bad),
+                ("hot", &u.hot), ("wave", &u.wave), ("bad", &u.bad), ("free", &u.free), ("leave", &u.leave),
             ] {
                 gl.uniform_1_f32_slice(at(name), values);
             }

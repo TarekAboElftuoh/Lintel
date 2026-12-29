@@ -4,8 +4,12 @@ mod gl;
 mod gl_state;
 mod shader;
 mod state;
+mod tether;
+mod uniforms;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_drift;
 
 use std::time::{Duration, Instant};
 
@@ -16,9 +20,15 @@ use crate::scene::SharedScene;
 
 /// Re-check OS reduced-motion setting periodically without per-frame overhead.
 const SETTINGS_POLL: Duration = Duration::from_secs(2);
+/// Moving light gets 60 frames a second. Asking for the next one at once would
+/// not wait for the display everywhere, and then takes a whole core.
+const LIGHT_FRAME: Duration = Duration::from_millis(16);
+/// Drift alone is slow, so it gets about 25.
+const DRIFT_FRAME: Duration = Duration::from_millis(40);
 
 /// Installs the window's only rendering notifier. `scene` is read each frame;
-/// `ui` is used for `request_redraw()` only while light is moving.
+/// `ui` is used for `request_redraw()` at 60 frames a second
+/// while light is moving, and at a slow pace while strands only drift.
 pub fn install(
     ui: slint::Weak<MainWindow>,
     scene: SharedScene,
@@ -30,6 +40,8 @@ pub fn install(
     let mut light = state::Light::new();
     light.set_reduced_motion(query_reduced_motion());
     let mut last_settings = Instant::now();
+    // One timer: starting it again replaces the pending frame.
+    let next = slint::Timer::default();
 
     window
         .window()
@@ -44,6 +56,7 @@ pub fn install(
                 let Some(ui) = ui.upgrade() else {
                     return;
                 };
+                let started = Instant::now();
                 let win = ui.window();
                 let phys = win.size();
                 if !win.is_visible() || phys.width == 0 || phys.height == 0 {
@@ -64,8 +77,21 @@ pub fn install(
                 if let Some(renderer) = renderer.as_mut() {
                     renderer.draw(&light, phys.width as i32, phys.height as i32, scale);
                 }
-                if light.needs_frame() {
-                    win.request_redraw();
+                let pace = if light.needs_frame() {
+                    LIGHT_FRAME
+                } else if light.drifts() {
+                    DRIFT_FRAME
+                } else {
+                    return;
+                };
+                if !win.is_minimized() {
+                    let ui = ui.as_weak();
+                    let wait = pace.saturating_sub(started.elapsed());
+                    next.start(slint::TimerMode::SingleShot, wait, move || {
+                        if let Some(ui) = ui.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    });
                 }
             }
             slint::RenderingState::RenderingTeardown => {

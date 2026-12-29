@@ -68,6 +68,7 @@ fun PrimaryButton(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -100,7 +101,10 @@ fun PrimaryButton(
             .padding(horizontal = 28.dp, vertical = LintelSpace.M),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(text = label, style = LintelType.body(color = fg, weight = FontWeight.Bold))
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) LintelIcon(icon, fg)
+            BasicText(text = label, style = LintelType.body(color = fg, weight = FontWeight.Bold))
+        }
     }
 }
 

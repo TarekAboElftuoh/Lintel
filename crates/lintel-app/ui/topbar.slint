@@ -37,36 +37,54 @@ component Brand inherits Rectangle {
 export component TopBar inherits Rectangle {
     height: Theme.target + 2 * Theme.space-m;
     property <int> way: Theme.rtl ? -1 : 1;
+    // Four labels and the mark: a narrow window has no room to centre them.
+    property <bool> tight: root.width < Theme.bar-centre-from;
+    property <length> side: root.tight ? 10px : 16px;
+    // Devices in reach that the stage has no place for.
+    property <int> more: AppState.devices.length - 3;
 
     HorizontalLayout {
         padding: Theme.space-m;
-        padding-left: 28px;
-        padding-right: 28px;
+        padding-left: root.tight ? 20px : 28px;
+        padding-right: self.padding-left;
         spacing: Theme.space-xs;
         cross-axis-alignment: center;
 
         brand := Brand { layout-order: 1 * root.way; }
         Rectangle { layout-order: 2 * root.way; horizontal-stretch: 1; }
+        // Devices in reach first; with none, the ways to connect.
         QuietButton {
             layout-order: 3 * root.way;
+            side: root.side;
             icon: Icons.connect;
-            text: Tr.t("nav.connect");
-            clicked => { AppState.connect-nearby = false; AppState.sheet = Sheet.connect; }
+            text: root.more > 0 ? Tr.t("nav.connect") + " \u{2066}+" + root.more + "\u{2069}" : Tr.t("nav.connect");
+            clicked => { AppState.connect-nearby = AppState.devices.length > 0; AppState.sheet = Sheet.connect; }
         }
         QuietButton {
             layout-order: 4 * root.way;
+            side: root.side;
             icon: Icons.receive;
             text: Tr.t("nav.receive");
             clicked => { AppState.sheet = Sheet.receive; }
         }
         QuietButton {
             layout-order: 5 * root.way;
+            side: root.side;
             icon: Icons.history;
             text: Tr.t("nav.history");
             clicked => { AppState.sheet = Sheet.history; }
         }
-        Rectangle { layout-order: 6 * root.way; horizontal-stretch: 1; }
-        // As wide as the mark, so the three stay centred.
-        Rectangle { layout-order: 7 * root.way; width: brand.width; }
+        // A device that is not here yet: straight to the QR code.
+        QuietButton {
+            layout-order: 6 * root.way;
+            side: root.side;
+            accent: true;
+            icon: Icons.plus;
+            text: Tr.t("nav.add");
+            clicked => { AppState.connect-nearby = false; AppState.sheet = Sheet.connect; }
+        }
+        Rectangle { layout-order: 7 * root.way; horizontal-stretch: root.tight ? 0 : 1; }
+        // As wide as the mark, so the four stay centred.
+        Rectangle { layout-order: 8 * root.way; width: root.tight ? 0px : brand.width; }
     }
 }
