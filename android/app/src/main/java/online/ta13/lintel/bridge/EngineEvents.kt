@@ -1,0 +1,114 @@
+package online.ta13.lintel.bridge
+
+import online.ta13.lintel.ui.PeerDevice
+import online.ta13.lintel.ui.TransferPhase
+import online.ta13.lintel.ui.fibre.RouteKind
+
+internal fun routeKind(channel: Int): RouteKind =
+    RouteKind.entries.getOrElse(channel - 1) { RouteKind.WIFI }
+
+/** Every event of both sessions lands here, on the main thread. */
+internal fun EngineController.dispatch(session: EngineSession, event: JniEvent) {
+    when (event) {
+        is JniEvent.Listening -> {
+            session.ports[event.request] = event.port
+            updateBeacons()
+        }
+        is JniEvent.Sas -> onSas(session, event)
+        is JniEvent.Paired -> onPaired(session, event)
+        is JniEvent.RequestFailed -> onRequestFailed(session, event.request)
+        JniEvent.Closed -> onClosed(session)
+        else -> if (session === paired) onTransferEvent(session, event)
+    }
+    // Events 10 and 11 queue the last "file ready" reports behind them: not yet.
+    val ending = event is JniEvent.Complete || event is JniEvent.TransferFailed
+    if (event.fromEngine && !ending) finishIncoming(session)
+}
+
+private fun EngineController.onTransferEvent(session: EngineSession, event: JniEvent) {
+    when (event) {
+        is JniEvent.LinkUp -> linkChanged {
+            links.up(event.link, event.channel)
+            // A link that drops later is redialed at once, not after the old backoff.
+            dials.reset()
+        }
+        is JniEvent.LinkDown -> linkChanged { links.down(event.link, event.channel) }
+        // May arrive before event 1; whichever is second starts a waiting send.
+        is JniEvent.LinkReady -> pump()
+        is JniEvent.Throughput -> links.throughput(event)
+        is JniEvent.Offered -> onOffered(session, event)
+        is JniEvent.SendStarted -> onSendStarted(session, event)
+        is JniEvent.Accepted -> onAccepted(event.transfer)
+        is JniEvent.Progress -> onProgress(event)
+        is JniEvent.FileFailed -> onFileFailed(event)
+        is JniEvent.Complete -> onComplete(event.transfer)
+        is JniEvent.TransferFailed -> onTransferFailed(event.transfer, event.code)
+        is JniEvent.FileReady -> onFileReady(session, event)
+        is JniEvent.FileSaved -> onFileSaved(event)
+        else -> Unit
+    }
+}
+
+private fun EngineController.linkChanged(change: () -> Unit) {
+    change()
+    // Discovery runs during a transfer only while no IP link is up.
+    activated()
+    publishRoutes()
+    refreshPeers()
+    updateLivePhase()
+    pump()
+}
+
+/** Active, degraded or stalled, for a transfer that is moving. */
+internal fun EngineController.updateLivePhase() {
+    val live = setOf(TransferPhase.Active, TransferPhase.Degraded, TransferPhase.Stalled)
+    if (ui.phase !in live) return
+    val phase = when {
+        !links.isNotEmpty() -> TransferPhase.Stalled
+        links.degraded -> TransferPhase.Degraded
+        else -> TransferPhase.Active
+    }
+    if (phase != ui.phase) ui = ui.copy(phase = phase)
+}
+
+/** Copies telemetry into the state only when it changed. */
+internal fun EngineController.publishRoutes() {
+    val routes = links.routes()
+    val speed = links.speed()
+    if (routes == ui.routes && speed == ui.totalSpeedMbps) return
+    val left = ui.totalBytes - ui.ackedBytes
+    val eta = if (speed > 0.0 && left > 0) (left / (speed * 1e6)).toInt() else null
+    ui = ui.copy(routes = routes, totalSpeedMbps = speed, etaSeconds = eta)
+}
+
+/** Paired peers first, then anonymous beacons. */
+internal fun EngineController.refreshPeers() {
+    val known = store?.peers().orEmpty().asReversed().map {
+        val online = paired?.peerId == it.id && links.isNotEmpty()
+        PeerDevice(id = it.id, paired = true, authenticatedName = it.name, online = online)
+    }
+    val anonymous = nearby.mapIndexed { index, it ->
+        PeerDevice(id = it.id, paired = false, unnamedIndex = index + 1, transport = routeKind(it.channel))
+    }
+    val peers = known + anonymous
+    if (peers != ui.peers) ui = ui.copy(peers = peers)
+}
+
+private fun EngineController.onRequestFailed(session: EngineSession, request: Int) {
+    if (session.listeners.remove(request) != null) {
+        session.ports.remove(request)
+        updateBeacons()
+        return
+    }
+    if (session === pairing) {
+        onPairingFailed(request)
+    } else if (outgoing?.request == request) {
+        if (outgoing?.cancelled == true) outgoing = null else failTransfer(0)
+    }
+}
+
+private fun EngineController.onClosed(session: EngineSession) {
+    val wasPaired = session === paired
+    close(session)
+    if (wasPaired && busy()) failTransfer(0)
+}

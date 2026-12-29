@@ -1,0 +1,59 @@
+import { Theme } from "theme.slint";
+import { Tr, AppState, Sheet, FibreLayout } from "model.slint";
+import { TopBar } from "topbar.slint";
+import { Stage } from "stage.slint";
+import { Dock } from "dock.slint";
+import { ConnectSheet } from "sheets/connect.slint";
+import { SasCard } from "sheets/sas.slint";
+import { OfferSheet } from "sheets/offer.slint";
+import { PortalPanel } from "sheets/portal.slint";
+import { HistorySheet } from "sheets/history.slint";
+import { ReceiveSheet } from "sheets/receive.slint";
+import { TextSheet } from "sheets/text.slint";
+import { BrowseSheet } from "sheets/browse.slint";
+import { Browse } from "sheets/browse_rows.slint";
+export { MiniTarget } from "mini.slint";
+export { Theme, Tr, AppState, Browse }
+
+export component MainWindow inherits Window {
+    title: Tr.t("app.name");
+    // Windows then gets the exact sizes from the exe (src/icon.rs).
+    icon: @image-url("../../../design/logo/png/lintel-icon-256.png");
+    min-width: 720px;
+    min-height: 560px;
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    // Solid, and no opaque full-window item: fibres are drawn under the items.
+    background: Theme.canvas;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.type-body;
+    // Read by the fibre layer at the start of every frame.
+    out property <FibreLayout> fibre: stage.fibre;
+
+    // Positioned, so the window does not size itself from the Dock it sizes.
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        TopBar { }
+        stage := Stage {
+            vertical-stretch: 1;
+            window-width: root.width;
+            window-height: root.height;
+        }
+        Dock {
+            stacked: root.width < Theme.dock-stack-below;
+            inset: Theme.inset(root.width);
+        }
+    }
+
+    if AppState.sheet == Sheet.connect: ConnectSheet { }
+    if AppState.sheet == Sheet.sas: SasCard { }
+    if AppState.sheet == Sheet.offer: OfferSheet { }
+    if AppState.sheet == Sheet.portal: PortalPanel { }
+    if AppState.sheet == Sheet.history: HistorySheet { }
+    if AppState.sheet == Sheet.receive: ReceiveSheet { }
+    if AppState.sheet == Sheet.text: TextSheet { }
+    if AppState.sheet == Sheet.browse: BrowseSheet { }
+}

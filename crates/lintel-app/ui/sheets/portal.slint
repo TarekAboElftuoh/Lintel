@@ -1,0 +1,108 @@
+// Offline browser portal panel (blueprint 2.1).
+import { Theme } from "../theme.slint";
+import { Tr, AppState, Sheet } from "../model.slint";
+import { ActionButton, Label } from "../widgets.slint";
+import { SheetFrame, Hairline, QrPlate } from "frame.slint";
+
+export component PortalPanel inherits SheetFrame {
+    title: Tr.t("portal.title");
+    backdrop-closes: false;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    // Browser approval prompt when an incoming request is pending.
+    if AppState.portal-request != "": Rectangle {
+        border-radius: Theme.radius-control;
+        background: Theme.pick;
+        border-width: Theme.edge-width;
+        border-color: Theme.main;
+
+        VerticalLayout {
+            padding: Theme.space-m;
+            spacing: Theme.space-m;
+
+            Label {
+                text: AppState.portal-request;
+                font-weight: Theme.bold;
+            }
+
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                ActionButton {
+                    layout-order: 1 * root.way;
+                    horizontal-stretch: 1;
+                    preferred-width: 200px;
+                    min-height: Theme.primary-height;
+                    primary: true;
+                    enter-activates: false;
+                    text: Tr.t("portal.allow");
+                    clicked => { AppState.portal-answer(true); }
+                }
+                ActionButton {
+                    layout-order: 2 * root.way;
+                    horizontal-stretch: 1;
+                    preferred-width: 200px;
+                    min-height: Theme.primary-height;
+                    enter-activates: false;
+                    text: Tr.t("portal.deny");
+                    clicked => { AppState.portal-answer(false); }
+                }
+            }
+        }
+    }
+
+    // What to check on one side, what to scan on the other.
+    HorizontalLayout {
+        spacing: Theme.space-xxl;
+
+        VerticalLayout {
+            layout-order: Theme.rtl ? 2 : 1;
+            horizontal-stretch: 1.15;
+            preferred-width: 0px;
+            alignment: center;
+            spacing: 14px;
+
+            Text {
+                text: AppState.portal-link;
+                color: Theme.main;
+                font-family: Theme.font-numeric;
+                font-size: 18px;
+                font-weight: Theme.numeric-weight;
+                horizontal-alignment: Theme.rtl ? right : left;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: AppState.portal-link;
+            }
+            Hairline { }
+            Label { text: Tr.t("portal.warn"); color: Theme.warn; }
+            // SHA-256 fingerprint in groups of 4; never mirrored.
+            Text {
+                text: AppState.portal-fingerprint;
+                color: Theme.text;
+                font-family: Theme.font-numeric;
+                font-size: Theme.type-body-large;
+                font-weight: Theme.numeric-weight;
+                horizontal-alignment: Theme.rtl ? right : left;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: AppState.portal-fingerprint;
+            }
+        }
+
+        VerticalLayout {
+            layout-order: Theme.rtl ? 1 : 2;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: center;
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: center;
+                QrPlate { source: AppState.qr-image; }
+            }
+            Label {
+                text: AppState.portal-time;
+                color: Theme.text-dim;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

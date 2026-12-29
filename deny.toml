@@ -1,0 +1,86 @@
+# Offline-only supply chain. Check with `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+# The check itself fetches the advisory database, on the build machine only.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Unaudited, not constant-time PAKE: SAS uses commit-reveal instead.
+    { crate = "spake2" },
+    # HTTP, DNS, system trust stores and other ways out to the network.
+    { crate = "attohttpc" },
+    { crate = "curl" },
+    { crate = "curl-sys" },
+    { crate = "hickory-resolver" },
+    { crate = "hickory-client" },
+    { crate = "hickory-proto" },
+    { crate = "hyper-tls" },
+    { crate = "hyper-rustls" },
+    { crate = "isahc" },
+    { crate = "dns-lookup" },
+    { crate = "minreq" },
+    { crate = "native-tls" },
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    { crate = "reqwest" },
+    { crate = "rustls-native-certs" },
+    { crate = "rustls-platform-verifier" },
+    { crate = "surf" },
+    { crate = "trust-dns-resolver" },
+    { crate = "trust-dns-client" },
+    { crate = "ureq" },
+    { crate = "webpki-roots" },
+    # Telemetry.
+    { crate = "opentelemetry" },
+    { crate = "opentelemetry-otlp" },
+    { crate = "sentry-core" },
+    { crate = "sentry" },
+]
+
+# An allow-list: any licence not named here is refused, GPL outside Slint too.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    # clipboard-win and error-code (Windows clipboard).
+    "BSL-1.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Slint is used under its GPL-3.0 option, for the Slint crates only, so the app
+# shows no `AboutSlint`. Binaries must then ship as GPL-3.0 with their source.
+exceptions = [
+    { crate = "slint", allow = ["GPL-3.0-only"] },
+    { crate = "slint-build", allow = ["GPL-3.0-only"] },
+    { crate = "slint-macros", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-backend-linuxkms", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-backend-selector", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-backend-winit", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-common", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-compiler", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-core", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-core-macros", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-renderer-femtovg", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-renderer-skia", allow = ["GPL-3.0-only"] },
+    { crate = "i-slint-renderer-software", allow = ["GPL-3.0-only"] },
+]
+confidence-threshold = 0.93
+private = { ignore = true }
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

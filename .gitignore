@@ -1,0 +1,55 @@
+# Session handoff (local only)
+.handoff/
+
+# Rust
+target/
+**/*.rs.bk
+
+# Android / Gradle / Keystores
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+captures/
+
+# Web / Node
+node_modules/
+dist/
+.vite/
+
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Logs & Temp
+*.log
+*.tmp
+logs/
+
+# OS & IDE junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Binaries, spikes (throwaway) and worktrees
+*.exe
+spikes/
+.env*
+.worktrees/
+
+# Local agent / tool config & native libs
+.agents/
+.mcp.json
+CLAUDE.md
+**/jniLibs/
+*.so

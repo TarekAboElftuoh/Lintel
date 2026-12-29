@@ -1,0 +1,80 @@
+// Values mirror design/tokens.json; tests/tokens.rs fails if they drift.
+export global Theme {
+    in-out property <bool> rtl: true;
+
+    out property <color> canvas: #000000;
+    out property <color> well: #050a0a;
+    out property <color> main: #7fffd4;
+    out property <color> main-hover: #a5ffe1;
+    out property <color> on-main: #02110f;
+    out property <color> text: #ffffff;
+    out property <color> text-dim: #94b8b2;
+    out property <color> unlit: #6b8587;
+    out property <color> edge: #4a6468;
+    out property <color> edge-quiet: #204036;
+    out property <color> hairline: #1c2b2d;
+    out property <color> pick: #04100e;
+    out property <color> track: #17262a;
+    out property <color> knob: #a3b6b4;
+    out property <color> aim: #0b2420;
+    out property <color> ok: #4ade80;
+    out property <color> warn: #fbbf24;
+    out property <color> danger: #fb7185;
+
+    out property <length> radius-control: 16px;
+    out property <length> radius-chip: 12px;
+    out property <length> radius-sheet: 24px;
+    out property <length> space-xs: 4px;
+    out property <length> space-s: 8px;
+    out property <length> space-m: 12px;
+    out property <length> space-l: 16px;
+    out property <length> space-xl: 24px;
+    out property <length> space-xxl: 32px;
+    out property <length> space-huge: 56px;
+    out property <length> target: 44px;
+    out property <length> primary-height: 52px;
+    out property <length> edge-width: 1px;
+    out property <length> focus-width: 2px;
+    out property <length> focus-offset: 3px;
+    out property <length> node: 52px;
+    out property <length> dock-stack-below: 1020px;
+
+    out property <string> font-ui: "Cairo";
+    out property <string> font-numeric: "Archivo";
+    out property <int> regular: 400;
+    out property <int> numeric-weight: 500;
+    out property <int> semibold: 600;
+    out property <int> bold: 700;
+    // The prototype's 600. femtovg draws small text lighter than a browser.
+    out property <int> label: 700;
+
+    out property <length> type-speed-min: 96px;
+    out property <length> type-speed-max: 248px;
+    out property <length> type-sas: 52px;
+    out property <length> type-headline-max: 76px;
+    out property <length> type-headline-min: 34px;
+    out property <length> type-headline-live-max: 36px;
+    out property <length> type-headline-live-min: 26px;
+    out property <length> type-sheet-title: 26px;
+    out property <length> type-body: 16px;
+    out property <length> type-small: 13px;
+    out property <length> type-body-large: 17px;
+    out property <length> type-small-large: 14px;
+
+    // Factors over Cairo's natural line height (1.874 em).
+    out property <float> line-headline: 0.651;
+    out property <float> line-tight: 0.747;
+    out property <float> line-body: 0.854;
+
+    // Content inset: 4% of the window, 16 to 56 px.
+    public pure function inset(window: length) -> length {
+        return clamp(window * 0.04, 16px, 56px);
+    }
+
+    out property <duration> press-ms: 140ms;
+    out property <float> press-scale: 0.97;
+    out property <duration> sheet-ms: 190ms;
+    out property <duration> fade-ms: 220ms;
+    out property <duration> aim-ms: 180ms;
+    out property <float> aim-scale: 1.28;
+}

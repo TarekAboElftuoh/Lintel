@@ -1,0 +1,145 @@
+// One place on the stage: a device, "new device", or the peer of a transfer.
+import { Theme } from "theme.slint";
+import { Tr, AppState, Screen, Sheet, DeviceInfo } from "model.slint";
+import { FocusRing, Label } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
+
+export component DeviceNode inherits Rectangle {
+    // Row in `AppState.devices`, -1 when this place holds none.
+    in property <int> index;
+    in property <bool> add;
+    in property <bool> peer;
+    // False when the transfer's device is not the one chosen here: then only
+    // its own authenticated name may be shown, never another device's.
+    in property <bool> known;
+    in property <bool> gathered;
+    in property <length> to-x;
+    in property <length> to-y;
+    in property <length> stage-width;
+
+    // Circle centre: the fibres end here, wherever the animation is.
+    out property <length> cx: root.to-x;
+    out property <length> cy: root.to-y;
+    animate cx, cy { duration: 520ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+
+    property <DeviceInfo> info: root.index >= 0 ? AppState.devices[root.index] : { };
+    property <int> more: AppState.devices.length - 3;
+    property <bool> held: AppState.screen == Screen.held;
+    property <bool> aimed: root.index >= 0 && AppState.aimed-device == root.index;
+    property <bool> chosen: root.peer || (root.index >= 0 && AppState.selected-id == root.info.id);
+    property <bool> filled: root.aimed || (root.chosen && !root.held);
+    property <bool> on: root.gathered ? root.peer : root.index >= 0 || root.add;
+    property <string> title: root.peer && (AppState.peer-label != "" || !root.known) ? AppState.peer-label
+        : root.add ? (root.more > 0 ? Tr.t("device.rest") : Tr.t("device.new")) : root.info.label;
+    // From the circle to the window edge; longer names are cut.
+    property <length> room: (Theme.rtl ? root.to-x : root.stage-width - root.to-x) - 54px;
+    property <string> hint: root.peer && !root.known ? "" : root.add ? (root.more > 0 ? "\u{2066}+" + root.more + "\u{2069}" : Tr.t("device.new.hint"))
+        : root.info.transport;
+
+    width: words.width + Theme.node + 32px;
+    height: Theme.node + 12px;
+    x: Theme.rtl ? root.cx - self.width + 36px : root.cx - 36px;
+    y: root.cy - self.height / 2;
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: Theme.fade-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+
+    // Faded out means gone, for a screen reader too.
+    visible: root.opacity > 0;
+    accessible-role: button;
+    accessible-enabled: root.on && !root.gathered;
+    accessible-label: root.title + ". " + root.hint;
+    accessible-action-default => { root.press(); }
+    forward-focus: scope;
+
+    function press() {
+        if (root.gathered || !root.on) {
+            return;
+        }
+        if (root.add) {
+            AppState.connect-nearby = root.more > 0;
+            AppState.sheet = Sheet.connect;
+        } else {
+            AppState.selected-id = root.info.id;
+            AppState.selected-row = root.index;
+        }
+    }
+
+    // Where a drop on this device counts. A row that left this place is moved
+    // off the window, so a drop can never reach a device that is not shown.
+    property <int> target: root.on ? root.index : -1;
+    property <int> reported: -1;
+    init => { self.report(); }
+    changed absolute-position => { self.report(); }
+    changed width => { self.report(); }
+    changed target => { self.report(); }
+    function report() {
+        if (root.reported >= 0 && root.reported != root.target) {
+            AppState.device-moved(root.reported, -9999px, -9999px, 0px, 0px);
+        }
+        root.reported = root.target;
+        if (root.target >= 0) {
+            AppState.device-moved(root.target, root.absolute-position.x, root.absolute-position.y,
+                root.width, root.height);
+        }
+    }
+
+    circle := Rectangle {
+        x: Theme.rtl ? parent.width - 10px - self.width : 10px;
+        width: Theme.node;
+        height: Theme.node;
+        border-radius: self.width / 2;
+        background: root.filled ? Theme.main : Theme.canvas;
+        border-width: Theme.edge-width;
+        border-color: root.filled || root.held || touch.has-hover ? Theme.main : Theme.edge;
+        transform-scale: root.aimed ? Theme.aim-scale : 1;
+        animate background, border-color, transform-scale {
+            duration: Theme.aim-ms;
+            easing: cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        Icon {
+            size: 24px;
+            commands: root.peer && !root.known ? Icons.nearby : root.add ? Icons.plus : Icons.device(root.info.kind);
+            tint: root.filled ? Theme.on-main : root.held || touch.has-hover ? Theme.main : Theme.text-dim;
+        }
+        if scope.has-focus: FocusRing { radius: 26px; }
+    }
+
+    words := VerticalLayout {
+        x: Theme.rtl ? 10px : circle.x + circle.width + 12px;
+        width: min(root.room, max(name.preferred-width, detail.preferred-width));
+        height: parent.height;
+        alignment: center;
+        name := Label {
+            overflow: elide;
+            text: root.title;
+            font-weight: Theme.label;
+            line-height-factor: Theme.line-tight;
+            wrap: no-wrap;
+        }
+        detail := Label {
+            overflow: elide;
+            text: root.hint;
+            color: Theme.text-dim;
+            font-size: Theme.type-small;
+            line-height-factor: Theme.line-tight;
+            wrap: no-wrap;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.on && !root.gathered;
+        mouse-cursor: pointer;
+        clicked => { root.press(); }
+    }
+    scope := FocusScope {
+        width: 0px;
+        enabled: root.on && !root.gathered;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.press();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

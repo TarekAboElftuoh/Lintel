@@ -1,0 +1,24 @@
+// Transfer history sheet (blueprint 2.1).
+import { Theme } from "../theme.slint";
+import { Tr, AppState } from "../model.slint";
+import { Label } from "../widgets.slint";
+import { Icons } from "../icons.slint";
+import { SheetFrame, SheetRow } from "frame.slint";
+
+export component HistorySheet inherits SheetFrame {
+    title: Tr.t("history.title");
+
+    if AppState.history.length == 0: Label {
+        text: Tr.t("history.empty");
+        color: Theme.text-dim;
+    }
+    if AppState.history.length > 0: VerticalLayout {
+        for row in AppState.history: SheetRow {
+            icon: Icons.done;
+            label: row.name;
+            hint: row.detail;
+            accessible-role: list-item;
+            accessible-label: row.name + " " + row.detail;
+        }
+    }
+}

@@ -1,0 +1,95 @@
+// Row D: Floating mini-target (blueprint 2.4, U6 — off by default).
+// Rest: 12x96 px tab. Drag over: expands in 190 ms to 280 px with up to 3
+// paired online devices (56 px rows) + "Add to tray". No fibres, flat fill only.
+import { Theme } from "theme.slint";
+import { Tr, DeviceInfo } from "model.slint";
+import { Label } from "widgets.slint";
+
+component MiniRowItem inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> aimed;
+
+    height: 56px;
+    background: root.aimed ? Theme.main : Theme.canvas;
+    border-width: root.aimed ? Theme.focus-width : Theme.edge-width;
+    border-color: root.aimed ? Theme.main : Theme.hairline;
+    border-radius: Theme.radius-chip;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    VerticalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        alignment: center;
+        spacing: Theme.space-xs;
+
+        Label {
+            text: root.label;
+            color: root.aimed ? Theme.on-main : Theme.text;
+            font-weight: Theme.semibold;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if root.detail != "": Label {
+            text: root.detail;
+            color: root.aimed ? Theme.on-main : Theme.text-dim;
+            font-size: Theme.type-small;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+}
+
+export component MiniTarget inherits Window {
+    in-out property <bool> expanded: false;
+    in property <[DeviceInfo]> devices;
+    in property <int> aimed-row: -1;
+
+    title: Tr.t("app.name");
+    no-frame: true;
+    always-on-top: true;
+    width: root.expanded ? 280px : 12px;
+    height: root.expanded ? max(96px, (root.devices.length + 1) * 56px + 16px) : 96px;
+    background: Theme.canvas;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.type-body;
+
+    animate width { duration: Theme.sheet-ms; easing: cubic-bezier(0.2, 0.9, 0.2, 1.0); }
+    animate height { duration: Theme.sheet-ms; easing: cubic-bezier(0.2, 0.9, 0.2, 1.0); }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: root.expanded ? Theme.canvas : Theme.well;
+        border-width: Theme.edge-width;
+        border-color: root.aimed-row >= 0 ? Theme.main : Theme.edge;
+        border-radius: root.expanded ? Theme.radius-control : Theme.radius-chip;
+
+        if !root.expanded: Rectangle {
+            x: 4px;
+            y: (parent.height - 32px) / 2;
+            width: 4px;
+            height: 32px;
+            border-radius: 2px;
+            background: Theme.main;
+        }
+
+        if root.expanded: VerticalLayout {
+            padding: Theme.space-s;
+            spacing: Theme.space-xs;
+
+            for device[index] in root.devices: MiniRowItem {
+                label: device.label;
+                detail: device.transport;
+                aimed: root.aimed-row == index;
+            }
+
+            MiniRowItem {
+                label: Tr.t("mini.add");
+                detail: "";
+                aimed: root.aimed-row == root.devices.length;
+            }
+        }
+    }
+}

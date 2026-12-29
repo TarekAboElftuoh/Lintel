@@ -1,0 +1,222 @@
+// Shared sheet chrome: flat black, a hairline edge, one lit line along the top.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, Sheet } from "../model.slint";
+import { FocusRing, Label, QuietButton } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+
+export component SheetFrame inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 860px;
+    // False where the only ways out are the sheet's own answers.
+    in property <bool> closable: true;
+    // False where closing ends a live session: that takes the X or Esc.
+    in property <bool> backdrop-closes: true;
+    // Set where the content scrolls by itself: the height it would like.
+    in property <length> body-height;
+    property <bool> shown: false;
+    init => { root.shown = true; }
+
+    // Dims the stage and swallows its clicks.
+    Rectangle {
+        background: Theme.canvas.with-alpha(0.72);
+        TouchArea { clicked => { if (root.closable && root.backdrop-closes) { AppState.sheet = Sheet.none; } } }
+    }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.closable) {
+                AppState.sheet = Sheet.none;
+                return accept;
+            }
+            return reject;
+        }
+
+        card := Rectangle {
+            width: min(parent.width - 32px, root.card-width);
+            height: min(parent.height - 48px, self.preferred-height);
+            y: (parent.height - self.height) / 2 + (root.shown ? 0px : 12px);
+            animate y { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            border-radius: Theme.radius-sheet;
+            background: Theme.canvas;
+            border-width: Theme.edge-width;
+            border-color: Theme.hairline;
+            clip: true;
+
+            TouchArea { }
+            VerticalLayout {
+                padding: Theme.space-xl;
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-bottom: 28px;
+                spacing: Theme.space-l;
+
+                HorizontalLayout {
+                    height: Theme.target;
+                    cross-axis-alignment: center;
+                    Label {
+                        layout-order: Theme.rtl ? 2 : 1;
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        font-size: Theme.type-sheet-title;
+                        font-weight: Theme.bold;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    if root.closable: QuietButton {
+                        layout-order: Theme.rtl ? 1 : 2;
+                        icon: Icons.close;
+                        name: Tr.t("close");
+                        clicked => { AppState.sheet = Sheet.none; }
+                    }
+                }
+
+                flick := Flickable {
+                    vertical-stretch: 1;
+                    preferred-height: root.body-height > 0px ? root.body-height : body.preferred-height;
+                    content-width: self.width;
+                    content-height: root.body-height > 0px ? self.height : body.preferred-height;
+
+                    body := VerticalLayout {
+                        width: flick.width;
+                        height: flick.content-height;
+                        spacing: Theme.space-m;
+                        @children
+                    }
+                }
+            }
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: @linear-gradient(90deg, transparent 4%, Theme.main.with-alpha(0.2) 30%,
+                    #e0fff6 62%, transparent 96%);
+            }
+        }
+    }
+}
+
+export component Hairline inherits Rectangle {
+    height: 1px;
+    background: Theme.hairline;
+}
+
+// Icon, title, hint, and whatever sits at the far end.
+export component SheetRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> hint;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    VerticalLayout {
+        Hairline { }
+        HorizontalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: Theme.space-l;
+            cross-axis-alignment: center;
+            Icon { layout-order: 1 * root.way; commands: root.icon; tint: Theme.main; }
+            VerticalLayout {
+                layout-order: 2 * root.way;
+                horizontal-stretch: 1;
+                Label { text: root.label; font-weight: Theme.label; wrap: no-wrap; overflow: elide; }
+                if root.hint != "": Label {
+                    text: root.hint;
+                    color: Theme.text-dim;
+                    font-size: Theme.type-small-large;
+                    line-height-factor: 0.8;
+                }
+            }
+            HorizontalLayout {
+                layout-order: 3 * root.way;
+                @children
+            }
+        }
+    }
+}
+
+export component ToggleRow inherits SheetRow {
+    in-out property <bool> checked;
+    callback toggled();
+
+    accessible-role: switch;
+    accessible-label: root.label + ". " + root.hint;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.flip(); }
+    forward-focus: scope;
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    Rectangle {
+        width: 52px;
+        height: 30px;
+        border-radius: 15px;
+        background: root.checked ? Theme.main : Theme.track;
+        animate background { duration: Theme.press-ms; }
+
+        Rectangle {
+            // On is towards the end edge.
+            x: root.checked == Theme.rtl ? 4px : 26px;
+            y: 4px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: root.checked ? Theme.on-main : Theme.knob;
+            animate x { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        }
+        if scope.has-focus: FocusRing { }
+        TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } }
+        scope := FocusScope {
+            width: 0px;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == " ") {
+                    root.flip();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+}
+
+// Flat `main` plate with a quiet zone. Never mirrored in RTL.
+export component QrPlate inherits Rectangle {
+    in property <image> source;
+    width: 200px;
+    height: 200px;
+    border-radius: 14px;
+    background: Theme.main;
+
+    if root.source.width > 0: Image {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l;
+        source: root.source;
+        image-fit: contain;
+    }
+
+    // Geometric placeholder when no live QR image is loaded yet.
+    if root.source.width == 0: Rectangle {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l;
+
+        // Three finder squares + centre module in flat black on `main`.
+        Rectangle { x: 0px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: parent.width - 44px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: 0px; y: parent.height - 44px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: 64px; y: 64px; width: 24px; height: 24px; background: Theme.canvas; }
+        Rectangle { x: 100px; y: 100px; width: 24px; height: 24px; background: Theme.canvas; }
+        Rectangle { x: 100px; y: 64px; width: 16px; height: 16px; background: Theme.canvas; }
+        Rectangle { x: 64px; y: 100px; width: 16px; height: 16px; background: Theme.canvas; }
+    }
+}

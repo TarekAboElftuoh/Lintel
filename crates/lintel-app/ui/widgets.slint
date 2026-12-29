@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { Tr } from "model.slint";
+import { Icon, Icons } from "icons.slint";
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-family: Theme.font-ui;
+    font-size: Theme.type-body;
+    line-height-factor: Theme.line-body;
+    horizontal-alignment: Theme.rtl ? right : left;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+// Keyboard focus: 2 px of light, 3 px away from the control.
+export component FocusRing inherits Rectangle {
+    in property <length> radius: Theme.radius-control;
+    property <length> out: Theme.focus-offset + Theme.focus-width;
+    Rectangle {
+        x: -root.out;
+        y: -root.out;
+        width: root.width + 2 * root.out;
+        height: root.height + 2 * root.out;
+        border-radius: root.radius + Theme.focus-offset;
+        border-width: Theme.focus-width;
+        border-color: Theme.main;
+    }
+}
+
+export component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    // Off where Enter must not confirm (the SAS answers).
+    in property <bool> enter-activates: true;
+    // Tighter sides where a row must fit a narrow window.
+    in property <length> side: root.primary ? 28px : 20px;
+    callback clicked();
+
+    property <color> ink: !root.enabled ? Theme.unlit : root.primary ? Theme.on-main : Theme.text;
+    property <bool> has-icon: root.icon != "";
+
+    horizontal-stretch: 0;
+    min-width: max(Theme.target, row.preferred-width);
+    preferred-width: self.min-width;
+    min-height: Theme.primary-height;
+    border-radius: Theme.radius-control;
+    background: !root.primary || !root.enabled ? Theme.well
+        : touch.has-hover ? Theme.main-hover : Theme.main;
+    border-width: root.primary && root.enabled ? 0px : Theme.edge-width;
+    border-color: touch.has-hover && root.enabled ? Theme.main : Theme.edge-quiet;
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate background, border-color, transform-scale {
+        duration: Theme.press-ms;
+        easing: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: scope;
+
+    row := HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: 9px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if root.has-icon: Icon {
+            layout-order: Theme.rtl ? 2 : 1;
+            commands: root.icon;
+            tint: !root.enabled ? Theme.unlit : root.primary ? Theme.on-main : Theme.main;
+        }
+        Text {
+            layout-order: Theme.rtl ? 1 : 2;
+            text: root.text;
+            color: root.ink;
+            font-family: Theme.font-ui;
+            font-size: Theme.type-body;
+            font-weight: Theme.label;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    scope := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if ((event.text == Key.Return && root.enter-activates) || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if scope.has-focus: FocusRing { }
+}
+
+// Borderless control: a nav item, or an icon alone (then `name` is spoken).
+export component QuietButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> name: root.text;
+    in property <color> hover-tint: Theme.text;
+    in property <length> side: root.text == "" ? 12px : 16px;
+    callback clicked();
+
+    property <color> ink: touch.has-hover ? root.hover-tint : Theme.text-dim;
+    animate ink { duration: Theme.press-ms; }
+
+    horizontal-stretch: 0;
+    min-width: max(Theme.target, row.preferred-width);
+    preferred-width: self.min-width;
+    min-height: Theme.target;
+    border-radius: Theme.radius-chip;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
+
+    row := HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: Theme.space-s;
+        alignment: center;
+        cross-axis-alignment: center;
+        Icon {
+            layout-order: Theme.rtl ? 2 : 1;
+            commands: root.icon;
+            tint: root.ink;
+        }
+        if root.text != "": Text {
+            layout-order: Theme.rtl ? 1 : 2;
+            text: root.text;
+            color: root.ink;
+            font-family: Theme.font-ui;
+            font-size: Theme.type-body;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if scope.has-focus: FocusRing { radius: Theme.radius-chip; }
+}

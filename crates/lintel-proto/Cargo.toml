@@ -1,0 +1,12 @@
+[package]
+name = "lintel-proto"
+description = "Lintel wire types, limits and validation. No I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+subtle = "2.6"
+thiserror.workspace = true
+unicode-normalization = "0.1"
+zeroize.workspace = true

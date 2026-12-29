@@ -1,0 +1,215 @@
+// The Dock's rows. RTL mirrors by negating `layout-order`.
+import { Theme } from "theme.slint";
+import { Tr, AppState, Sheet, TrayItem, RouteInfo } from "model.slint";
+import { ActionButton, Label, QuietButton } from "widgets.slint";
+import { Icon, Icons } from "icons.slint";
+
+component TrayChip inherits HorizontalLayout {
+    in property <TrayItem> item;
+    callback remove();
+    property <int> way: Theme.rtl ? -1 : 1;
+    spacing: 10px;
+    cross-axis-alignment: center;
+
+    Rectangle {
+        layout-order: 1 * root.way;
+        width: 2px;
+        height: 44px;
+        background: Theme.main;
+    }
+    Icon { layout-order: 2 * root.way; commands: Icons.item(root.item.kind); tint: Theme.main; }
+    VerticalLayout {
+        layout-order: 3 * root.way;
+        max-width: 150px;
+        alignment: center;
+        Label {
+            text: root.item.name;
+            font-size: 15px;
+            font-weight: Theme.label;
+            line-height-factor: Theme.line-tight;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        Label {
+            text: root.item.detail;
+            color: Theme.text-dim;
+            font-size: Theme.type-small;
+            line-height-factor: Theme.line-tight;
+            wrap: no-wrap;
+        }
+    }
+    QuietButton {
+        layout-order: 4 * root.way;
+        icon: Icons.close;
+        name: Tr.t("tray.remove.any") + " " + root.item.name;
+        hover-tint: Theme.danger;
+        clicked => { root.remove(); }
+    }
+}
+
+// Items sit on one line and scroll sideways when they do not fit.
+export component Tray inherits Rectangle {
+    height: 52px;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    clip: true;
+
+    if AppState.tray.length > 0: Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: max(self.width, chips.preferred-width);
+        content-height: self.height;
+        // The first item sits at the start edge, which is the right one in RTL.
+        content-x: Theme.rtl ? self.width - self.content-width : 0px;
+        changed content-width => {
+            self.content-x = Theme.rtl ? self.width - self.content-width : 0px;
+        }
+        chips := HorizontalLayout {
+            x: Theme.rtl ? parent.content-width - self.width : 0px;
+            width: self.preferred-width;
+            height: parent.height;
+            spacing: 10px;
+            for item[index] in AppState.tray: TrayChip {
+                layout-order: Theme.rtl ? -index : index;
+                item: item;
+                remove => { AppState.remove-item(index); }
+            }
+        }
+    }
+}
+
+export component ReadyActions inherits HorizontalLayout {
+    in property <bool> spread;
+    property <int> way: Theme.rtl ? -1 : 1;
+    spacing: 10px;
+    cross-axis-alignment: center;
+
+    ActionButton { layout-order: 1 * root.way; icon: Icons.text; text: Tr.t("dock.text"); clicked => { AppState.sheet = Sheet.text; } }
+    if AppState.tray.length > 0: ActionButton { layout-order: 2 * root.way; icon: Icons.plus; text: Tr.t("dock.add"); clicked => { AppState.pick(); } }
+    if root.spread: Rectangle { layout-order: 3 * root.way; horizontal-stretch: 1; }
+    // One button: it opens the browser, then sends what is waiting, and asks
+    // for a device first when none is connected.
+    ActionButton {
+        layout-order: 4 * root.way;
+        icon: Icons.send;
+        text: AppState.tray.length > 0 ? AppState.send-label : Tr.t("dock.send.empty");
+        primary: true;
+        clicked => {
+            if (AppState.tray.length == 0) {
+                AppState.pick();
+            } else if (AppState.can-send) {
+                AppState.send();
+            } else {
+                AppState.connect-nearby = AppState.devices.length > 0;
+                AppState.sheet = Sheet.connect;
+            }
+        }
+    }
+}
+
+component RouteCell inherits Rectangle {
+    in property <RouteInfo> route;
+    in property <string> icon;
+    property <int> way: Theme.rtl ? -1 : 1;
+    property <color> ink: root.route.severed ? Theme.danger : root.route.lit ? Theme.main : Theme.text-dim;
+    animate ink { duration: Theme.fade-ms; }
+
+    // The longest name gets the most room; elision is the last resort.
+    min-width: 0px;
+    preferred-width: name.preferred-width + 46px;
+    horizontal-stretch: 1;
+    height: 66px;
+    accessible-role: text;
+    accessible-label: root.route.label + ". " + root.route.speed;
+
+    HorizontalLayout {
+        x: 0px;
+        y: 4px;
+        width: parent.width;
+        height: 26px;
+        spacing: Theme.space-s;
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        cross-axis-alignment: center;
+        Icon { layout-order: 1 * root.way; commands: root.icon; tint: root.ink; }
+        name := Label {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            text: root.route.label;
+            color: root.ink;
+            font-size: 15px;
+            font-weight: Theme.label;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    // State is words as well as colour.
+    Label {
+        x: Theme.space-s;
+        y: 30px;
+        width: parent.width - 2 * Theme.space-s;
+        height: 22px;
+        text: root.route.speed;
+        color: root.route.severed ? Theme.danger : root.route.lit ? Theme.text : Theme.text-dim;
+        font-size: Theme.type-small-large;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+    // This route's share of the bytes moving right now.
+    Rectangle {
+        property <length> full: parent.width - 2 * Theme.space-s;
+        width: self.full * clamp(root.route.share, 0, 1);
+        height: 2px;
+        x: Theme.rtl ? parent.width - Theme.space-s - self.width : Theme.space-s;
+        y: 58px;
+        background: Theme.main;
+        animate width { duration: 320ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    }
+}
+
+export component RouteStrip inherits HorizontalLayout {
+    spacing: Theme.space-s;
+    horizontal-stretch: 1;
+    for route[index] in AppState.routes: RouteCell {
+        layout-order: Theme.rtl ? -index : index;
+        route: route;
+        icon: Icons.route(route.kind);
+    }
+}
+
+export component LiveControls inherits HorizontalLayout {
+    in property <bool> spread;
+    property <int> way: Theme.rtl ? -1 : 1;
+    spacing: 10px;
+    cross-axis-alignment: center;
+
+    Label {
+        layout-order: 1 * root.way;
+        text: AppState.eta;
+        color: Theme.text-dim;
+        wrap: no-wrap;
+    }
+    if root.spread: Rectangle { layout-order: 2 * root.way; horizontal-stretch: 1; }
+    ActionButton {
+        layout-order: 3 * root.way;
+        text: AppState.paused ? Tr.t("dock.resume") : Tr.t("dock.pause");
+        clicked => { AppState.pause(); }
+    }
+    ActionButton { layout-order: 4 * root.way; text: Tr.t("dock.cancel"); clicked => { AppState.cancel(); } }
+}
+
+export component EndActions inherits HorizontalLayout {
+    property <int> way: Theme.rtl ? -1 : 1;
+    spacing: 10px;
+    cross-axis-alignment: center;
+
+    Label { layout-order: 1 * root.way; horizontal-stretch: 1; text: AppState.end-note; color: Theme.text-dim; }
+    ActionButton { layout-order: 2 * root.way; text: Tr.t("nav.history"); clicked => { AppState.sheet = Sheet.history; } }
+    ActionButton {
+        layout-order: 3 * root.way;
+        text: Tr.t("dock.again");
+        primary: true;
+        clicked => { AppState.cancel(); }
+    }
+}

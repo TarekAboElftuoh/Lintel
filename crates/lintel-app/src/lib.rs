@@ -1,0 +1,15 @@
+//! Lintel Windows app: shell, UI port and the seams for Rows C and D.
+
+slint::include_modules!();
+
+pub mod bind;
+pub mod bind_live;
+pub mod drop;
+pub mod fibre;
+pub mod format;
+#[cfg(windows)]
+pub mod icon;
+pub mod port;
+pub mod runtime;
+pub mod scene;
+pub mod strings;

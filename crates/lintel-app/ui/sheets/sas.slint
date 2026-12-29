@@ -1,0 +1,148 @@
+// Pairing / SAS card (blueprint 1.6, U3).
+// Pre-Match: strictly displays `XXX XXX` + transport + countdown ONLY.
+// NEVER displays peer name, icon, or model before mutual Match.
+// Enter must NEVER accidentally confirm Match.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, Sheet } from "../model.slint";
+import { ActionButton, Label } from "../widgets.slint";
+import { SheetFrame, Hairline } from "frame.slint";
+
+export component SasCard inherits SheetFrame {
+    title: Tr.t("sas.title");
+    card-width: 560px;
+    backdrop-closes: false;
+    // 0 = compare (pre-Match), 1 = waiting, 2 = matched (authenticated),
+    // 3 = rejected, 4 = no attempt yet. Only the runtime moves it.
+    property <int> phase: AppState.sas-phase;
+    // Populated only after mutual Match; never rendered while phase < 2.
+    property <string> matched-name: AppState.sas-name;
+    closable: root.phase != 0;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    // Pre-Match & waiting: strictly code + transport + timer. No peer name.
+    if root.phase == 0 || root.phase == 1 || root.phase == 4: VerticalLayout {
+        spacing: Theme.space-m;
+
+        // SAS digits are never mirrored in RTL.
+        Text {
+            text: AppState.sas-code;
+            color: Theme.text;
+            font-family: Theme.font-numeric;
+            font-size: Theme.type-sas;
+            font-weight: Theme.numeric-weight;
+            letter-spacing: 3px;
+            horizontal-alignment: center;
+            accessible-role: text;
+            accessible-label: AppState.sas-code;
+        }
+
+        VerticalLayout {
+            Label {
+                text: AppState.sas-transport;
+                color: Theme.text-dim;
+                horizontal-alignment: center;
+            }
+            Label {
+                text: AppState.sas-time;
+                color: Theme.text-dim;
+                font-size: Theme.type-small-large;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.phase == 0: HorizontalLayout {
+            spacing: Theme.space-s;
+            ActionButton {
+                layout-order: 1 * root.way;
+                horizontal-stretch: 1;
+                preferred-width: 200px;
+                min-height: Theme.primary-height;
+                enter-activates: false;
+                text: Tr.t("sas.match");
+                clicked => { AppState.sas-answer(true); }
+            }
+            ActionButton {
+                layout-order: 2 * root.way;
+                horizontal-stretch: 1;
+                preferred-width: 200px;
+                min-height: Theme.primary-height;
+                enter-activates: false;
+                text: Tr.t("sas.nomatch");
+                clicked => { AppState.sas-answer(false); }
+            }
+        }
+
+        if root.phase == 1 || root.phase == 4: Label {
+            text: Tr.t("sas.waiting");
+            color: Theme.main;
+            horizontal-alignment: center;
+        }
+    }
+
+    // Post-Match (U3): show authenticated peer name with Rename / Unpair;
+    // never auto-send held files (user closes and taps Send).
+    if root.phase == 2: VerticalLayout {
+        spacing: Theme.space-m;
+
+        Label {
+            text: root.matched-name;
+            font-size: Theme.type-headline-live-min;
+            font-weight: Theme.bold;
+            color: Theme.ok;
+        }
+
+        Hairline { }
+
+        Rectangle {
+            min-height: Theme.primary-height;
+            border-radius: Theme.radius-control;
+            background: Theme.well;
+            border-width: Theme.edge-width;
+            border-color: rename-input.has-focus ? Theme.main : Theme.edge;
+
+            rename-input := TextInput {
+                x: Theme.space-m;
+                width: parent.width - 2 * Theme.space-m;
+                height: parent.height;
+                text: root.matched-name;
+                color: Theme.text;
+                selection-background-color: Theme.aim;
+                selection-foreground-color: Theme.main;
+                font-family: Theme.font-ui;
+                font-size: Theme.type-body;
+                horizontal-alignment: Theme.rtl ? right : left;
+                vertical-alignment: center;
+                accessible-role: text-input;
+                accessible-label: Tr.t("peer.rename");
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            ActionButton {
+                layout-order: 1 * root.way;
+                horizontal-stretch: 1;
+                preferred-width: 200px;
+                text: Tr.t("peer.rename");
+                enabled: rename-input.text != "";
+                clicked => { AppState.peer-rename(AppState.sas-peer, rename-input.text); }
+            }
+            ActionButton {
+                layout-order: 2 * root.way;
+                horizontal-stretch: 1;
+                preferred-width: 200px;
+                text: Tr.t("peer.unpair");
+                clicked => {
+                    AppState.peer-unpair(AppState.sas-peer);
+                    AppState.sheet = Sheet.none;
+                }
+            }
+        }
+    }
+
+    // Mismatch / rejected state.
+    if root.phase == 3: Label {
+        text: Tr.t("sas.rejected");
+        color: Theme.danger;
+    }
+}

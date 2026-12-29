@@ -1,0 +1,107 @@
+package online.ta13.lintel.bridge
+
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+
+/** Events 1..21 of `lintel-jni/src/events.rs`. Ids are u32 bit patterns in an [Int]. */
+sealed interface JniEvent {
+    data class LinkUp(val link: Int, val channel: Int) : JniEvent
+    data class RekeyNeeded(val link: Int, val channel: Int) : JniEvent
+    data class LinkDown(val link: Int, val channel: Int, val requeued: Long) : JniEvent
+    data class Throughput(
+        val link: Int,
+        val channel: Int,
+        val receiving: Boolean,
+        val bytesPerSec: Long,
+        val sharePermille: Int,
+        val total: Long,
+        val idle: Boolean,
+    ) : JniEvent
+    data class Offered(val transfer: Int, val title: String, val entries: Long, val bytes: Long) : JniEvent
+    data class Accepted(val transfer: Int) : JniEvent
+    data class Progress(val transfer: Int, val done: Long, val total: Long) : JniEvent
+    data class FileVerified(val transfer: Int, val file: Int) : JniEvent
+    data class FileFailed(val transfer: Int, val file: Int, val code: Int, val path: String) : JniEvent
+    data class Complete(val transfer: Int) : JniEvent
+    data class TransferFailed(val transfer: Int, val code: Int) : JniEvent
+    /** Clipboard sync is not wired, so the text is never copied out of the buffer. */
+    data class Clip(val kind: Int) : JniEvent
+    data class Listening(val request: Int, val port: Int) : JniEvent
+    data class SendStarted(val request: Int, val transfer: Int) : JniEvent
+    data class RequestFailed(val request: Int) : JniEvent
+    data object Closed : JniEvent
+    /** [code] is null once the attempt has ended unpaired. */
+    data class Sas(val attempt: Int, val request: Int, val channel: Int, val code: String?) : JniEvent
+    data class LinkReady(val request: Int, val link: Int) : JniEvent
+    class Paired(val request: Int, val peer: ByteArray, val name: String) : JniEvent
+    data class FileReady(val transfer: Int, val file: Int, val size: Long, val path: String) : JniEvent
+    data class FileSaved(val transfer: Int, val file: Int, val ok: Boolean) : JniEvent
+
+    /** True for events that come from the engine rather than the bridge's own reports. */
+    val fromEngine: Boolean
+        get() = this !is Listening && this !is SendStarted && this !is RequestFailed &&
+            this !is Closed && this !is Sas && this !is LinkReady && this !is Paired &&
+            this !is FileReady && this !is FileSaved
+
+    companion object {
+        /** Null for anything truncated, unknown, oversized or followed by extra bytes. */
+        fun decode(bytes: ByteArray): JniEvent? = try {
+            val b = ByteBuffer.wrap(bytes)
+            if (b.u8() != JniCodec.VERSION) null else body(b.u8(), b)?.takeIf { !b.hasRemaining() }
+        } catch (_: RuntimeException) {
+            null
+        } catch (_: CharacterCodingException) {
+            null
+        }
+
+        private fun body(tag: Int, b: ByteBuffer): JniEvent? = when (tag) {
+            1 -> LinkUp(b.int, b.u8())
+            2 -> RekeyNeeded(b.int, b.u8())
+            3 -> LinkDown(b.int, b.u8(), b.long)
+            4 -> Throughput(b.int, b.u8(), b.u8() != 0, b.long, b.u16(), b.long, b.u8() != 0)
+            5 -> Offered(b.int, b.str(), b.int.toLong() and 0xffffffffL, b.long)
+            6 -> Accepted(b.int)
+            7 -> Progress(b.int, b.long, b.long)
+            8 -> FileVerified(b.int, b.int)
+            9 -> {
+                val transfer = b.int
+                val file = b.int
+                val code = b.u16()
+                FileFailed(transfer, file, code, b.str())
+            }
+            10 -> Complete(b.int)
+            11 -> TransferFailed(b.int, b.u16())
+            12 -> Clip(b.u8()).also { b.position(b.limit()) }
+            13 -> Listening(b.int, b.u16())
+            14 -> SendStarted(b.int, b.int)
+            15 -> RequestFailed(b.int)
+            16 -> Closed
+            17 -> {
+                val attempt = b.int
+                val request = b.int
+                val channel = b.u8()
+                val state = b.u8()
+                val code = b.str()
+                Sas(attempt, request, channel, code.takeIf { state == 1 }).takeIf { state in 1..2 }
+            }
+            18 -> LinkReady(b.int, b.int)
+            19 -> Paired(b.int, ByteArray(32).also { b.get(it) }, b.str())
+            20 -> FileReady(b.int, b.int, b.long, b.str())
+            21 -> FileSaved(b.int, b.int, b.u8() != 0)
+            else -> null
+        }
+
+        private fun ByteBuffer.u8(): Int = get().toInt() and 0xff
+        private fun ByteBuffer.u16(): Int = short.toInt() and 0xffff
+        private fun ByteBuffer.str(): String {
+            val length = u16()
+            require(length <= remaining())
+            val slice = slice().apply { limit(length) }
+            position(position() + length)
+            return Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .decode(slice).toString()
+        }
+    }
+}

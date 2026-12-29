@@ -1,0 +1,177 @@
+//! `UiModel` to `AppState`. All text is built here, at display time.
+
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::format::{ltr, own, size, speed};
+use crate::port::{Alert, Channel, State, UiModel};
+use crate::strings::{fill, tr};
+use crate::{AppState, MainWindow, RouteInfo, Screen, Theme, Tr};
+
+#[path = "bind_demo.rs"]
+mod demo;
+#[path = "bind_text.rs"]
+pub(crate) mod text;
+
+fn rows<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+fn screen(state: State) -> Screen {
+    match state {
+        State::Idle => Screen::Idle,
+        State::Held => Screen::Held,
+        State::Pairing => Screen::Pairing,
+        State::Waiting => Screen::Waiting,
+        State::Active => Screen::Active,
+        State::Degraded => Screen::Degraded,
+        State::Stalled => Screen::Stalled,
+        State::Verifying => Screen::Verifying,
+        State::Done => Screen::Done,
+        State::Failed => Screen::Failed,
+    }
+}
+
+/// Headline and subline for a model. `peer` is the authenticated name.
+pub fn headline(model: &UiModel, peer: &str, arabic: bool) -> (String, String) {
+    let state = model.shown_state();
+    let key = match state {
+        State::Stalled if model.paused => "state.paused".to_string(),
+        State::Idle if model.error == Some(2) => "state.declined".to_string(),
+        State::Pairing => "state.pairing.sas".to_string(),
+        State::Active if model.receiving => "state.active.receive".to_string(),
+        State::Active => "state.active.send".to_string(),
+        other => format!("state.{}", other.name()),
+    };
+    let head = fill(&key, arabic, &[("name", &own(peer))]);
+    let sub = match state {
+        State::Stalled if model.paused => tr("sub.paused", arabic),
+        State::Idle if model.error == Some(2) => String::new(),
+        State::Idle | State::Held | State::Waiting | State::Verifying | State::Stalled => {
+            tr(&format!("sub.{}", state.name()), arabic)
+        }
+        State::Done if !model.failed.is_empty() => {
+            let count = model.failed.len().to_string();
+            fill("sub.done.skipped", arabic, &[("count", &count)])
+        }
+        State::Active | State::Degraded => tr("sub.active", arabic),
+        State::Done if !peer.is_empty() => {
+            let key = if model.receiving { "sub.done.from" } else { "sub.done.to" };
+            fill(key, arabic, &[("name", &own(peer))])
+        }
+        State::Failed => model.error.map_or_else(String::new, |code| {
+            let key = format!("error.{code}");
+            let text = fill(&key, arabic, &[("side", &tr("side.this", arabic))]);
+            if text == key {
+                tr("error.unknown", arabic)
+            } else {
+                text
+            }
+        }),
+        _ => String::new(),
+    };
+    (head, sub)
+}
+
+fn routes(model: &UiModel, arabic: bool) -> Vec<RouteInfo> {
+    // Speed words only while bytes can move; otherwise just the route name.
+    let moving = matches!(model.shown_state(), State::Active | State::Degraded);
+    let total: u64 = model.routes.iter().map(|r| r.bytes_per_sec()).sum();
+    Channel::ALL
+        .iter()
+        .zip(&model.routes)
+        .filter(|(_, route)| route.present())
+        .map(|(channel, route)| {
+            let bps = if moving { route.bytes_per_sec() } else { 0 };
+            let text = if route.severed {
+                tr("route.severed", arabic)
+            } else if bps > 0 {
+                speed(bps)
+            } else if moving {
+                tr("route.spare", arabic)
+            } else {
+                String::new()
+            };
+            RouteInfo {
+                label: tr(channel.key(), arabic).into(),
+                speed: text.into(),
+                severed: route.severed,
+                kind: *channel as i32,
+                lit: bps > 0,
+                share: if total == 0 {
+                    0.0
+                } else {
+                    bps as f32 / total as f32
+                },
+            }
+        })
+        .collect()
+}
+
+/// Headline and subline for a state the user must act on. Inline, like the
+/// other copy that has no entry in `design/strings.*.json`.
+pub fn alert_text(alert: &Alert, arabic: bool) -> (String, String) {
+    match alert {
+        Alert::VaultUnreadable(path) => {
+            let path = ltr(path);
+            if arabic {
+                ("مش قادرين نفتح الأجهزة المحفوظة".into(), format!("الملف متغيّرش. انقله أو رجّعه وبعدين شغّل Lintel تاني: {path}"))
+            } else {
+                ("Saved pairings can't be opened".into(), format!("The file was left untouched. Restore or move it, then restart Lintel: {path}"))
+            }
+        }
+        Alert::SaveFailed if arabic => (
+            "التغيير متحفظش".into(),
+            "مقدرناش نكتب على الديسك، وممكن يرجع القديم بعد إعادة التشغيل.".into(),
+        ),
+        Alert::SaveFailed => (
+            "Change not saved".into(),
+            "It could not be written to disk and may be undone after a restart.".into(),
+        ),
+    }
+}
+
+/// Pushes one snapshot and the language into the window.
+pub fn apply(ui: &MainWindow, model: &UiModel, arabic: bool) {
+    ui.global::<Theme>().set_rtl(arabic);
+    ui.global::<Tr>().set_arabic(arabic);
+    let peer = if let Some(live) = &model.live {
+        crate::bind_live::apply_live(ui, model, live, arabic);
+        live.peer_name.as_str()
+    } else {
+        demo::apply(ui, arabic);
+        demo::PEER
+    };
+    let app = ui.global::<AppState>();
+    let alert = model.live.as_ref().and_then(|live| live.alert.as_ref());
+    let (head, sub) = alert.map_or_else(
+        || headline(model, peer, arabic),
+        |alert| alert_text(alert, arabic),
+    );
+    app.set_screen(screen(model.shown_state()));
+    app.set_headline(head.into());
+    app.set_subline(sub.into());
+    app.set_paused(model.paused);
+    app.set_peer_label(if peer.is_empty() { SharedString::new() } else { own(peer).into() });
+    let bps = if matches!(model.shown_state(), State::Active | State::Degraded) {
+        model.routes.iter().map(|r| r.bytes_per_sec()).sum()
+    } else {
+        0
+    };
+    let ratio = if model.total == 0 {
+        0.0
+    } else {
+        model.done as f64 / model.total as f64
+    };
+    app.set_speed(text::figure(bps).into());
+    app.set_percent(ltr(&format!("{}%", (ratio * 100.0) as u32)).into());
+    app.set_eta(text::left(model.done, model.total, bps, arabic).into());
+    app.set_end_note(if model.shown_state() == State::Done && model.total > 0 && model.failed.is_empty() {
+        fill("dock.end", arabic, &[("size", &size(model.total))]).into()
+    } else {
+        SharedString::new()
+    });
+    app.set_progress(ratio as f32);
+    app.set_routes(rows(routes(model, arabic)));
+}

@@ -1,0 +1,152 @@
+// Shared types and globals. A leaf file: sheets and widgets import it, never
+// app.slint.
+import { Theme } from "theme.slint";
+
+export enum Screen {
+    idle, held, pairing, waiting, active, degraded, stalled, verifying, done, failed,
+}
+
+export enum Sheet { none, connect, sas, offer, portal, history, receive, text, browse }
+
+export struct DeviceInfo {
+    // Stable identity; commands quote this, never the row index.
+    id: string,
+    label: string,
+    transport: string,
+    paired: bool,
+    // 0 phone, 1 computer, 2 not paired yet: nothing is known about it.
+    kind: int,
+}
+
+export struct RouteInfo {
+    label: string,
+    speed: string,
+    severed: bool,
+    lit: bool,
+    share: float,
+    // 0 Wi-Fi, 1 USB, 2 direct, 3 Bluetooth.
+    kind: int,
+}
+
+export struct HistoryRow {
+    name: string,
+    detail: string,
+}
+
+export struct TrayItem {
+    name: string,
+    detail: string,
+    // 0 file, 1 photo, 2 video, 3 folder.
+    kind: int,
+}
+
+// What the fibre layer reads each frame: the stage, the four node circles
+// (animated, so light and node never part), and the words to dim around.
+export struct FibreLayout {
+    top: length,
+    height: length,
+    x0: length, y0: length,
+    x1: length, y1: length,
+    x2: length, y2: length,
+    x3: length, y3: length,
+    // Real devices on the stage; no light runs to an empty place.
+    devices: int,
+    // Chosen or aimed-at bundle, -1 for none.
+    lit: int,
+    calm-x: length, calm-y: length, calm-width: length, calm-height: length,
+}
+
+// String tables live in design/strings.*.json; Rust answers `lookup`.
+export global Tr {
+    in property <bool> arabic: true;
+    pure callback lookup(string, bool) -> string;
+    public pure function t(key: string) -> string {
+        return root.lookup(key, root.arabic);
+    }
+}
+
+export global AppState {
+    in property <Screen> screen: idle;
+    in-out property <Sheet> sheet: none;
+    in property <string> headline;
+    in property <string> subline;
+    // "134" and "33%"; the unit is drawn on its own.
+    in property <string> speed;
+    in property <string> percent;
+    in property <float> progress;
+    // "702 MB of 4.2 GB, 37 s left", then "4.2 GB, every file checked".
+    in property <string> eta;
+    in property <string> end-note;
+    // The authenticated peer of the running transfer.
+    in property <string> peer-label;
+    // In reach now: connected, or announcing itself nearby.
+    in property <[DeviceInfo]> devices;
+    // Every paired device, in reach or not.
+    in property <[DeviceInfo]> trusted;
+    in property <[RouteInfo]> routes;
+    in property <[TrayItem]> tray;
+    in property <string> send-label;
+    in property <bool> paused;
+    in-out property <string> selected-id;
+    // Row of `selected-id` in `devices`, -1 when it is not there.
+    in-out property <int> selected-row: -1;
+    // Open Connect on the device list instead of the QR code.
+    in-out property <bool> connect-nearby;
+    // False while no connected paired device is chosen.
+    in property <bool> can-send: true;
+    in property <string> selected-paired-name;
+    // Row D sets these while something is held over the window.
+    in property <int> aimed-device: -1;
+
+    // Row E sheet data, already formatted for display.
+    in property <string> sas-code;
+    in property <string> sas-time;
+    in property <string> sas-transport;
+    // Identity of the prompt on screen; answers quote it.
+    in property <string> sas-attempt;
+    // 0 compare, 1 waiting, 2 matched, 3 rejected, 4 no attempt yet.
+    in property <int> sas-phase;
+    in property <string> sas-name;
+    in property <string> sas-peer;
+    in property <string> offer-peer;
+    in property <string> offer-transfer;
+    in property <string> portal-request-id;
+    in-out property <int> sheet-seq;
+    in-out property <int> prefs-rev;
+
+    in property <string> offer-name;
+    in property <string> offer-summary;
+    in property <image> qr-image;
+    in property <string> qr-time;
+    in property <string> portal-link;
+    in property <string> portal-fingerprint;
+    in property <string> portal-time;
+    // Empty when no browser is asking.
+    in property <string> portal-request;
+    in property <[HistoryRow]> history;
+    in-out property <bool> receive-trusted: true;
+    in-out property <bool> receive-background: true;
+    in-out property <bool> receive-clipboard: false;
+    in-out property <bool> receive-skip: true;
+
+    callback qr-new();
+    callback portal-answer(bool);
+    callback receive-changed();
+    callback text-add(string);
+    callback peer-rename(string, string);
+    callback peer-unpair(string);
+    callback pair-with(string);
+    // Unused by the stage: the fibre layer reads `MainWindow.fibre`.
+    callback calm-moved(length, length, length, length);
+    callback send();
+    callback pause();
+    callback cancel();
+    // Opens the send browser.
+    callback pick();
+    callback remove-item(int);
+    callback toggle-language();
+    callback sas-answer(bool);
+    callback offer-answer(bool, int);
+    // Live card bounds for the drop target's hit test (blueprint 2.3).
+    callback device-moved(int, length, length, length, length);
+}

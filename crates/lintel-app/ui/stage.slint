@@ -1,0 +1,157 @@
+// Words at the top start, devices in a loose column at the far side, speed
+// under them. Transparent on purpose: the fibre layer draws beneath it.
+import { Theme } from "theme.slint";
+import { Tr, AppState, Screen, Sheet, FibreLayout } from "model.slint";
+import { Label } from "widgets.slint";
+import { DeviceNode } from "node.slint";
+
+// The speed: device side, so the strands fall into the number. The percent
+// shares its baseline and the unit hangs below.
+component SpeedFigure inherits Rectangle {
+    in property <length> inset;
+    in property <length> window-width;
+    property <length> digits: clamp(root.window-width * 0.17, 96px, 248px);
+    property <length> unit: clamp(root.window-width * 0.02, 18px, 28px);
+    // Archivo: ascent .878 of the size.
+    property <length> base: root.height - 1.9 * root.unit;
+    property <length> track: 0.045 * root.digits;
+    // Room for "100%", so the number never shifts.
+    property <length> side: 3.9 * root.unit;
+    property <length> number: figure.preferred-width;
+    property <length> number-x: Theme.rtl ? root.inset
+        : root.width - root.inset - root.side - 14px - root.number;
+    property <length> side-x: root.number-x + root.number + 14px;
+    accessible-role: text;
+    accessible-label: AppState.speed + " MB/s, " + AppState.percent;
+
+    figure := Text {
+        x: root.number-x;
+        y: root.base - 0.878 * root.digits;
+        text: AppState.speed;
+        color: Theme.text;
+        font-family: Theme.font-numeric;
+        font-weight: Theme.numeric-weight;
+        font-size: root.digits;
+        letter-spacing: -root.track;
+    }
+    Text {
+        x: root.side-x;
+        y: root.base - 0.878 * self.font-size;
+        text: AppState.percent;
+        color: Theme.text;
+        font-family: Theme.font-numeric;
+        font-weight: Theme.numeric-weight;
+        font-size: root.unit * 1.5;
+    }
+    Text {
+        x: root.side-x;
+        y: root.base + 1.45 * root.unit - 0.878 * root.unit;
+        text: "MB/s";
+        color: Theme.main;
+        font-family: Theme.font-numeric;
+        font-weight: Theme.numeric-weight;
+        font-size: root.unit;
+    }
+}
+
+export component Stage inherits Rectangle {
+    // Window size: type scales with it, not with the stage.
+    in property <length> window-width;
+    in property <length> window-height;
+
+    // The nodes gather into one peer; the words get out of its way.
+    property <bool> gathered: AppState.screen != Screen.idle && AppState.screen != Screen.held
+        && AppState.screen != Screen.pairing;
+    property <bool> live: root.gathered && AppState.screen != Screen.done && AppState.screen != Screen.failed;
+    property <length> inset: clamp(root.window-width * 0.04, 20px, 56px);
+
+    // Up to three devices and "new device"; the rest are in the Connect sheet.
+    property <int> shown: min(AppState.devices.length, 3);
+    property <int> picked: AppState.selected-row;
+    // A chosen device past the third takes the last place, so it stays in view.
+    pure function row-at(slot: int) -> int {
+        return slot >= root.shown ? -1 : slot == 2 && root.picked > 2 ? root.picked : slot;
+    }
+    property <int> picked-slot: root.picked < 0 ? -1 : min(root.picked, 2);
+    property <int> peer-slot: max(root.picked-slot, 0);
+    property <int> aimed-slot: AppState.aimed-device < 0 ? -1 : min(AppState.aimed-device, 2);
+
+    // Node circle centres. In a transfer they meet, a few pixels apart.
+    property <length> column: max(232px, root.window-width * 0.2);
+    pure function at-x(slot: int) -> length {
+        return root.gathered ? 0px
+            : slot == 1 ? root.window-width * 0.05
+            : slot == 2 ? root.window-width * 0.03
+            : slot == 3 ? root.window-width * -0.02 : 0px;
+    }
+    pure function place-x(slot: int) -> length {
+        return Theme.rtl ? root.column + root.at-x(min(slot, root.shown))
+            : root.window-width - root.column - root.at-x(min(slot, root.shown));
+    }
+    pure function place-y(slot: int) -> length {
+        return root.gathered ? root.height * 0.4 + (slot - 1.5) * 3px
+            : root.height * (0.505 + (min(slot, root.shown) - root.shown / 2) * 0.25);
+    }
+
+    out property <FibreLayout> fibre: {
+        top: root.absolute-position.y,
+        height: root.height,
+        x0: n0.cx, y0: root.absolute-position.y + n0.cy,
+        x1: n1.cx, y1: root.absolute-position.y + n1.cy,
+        x2: n2.cx, y2: root.absolute-position.y + n2.cy,
+        x3: n3.cx, y3: root.absolute-position.y + n3.cy,
+        devices: root.shown,
+        lit: root.aimed-slot >= 0 ? root.aimed-slot : root.picked-slot,
+        calm-x: Theme.rtl ? root.width - root.inset - max(headline.ink, sub.ink) : root.inset,
+        calm-y: root.absolute-position.y + words.y,
+        calm-width: max(headline.ink, sub.ink),
+        calm-height: words.height,
+    };
+
+    if root.live: SpeedFigure { inset: root.inset; window-width: root.window-width; }
+
+    words := Rectangle {
+        property <length> room: root.window-width >= 1100px ? root.window-width * 0.62
+            : root.window-width * 0.56;
+        x: Theme.rtl ? root.width - root.inset - self.width : root.inset;
+        y: clamp(root.window-height * 0.02, 4px, 28px);
+        width: self.room;
+        height: headline.height + 12px + sub.height;
+        accessible-role: text;
+        accessible-label: AppState.headline + ". " + AppState.subline;
+
+        headline := Label {
+            out property <length> ink: min(self.width, self.preferred-width);
+            // Two lines of about the same length, not one and a leftover word.
+            property <length> even: self.preferred-width * 0.62;
+            y: 0px;
+            x: Theme.rtl ? parent.width - self.width : 0px;
+            width: self.preferred-width > parent.width && self.even < parent.width ? self.even : parent.width;
+            height: self.preferred-height;
+            text: AppState.headline;
+            font-size: root.live ? clamp(root.window-width * 0.026, 24px, 36px)
+                : clamp(root.window-width * 0.054, 34px, 76px);
+            font-weight: Theme.bold;
+            line-height-factor: Theme.line-headline;
+        }
+        sub := Label {
+            out property <length> ink: min(self.width, self.preferred-width);
+            x: Theme.rtl ? parent.width - self.width : 0px;
+            y: headline.height + 12px;
+            width: min(parent.width, 340px);
+            height: self.preferred-height;
+            text: AppState.subline;
+            color: Theme.text-dim;
+            font-size: Theme.type-body-large;
+        }
+    }
+
+    n0 := DeviceNode { index: root.row-at(0); add: root.shown == 0; peer: root.gathered && root.peer-slot == 0;
+        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(0); to-y: root.place-y(0); }
+    n1 := DeviceNode { index: root.row-at(1); add: root.shown == 1; peer: root.gathered && root.peer-slot == 1;
+        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(1); to-y: root.place-y(1); }
+    n2 := DeviceNode { index: root.row-at(2); add: root.shown == 2; peer: root.gathered && root.peer-slot == 2;
+        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(2); to-y: root.place-y(2); }
+    n3 := DeviceNode { index: root.row-at(3); add: root.shown == 3; peer: false;
+        gathered: root.gathered; known: root.picked >= 0; stage-width: root.width; to-x: root.place-x(3); to-y: root.place-y(3); }
+}

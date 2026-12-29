@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal", "crates/lintel-core", "crates/lintel-app", "crates/lintel-jni"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+thiserror = "2.0"
+zeroize = { version = "1.9", features = ["zeroize_derive"] }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
+opt-level = "s"

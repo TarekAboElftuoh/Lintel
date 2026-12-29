@@ -1,0 +1,178 @@
+//! Live-backend binding from `LiveView` into Slint `AppState`.
+
+use std::rc::Rc;
+
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+
+use crate::bind::text::{device_hint, device_kind, item_detail, item_kind};
+use crate::format::{ltr, own, size};
+use crate::port::{DeviceId, LiveView, UiModel};
+use crate::runtime::qr;
+use crate::strings::{fill, tr};
+use crate::{AppState, DeviceInfo, HistoryRow, MainWindow, Sheet, TrayItem};
+
+fn rows<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+fn mmss(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bool) {
+    let app = ui.global::<AppState>();
+
+    let mut unpaired_n = 0usize;
+    let devices: Vec<DeviceInfo> = live
+        .devices
+        .iter()
+        .map(|d| {
+            let label = if d.paired {
+                own(&d.label)
+            } else {
+                unpaired_n += 1;
+                fill("device.unpaired", arabic, &[("n", &unpaired_n.to_string())])
+            };
+            DeviceInfo {
+                id: d.id.as_str().into(),
+                label: label.into(),
+                transport: device_hint(d.paired, d.channel, arabic).into(),
+                paired: d.paired,
+                kind: device_kind(d.paired, &d.label),
+            }
+        })
+        .collect();
+    app.set_devices(rows(devices));
+    let trusted = live.trusted.iter().map(|(id, name)| DeviceInfo {
+        id: id.as_str().into(),
+        label: own(name).into(),
+        paired: true,
+        kind: device_kind(true, name),
+        ..Default::default()
+    });
+    app.set_trusted(rows(trusted.collect()));
+
+    let tray: Vec<TrayItem> = live
+        .tray
+        .iter()
+        .map(|item| TrayItem {
+            name: own(&item.name).into(),
+            detail: item_detail(item.bytes, item.folder, arabic).into(),
+            kind: if item.folder { 3 } else { item_kind(&item.name) },
+        })
+        .collect();
+    app.set_tray(rows(tray));
+    // No size until a folder in the tray is counted.
+    app.set_send_label(match live.tray_total_bytes {
+        0 => tr("dock.send.empty", arabic).into(),
+        bytes => fill("dock.send", arabic, &[("size", &size(bytes))]).into(),
+    });
+
+    // A fresh pairing becomes the selection, so held files can be sent.
+    if let Some(sas) = &live.sas
+        && sas.phase == 2
+        && app.get_sas_phase() != 2
+    {
+        app.set_selected_id(sas.peer_id.as_str().into());
+    }
+    // One trusted device and no choice yet: it is the choice, as in the
+    // prototype. Two or more are never guessed at. Sending still takes a tap.
+    let mut trusted = live.devices.iter().filter(|d| d.paired);
+    if app.get_selected_id().is_empty()
+        && let (Some(only), None) = (trusted.next(), trusted.next())
+    {
+        app.set_selected_id(only.id.as_str().into());
+    }
+    let chosen = app.get_selected_id();
+    let row = live.devices.iter().position(|d| d.id == chosen.as_str());
+    app.set_selected_row(row.map_or(-1, |row| row as i32));
+    let paired_name = live
+        .devices
+        .iter()
+        .find(|d| d.paired && d.id == chosen.as_str())
+        .map(|d| own(&d.label));
+    app.set_can_send(paired_name.is_some());
+    app.set_selected_paired_name(paired_name.unwrap_or_default().into());
+
+    // Each prompt's identity is set in the same pass as the text it describes.
+    if let Some(sas) = &live.sas {
+        app.set_sas_attempt(sas.attempt_id.to_string().into());
+        app.set_sas_phase(i32::from(sas.phase));
+        app.set_sas_name(own(&sas.matched_name).into());
+        app.set_sas_peer(sas.peer_id.as_str().into());
+        app.set_sas_code(ltr(&sas.code).into());
+        let via = fill("route.via", arabic, &[("route", &tr(sas.channel.key(), arabic))]);
+        app.set_sas_transport(via.into());
+        app.set_sas_time(fill("sas.expires", arabic, &[("time", &ltr(&mmss(sas.remaining_secs)))]).into());
+    } else {
+        app.set_sas_phase(4);
+        for clear in [
+            AppState::set_sas_attempt, AppState::set_sas_name, AppState::set_sas_peer,
+            AppState::set_sas_code, AppState::set_sas_transport, AppState::set_sas_time,
+        ] {
+            clear(&app, SharedString::new());
+        }
+    }
+
+    if let Some(offer) = &live.offer {
+        let total = size(offer.bytes);
+        let title = own(&offer.title);
+        let count = offer.entries.to_string();
+        let vals = [("title", title.as_str()), ("count", count.as_str()), ("size", total.as_str())];
+        app.set_offer_peer(DeviceId::Paired(offer.peer_key).encode().into());
+        app.set_offer_transfer(offer.transfer_id.to_string().into());
+        app.set_offer_name(fill("offer.title", arabic, &[("name", &own(&offer.peer_name))]).into());
+        app.set_offer_summary(fill("offer.summary", arabic, &vals).into());
+    }
+
+    // Read once: re-reading on every snapshot would undo a fresh toggle.
+    if app.get_prefs_rev() != live.prefs_rev {
+        app.set_prefs_rev(live.prefs_rev);
+        app.set_receive_trusted(live.prefs.trusted);
+        app.set_receive_background(live.prefs.background);
+        app.set_receive_clipboard(live.prefs.clipboard);
+        app.set_receive_skip(live.prefs.skip);
+    }
+
+    app.set_qr_time(fill("qr.expires", arabic, &[("time", &ltr(&mmss(live.qr_remaining_secs)))]).into());
+
+    app.set_portal_link(ltr(&live.portal.url).into());
+    app.set_portal_fingerprint(ltr(&live.portal.fingerprint).into());
+    app.set_portal_time(
+        fill("portal.expires", arabic, &[("time", &ltr(&mmss(live.portal.remaining_secs)))]).into(),
+    );
+    let (request_id, request) = live
+        .portal
+        .pending
+        .as_ref()
+        .map(|(id, ip)| (id.to_string(), fill("portal.request", arabic, &[("ip", &ltr(ip))])))
+        .unwrap_or_default();
+    app.set_portal_request_id(request_id.into());
+    app.set_portal_request(request.into());
+
+    let qr_img = if app.get_sheet() == Sheet::Portal && live.portal.active {
+        qr::render_image(live.portal.url.as_bytes()).unwrap_or_default()
+    } else if let Some(bytes) = &live.qr_payload {
+        qr::render_image(bytes).unwrap_or_default()
+    } else {
+        Image::default()
+    };
+    app.set_qr_image(qr_img);
+
+    let history: Vec<HistoryRow> = live
+        .history
+        .iter()
+        .map(|h| HistoryRow {
+            name: own(&h.name).into(),
+            detail: size(h.bytes).into(),
+        })
+        .collect();
+    app.set_history(rows(history));
+
+    if let Some(sheet) = live.open_sheet
+        && app.get_sheet_seq() != live.sheet_seq
+    {
+        app.set_sheet_seq(live.sheet_seq);
+        app.set_sheet(sheet);
+    }
+}

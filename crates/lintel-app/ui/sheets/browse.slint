@@ -1,0 +1,207 @@
+// Send browser: files and folders in one list, any mix of them ticked, and
+// sent together. Ticks stay while moving from folder to folder.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Tr } from "../model.slint";
+import { ActionButton, Label, QuietButton } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+import { SheetFrame, Hairline } from "frame.slint";
+import { Browse, BrowseRow, BrowsePlace, PlaceButton, Row } from "browse_rows.slint";
+
+component FilterBox inherits Rectangle {
+    property <int> way: Theme.rtl ? -1 : 1;
+    width: 200px;
+    height: 40px;
+    border-radius: Theme.radius-chip;
+    background: Theme.well;
+    border-width: input.has-focus ? Theme.focus-width : Theme.edge-width;
+    border-color: input.has-focus ? Theme.main : Theme.edge-quiet;
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-s;
+        cross-axis-alignment: center;
+        Icon { layout-order: 1 * root.way; size: 18px; commands: Icons.search; }
+        Rectangle {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            height: 38px;
+            clip: true;
+            if input.text == "": Label { x: 0px; y: 0px; width: parent.width; height: parent.height; text: Tr.t("browse.filter"); color: Theme.text-dim; wrap: no-wrap; }
+            input := TextInput {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text <=> Browse.filter;
+                single-line: true;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.rtl ? right : left;
+                color: Theme.text;
+                selection-background-color: Theme.aim;
+                selection-foreground-color: Theme.main;
+                font-size: Theme.type-body;
+                accessible-role: text-input;
+                accessible-label: Tr.t("browse.filter");
+                edited => { Browse.filtered(); }
+            }
+        }
+    }
+}
+
+export component BrowseSheet inherits SheetFrame {
+    title: Tr.t("browse.title");
+    card-width: 980px;
+    body-height: 560px;
+    property <int> way: Theme.rtl ? -1 : 1;
+    // Row the arrow keys are on; -1 until one is pressed.
+    property <int> cursor: -1;
+    // Its frame shows for the keyboard only.
+    property <bool> by-keys;
+    property <length> row-height: 46px;
+
+    function go(to: int) {
+        root.by-keys = true;
+        root.cursor = clamp(to, 0, Browse.rows.length - 1);
+        if (root.cursor * root.row-height < -files.content-y) {
+            files.content-y = -root.cursor * root.row-height;
+        }
+        if ((root.cursor + 1) * root.row-height > files.visible-height - files.content-y) {
+            files.content-y = files.visible-height - (root.cursor + 1) * root.row-height;
+        }
+    }
+    property <int> top-rev: Browse.top-rev;
+    changed top-rev => {
+        root.cursor = -1;
+        files.content-y = 0;
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: Theme.space-xl;
+
+        VerticalLayout {
+            layout-order: 1 * root.way;
+            width: 180px;
+            Flickable {
+                content-height: places.preferred-height;
+                places := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
+                    spacing: 2px;
+                    for place[index] in Browse.places: PlaceButton {
+                        place: place;
+                        clicked => { Browse.place(index); }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            spacing: Theme.space-s;
+
+            HorizontalLayout {
+                height: Theme.target;
+                cross-axis-alignment: center;
+                spacing: Theme.space-xs;
+                if Browse.can-go-up: QuietButton {
+                    layout-order: 1 * root.way;
+                    icon: Icons.up;
+                    name: Tr.t("browse.up");
+                    clicked => { Browse.up(); }
+                }
+                Rectangle {
+                    layout-order: 2 * root.way;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    height: Theme.target;
+                    clip: true;
+                    HorizontalLayout {
+                        // Too long for the window: the far end, this folder, stays.
+                        x: Theme.rtl == (self.width <= parent.width) ? parent.width - self.width : 0px;
+                        width: self.preferred-width;
+                        cross-axis-alignment: center;
+                        for crumb[index] in Browse.crumbs: HorizontalLayout {
+                            layout-order: Theme.rtl ? -index : index;
+                            cross-axis-alignment: center;
+                            if index > 0: Icon { layout-order: 1 * root.way; size: 14px; commands: Theme.rtl ? Icons.back : Icons.forward; }
+                            Rectangle {
+                                layout-order: 2 * root.way;
+                                height: Theme.target;
+                                width: min(name.preferred-width + 16px, 170px);
+                                accessible-role: button;
+                                accessible-label: crumb;
+                                accessible-action-default => { Browse.crumb(index); }
+                                name := Label {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    text: crumb;
+                                    color: index == Browse.crumbs.length - 1 || at.has-hover ? Theme.text : Theme.text-dim;
+                                    font-weight: index == Browse.crumbs.length - 1 ? Theme.label : Theme.regular;
+                                    wrap: no-wrap;
+                                    overflow: elide;
+                                }
+                                at := TouchArea { mouse-cursor: pointer; clicked => { Browse.crumb(index); } }
+                            }
+                        }
+                    }
+                }
+                FilterBox { layout-order: 3 * root.way; }
+            }
+            Hairline { }
+            keys := FocusScope {
+                vertical-stretch: 1;
+                key-pressed(event) => {
+                    if (event.text == Key.DownArrow) { root.go(root.cursor + 1); return accept; }
+                    if (event.text == Key.UpArrow) { root.go(root.cursor - 1); return accept; }
+                    if (event.text == Key.Backspace) { Browse.up(); return accept; }
+                    if (event.text == " " && root.cursor >= 0) { Browse.toggle(root.cursor); return accept; }
+                    if (event.text == Key.Return && root.cursor >= 0) { Browse.enter(root.cursor); return accept; }
+                    if (event.text == "a" && event.modifiers.control) { Browse.all(); return accept; }
+                    return reject;
+                }
+                files := ListView {
+                    for row[index] in Browse.rows: Row {
+                        item: row;
+                        cursor: root.by-keys && keys.has-focus && root.cursor == index;
+                        toggle => { root.by-keys = false; root.cursor = index; keys.focus(); Browse.toggle(index); }
+                        open => { keys.focus(); Browse.enter(index); }
+                    }
+                }
+                if Browse.rows.length == 0: Label {
+                    text: Browse.denied ? Tr.t("browse.denied") : Browse.empty ? Tr.t("browse.empty") : Tr.t("browse.nomatch");
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+    Hairline { }
+    HorizontalLayout {
+        height: Theme.primary-height;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Label {
+            layout-order: 1 * root.way;
+            horizontal-stretch: 1;
+            text: Browse.summary;
+            color: Browse.count > 0 ? Theme.text : Theme.text-dim;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if Browse.count > 0: QuietButton { layout-order: 2 * root.way; icon: Icons.close; text: Tr.t("browse.clear"); clicked => { Browse.clear(); } }
+        QuietButton { layout-order: 3 * root.way; icon: Icons.copy-check; text: Tr.t("browse.all"); clicked => { Browse.all(); } }
+        ActionButton {
+            layout-order: 4 * root.way;
+            icon: Icons.send;
+            text: Tr.t("dock.send.empty");
+            primary: true;
+            enabled: Browse.count > 0;
+            clicked => { Browse.send(); }
+        }
+    }
+    init => { keys.focus(); }
+}

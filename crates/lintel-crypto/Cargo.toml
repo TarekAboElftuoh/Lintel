@@ -1,0 +1,17 @@
+[package]
+name = "lintel-crypto"
+description = "Lintel Noise handshakes, pairing and transport AEAD. No I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+lintel-proto = { path = "../lintel-proto" }
+thiserror.workspace = true
+zeroize.workspace = true
+# Pure-Rust resolver only: no C compiler, no `ring`.
+snow = "0.10.3"
+subtle = "2.6"
+# `pure` skips the C and assembly backends.
+blake3 = { version = "1.8", features = ["pure", "zeroize"] }
+rand = { version = "0.10", default-features = false, features = ["sys_rng"] }

@@ -1,0 +1,141 @@
+// Data and parts of the send browser (browse.slint).
+import { Theme } from "../theme.slint";
+import { Label } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+
+export struct BrowseRow {
+    name: string,
+    detail: string,
+    kind: int,
+    folder: bool,
+    picked: bool,
+    // Only some of this folder is picked.
+    partly: bool,
+}
+
+export struct BrowsePlace { label: string, drive: bool, current: bool }
+
+export global Browse {
+    in property <[BrowseRow]> rows;
+    in property <[BrowsePlace]> places;
+    in property <[string]> crumbs;
+    in property <string> summary;
+    in property <int> count;
+    in property <bool> can-go-up;
+    in property <bool> empty;
+    in property <bool> denied;
+    in-out property <string> filter;
+    // Bumped to scroll back to the first row.
+    in-out property <int> top-rev;
+    public function to-top() { root.top-rev += 1; }
+    callback toggle(int);
+    callback enter(int);
+    callback up();
+    callback crumb(int);
+    callback place(int);
+    callback filtered();
+    callback all();
+    callback clear();
+    callback send();
+}
+
+component Tick inherits Rectangle {
+    in property <bool> on;
+    in property <bool> partly;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: root.on ? Theme.main : Theme.canvas;
+    border-width: root.on ? 0px : Theme.edge-width;
+    border-color: root.partly ? Theme.main : Theme.unlit;
+    if root.on: Icon { size: 16px; commands: Icons.check; tint: Theme.on-main; }
+    if root.partly: Rectangle { width: 10px; height: 2px; background: Theme.main; }
+}
+
+// A file row ticks anywhere. A folder row opens, and its box ticks.
+export component Row inherits Rectangle {
+    in property <BrowseRow> item;
+    in property <bool> cursor;
+    callback toggle();
+    callback open();
+    property <int> way: Theme.rtl ? -1 : 1;
+    height: 46px;
+    border-radius: Theme.radius-chip;
+    background: root.item.picked ? Theme.aim : body.has-hover || box.has-hover ? Theme.well : transparent;
+    border-width: root.cursor ? Theme.focus-width : 0px;
+    border-color: Theme.main;
+    accessible-role: list-item;
+    accessible-label: root.item.name + " " + root.item.detail;
+    accessible-checkable: true;
+    accessible-checked: root.item.picked;
+    accessible-action-default => { root.toggle(); }
+
+    body := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { if (root.item.folder) { root.open(); } else { root.toggle(); } }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-m;
+        cross-axis-alignment: center;
+        Tick { layout-order: 1 * root.way; on: root.item.picked; partly: root.item.partly; }
+        Icon { layout-order: 2 * root.way; commands: Icons.item(root.item.kind); tint: root.item.folder ? Theme.main : Theme.text-dim; }
+        Label {
+            layout-order: 3 * root.way;
+            horizontal-stretch: 1;
+            text: root.item.name;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        if !root.item.folder: Label {
+            layout-order: 4 * root.way;
+            text: root.item.detail;
+            color: Theme.text-dim;
+            font-size: Theme.type-small-large;
+            wrap: no-wrap;
+        }
+        if root.item.folder: Icon { layout-order: 5 * root.way; commands: Theme.rtl ? Icons.back : Icons.forward; }
+    }
+    // On top of the row, so that the box of a folder ticks it.
+    box := TouchArea {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        width: 46px;
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+}
+
+export component PlaceButton inherits Rectangle {
+    in property <BrowsePlace> place;
+    callback clicked();
+    property <int> way: Theme.rtl ? -1 : 1;
+    height: 40px;
+    border-radius: Theme.radius-chip;
+    background: root.place.current ? Theme.pick : touch.has-hover ? Theme.well : transparent;
+    border-width: Theme.edge-width;
+    border-color: root.place.current ? Theme.edge-quiet : transparent;
+    accessible-role: button;
+    accessible-label: root.place.label;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Icon {
+            layout-order: 1 * root.way;
+            commands: root.place.drive ? Icons.drive : Icons.folder;
+            tint: root.place.current ? Theme.main : Theme.text-dim;
+        }
+        Label {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            text: root.place.label;
+            color: root.place.current ? Theme.text : Theme.text-dim;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

@@ -1,0 +1,105 @@
+// Incoming offer sheet (paired peers only, blueprint 1.6).
+import { Theme } from "../theme.slint";
+import { Tr, AppState, Sheet } from "../model.slint";
+import { ActionButton, FocusRing, Label } from "../widgets.slint";
+import { SheetFrame } from "frame.slint";
+
+component ConflictChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-height: Theme.target;
+    border-radius: Theme.radius-chip;
+    background: root.selected ? Theme.pick : Theme.canvas;
+    border-width: Theme.edge-width;
+    border-color: root.selected ? Theme.main : Theme.edge-quiet;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
+
+    Text {
+        text: root.label;
+        color: root.selected ? Theme.main : Theme.text;
+        font-family: Theme.font-ui;
+        font-size: Theme.type-small-large;
+        font-weight: Theme.label;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea { clicked => { root.clicked(); } }
+
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if scope.has-focus: FocusRing { radius: Theme.radius-chip; }
+}
+
+export component OfferSheet inherits SheetFrame {
+    title: AppState.offer-name != "" ? AppState.offer-name : Tr.t("nav.receive");
+    closable: false;
+    // 0 = keep both (default), 1 = skip, 2 = replace
+    in-out property <int> conflict: 0;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    Label {
+        text: AppState.offer-summary;
+        color: Theme.text-dim;
+        font-size: 18px;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        ConflictChip {
+            layout-order: 1 * root.way;
+            label: Tr.t("offer.keepboth");
+            selected: root.conflict == 0;
+            clicked => { root.conflict = 0; }
+        }
+        ConflictChip {
+            layout-order: 2 * root.way;
+            label: Tr.t("offer.skip");
+            selected: root.conflict == 1;
+            clicked => { root.conflict = 1; }
+        }
+        ConflictChip {
+            layout-order: 3 * root.way;
+            label: Tr.t("offer.replace");
+            selected: root.conflict == 2;
+            clicked => { root.conflict = 2; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        ActionButton {
+            layout-order: 1 * root.way;
+            horizontal-stretch: 1;
+            preferred-width: 200px;
+            min-height: Theme.primary-height;
+            primary: true;
+            text: Tr.t("offer.accept");
+            clicked => { AppState.offer-answer(true, root.conflict); }
+        }
+        ActionButton {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            preferred-width: 200px;
+            min-height: Theme.primary-height;
+            text: Tr.t("offer.decline");
+            clicked => { AppState.offer-answer(false, root.conflict); }
+        }
+    }
+}

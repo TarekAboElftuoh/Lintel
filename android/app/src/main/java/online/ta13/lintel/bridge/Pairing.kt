@@ -1,0 +1,184 @@
+package online.ta13.lintel.bridge
+
+import online.ta13.lintel.net.LocalNet
+import online.ta13.lintel.qr.QrPayload
+import online.ta13.lintel.ui.ActiveSheet
+import online.ta13.lintel.ui.PairingMode
+import online.ta13.lintel.ui.SasSession
+import online.ta13.lintel.ui.TransferPhase
+
+/** The one attempt on screen, and the QR addresses still to try. */
+internal class PairState {
+    var attempt: Int? = null
+    var dial: Int? = null
+    var paired: String? = null
+    var qr: QrPayload? = null
+    val targets = ArrayDeque<Pair<Int, String>>()
+
+    fun reset() {
+        attempt = null
+        dial = null
+        qr?.wipe()
+        qr = null
+        targets.clear()
+    }
+}
+
+/** The pairing screen: listening, so that the other device can dial this one. */
+internal fun EngineController.openPairing(): Boolean {
+    if (busy()) return false
+    if (pairing != null) return true
+    val session = openSession(null) ?: return false
+    pairing = session
+    pairState.reset()
+    pairState.paired = null
+    listen(session)
+    activated()
+    return true
+}
+
+internal fun EngineController.cancelPairing() {
+    val session = pairing ?: return
+    pairState.attempt?.let { session.command(JniCodec.sasNoMatch(it)) }
+    pairState.reset()
+    close(session)
+    if (ui.phase == TransferPhase.Pairing) ui = ui.copy(phase = TransferPhase.Idle)
+}
+
+/** Dials a nearby, unpaired device for a six-digit comparison. */
+internal fun EngineController.pairNearby(peerId: String) {
+    // The "6-digit code" row names no device: only an unambiguous one is dialed.
+    val only = nearby.singleOrNull().takeIf { peerId == "nearby-sas" }
+    val peer = nearby.firstOrNull { it.id == peerId } ?: only ?: return
+    if (busy() || pairState.attempt != null) return
+    val iface = LocalNet.interfaces().firstOrNull { it.reaches(peer.address) } ?: return
+    if (!openPairing()) return
+    val request = nextRequest()
+    val address = "${peer.address.hostAddress}:${peer.port}"
+    if (pairing?.command(JniCodec.dial(request, iface.channel, address)) != true) return
+    pairState.dial = request
+    ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Sas, sheet = ActiveSheet.None)
+}
+
+/** [bytes] are the scanned Byte-Mode payload and are wiped here. */
+internal fun EngineController.pairQr(bytes: ByteArray): Boolean {
+    val payload = try {
+        QrPayload.parse(bytes)
+    } finally {
+        bytes.fill(0)
+    } ?: return false
+    if (busy() || pairState.attempt != null || !openPairing()) {
+        payload.wipe()
+        return false
+    }
+    pairState.reset()
+    pairState.qr = payload
+    val faces = LocalNet.interfaces()
+    payload.addresses.forEach { (address, port) ->
+        faces.firstOrNull { it.reaches(address) }?.let {
+            pairState.targets.add(it.channel to "${address.hostAddress}:$port")
+        }
+    }
+    ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Qr, sheet = ActiveSheet.None)
+    nextQrTarget()
+    return true
+}
+
+/** One address at a time: three failures burn the PC's PSK. */
+private fun EngineController.nextQrTarget() {
+    val payload = pairState.qr ?: return
+    val target = pairState.targets.removeFirstOrNull()
+    val request = nextRequest()
+    val sent = target != null && pairing?.command(
+        JniCodec.qrPair(request, target.first, target.second, payload.pcStatic, payload.psk),
+    ) == true
+    if (sent) {
+        pairState.dial = request
+    } else {
+        cancelPairing()
+        ui = ui.copy(phase = TransferPhase.Failed, errorCode = 14)
+    }
+}
+
+internal fun EngineController.onPairingFailed(request: Int) {
+    if (request != pairState.dial) return
+    pairState.dial = null
+    if (pairState.qr != null) {
+        nextQrTarget()
+    } else if (pairState.attempt == null && ui.sheet !is ActiveSheet.Connect) {
+        // No pairing screen is left, so pairing mode must not stay open.
+        cancelPairing()
+    }
+}
+
+internal fun EngineController.onSas(session: EngineSession, e: JniEvent.Sas) {
+    if (session !== pairing) return
+    val code = e.code
+    if (code != null) {
+        // The code on screen is never swapped for another attempt's.
+        if (pairState.attempt != null) {
+            session.command(JniCodec.sasNoMatch(e.attempt))
+            return
+        }
+        pairState.attempt = e.attempt
+        pairState.dial = null
+        val sas = SasSession(peerId = "", code = code, transport = routeKind(e.channel))
+        ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Sas, sheet = ActiveSheet.Sas(sas))
+    } else if (e.attempt == pairState.attempt) {
+        pairState.attempt = null
+        val sas = (ui.sheet as? ActiveSheet.Sas)?.session ?: return
+        ui = ui.copy(phase = TransferPhase.Idle, sheet = ActiveSheet.Sas(sas.copy(rejected = true)))
+    }
+}
+
+/** Stores the peer and moves to its session. Held files are not sent (U3). */
+internal fun EngineController.onPaired(session: EngineSession, e: JniEvent.Paired) {
+    if (session !== pairing) return
+    val peer = store?.add(e.peer, e.name) ?: return
+    e.peer.fill(0)
+    val previous = (ui.sheet as? ActiveSheet.Sas)?.session
+        ?: SasSession(peerId = peer.id, code = "", transport = routeKind(1))
+    pairState.reset()
+    pairState.paired = peer.id
+    close(session)
+    val done = previous.copy(peerId = peer.id, mutualMatched = true, authenticatedName = peer.name)
+    ui = ui.copy(phase = TransferPhase.Idle, sheet = ActiveSheet.Sas(done))
+    if (openPaired(peer.id)) ui = ui.copy(selectedPeerId = peer.id)
+    refreshPeers()
+}
+
+internal fun EngineController.matchSas() {
+    val sas = (ui.sheet as? ActiveSheet.Sas)?.session ?: return
+    val attempt = pairState.attempt ?: return
+    if (pairing?.command(JniCodec.sasMatch(attempt)) == true) {
+        ui = ui.copy(sheet = ActiveSheet.Sas(sas.copy(localMatched = true)))
+    }
+}
+
+/** "Doesn't match" before pairing; "Unpair" on the card that follows it. */
+internal fun EngineController.rejectSas() {
+    val sas = (ui.sheet as? ActiveSheet.Sas)?.session ?: return
+    if (sas.mutualMatched) {
+        unpair(sas.peerId)
+        return
+    }
+    pairState.attempt?.let { pairing?.command(JniCodec.sasNoMatch(it)) }
+    pairState.attempt = null
+    ui = ui.copy(phase = TransferPhase.Idle, sheet = ActiveSheet.Sas(sas.copy(rejected = true)))
+}
+
+private fun EngineController.unpair(peerId: String) {
+    if (paired?.peerId == peerId) {
+        if (busy()) return
+        paired?.let(::close)
+    }
+    store?.remove(peerId)
+    ui = ui.copy(sheet = ActiveSheet.None, selectedPeerId = null)
+    refreshPeers()
+}
+
+internal fun EngineController.countDownSas() {
+    val sas = (ui.sheet as? ActiveSheet.Sas)?.session ?: return
+    if (sas.mutualMatched || sas.rejected || sas.secondsLeft <= 0) return
+    ui = ui.copy(sheet = ActiveSheet.Sas(sas.copy(secondsLeft = sas.secondsLeft - 1)))
+}

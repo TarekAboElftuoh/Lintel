@@ -1,0 +1,156 @@
+// Connect sheet: the six ways on one side, the chosen one live on the other.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, Sheet } from "../model.slint";
+import { ActionButton, FocusRing, Label, QuietButton } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+import { SheetFrame, QrPlate } from "frame.slint";
+
+component Way inherits Rectangle {
+    in property <string> icon;
+    in property <string> key;
+    in property <bool> selected;
+    callback clicked();
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    border-radius: 14px;
+    background: root.selected ? Theme.pick : touch.has-hover ? Theme.well : transparent;
+    border-width: Theme.edge-width;
+    border-color: root.selected ? Theme.edge-quiet : transparent;
+
+    accessible-role: button;
+    accessible-label: Tr.t(root.key) + ". " + Tr.t(root.key + ".hint");
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
+
+    HorizontalLayout {
+        padding: Theme.space-s;
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-m;
+        cross-axis-alignment: center;
+        Icon {
+            layout-order: 1 * root.way;
+            commands: root.icon;
+            tint: root.selected ? Theme.main : Theme.text-dim;
+        }
+        VerticalLayout {
+            layout-order: 2 * root.way;
+            horizontal-stretch: 1;
+            Label { text: Tr.t(root.key); font-weight: Theme.label; line-height-factor: 0.8; }
+            Label {
+                text: Tr.t(root.key + ".hint");
+                color: Theme.text-dim;
+                font-size: Theme.type-small-large;
+                line-height-factor: 0.8;
+            }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if scope.has-focus: FocusRing { radius: 14px; }
+}
+
+component Note inherits Label {
+    color: Theme.text-dim;
+    horizontal-alignment: center;
+}
+
+component BigIcon inherits HorizontalLayout {
+    in property <string> icon;
+    alignment: center;
+    Icon { size: 88px; commands: root.icon; tint: Theme.main; }
+}
+
+export component ConnectSheet inherits SheetFrame {
+    title: Tr.t("connect.title");
+    // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser. A file dropped
+    // on an unpaired device lands here with that device chosen: show it.
+    in-out property <int> mode: AppState.connect-nearby
+        || (AppState.selected-row >= 0 && AppState.selected-paired-name == "") ? 0 : 1;
+    in-out property <bool> show-check: false;
+    property <[string]> keys: ["nearby", "qr", "code", "usb", "norouter", "browser"];
+    property <[string]> icons: [Icons.nearby, Icons.qr, Icons.code, Icons.usb, Icons.direct, Icons.browser];
+
+    HorizontalLayout {
+        spacing: Theme.space-xxl;
+
+        VerticalLayout {
+            layout-order: Theme.rtl ? 2 : 1;
+            horizontal-stretch: 1.15;
+            preferred-width: 0px;
+            for key[index] in root.keys: Way {
+                icon: root.icons[index];
+                key: "connect." + key;
+                selected: root.mode == index;
+                clicked => { root.mode = index; }
+            }
+        }
+
+        VerticalLayout {
+            layout-order: Theme.rtl ? 1 : 2;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: center;
+            spacing: 14px;
+
+            if root.mode == 1 || root.mode == 4: HorizontalLayout {
+                alignment: center;
+                QrPlate { source: AppState.qr-image; }
+            }
+            if root.mode != 1 && root.mode != 4: BigIcon { icon: root.icons[root.mode]; }
+            if root.mode != 1: Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
+
+            if root.mode == 1 || root.mode == 4: VerticalLayout {
+                Note { text: AppState.qr-time; }
+                HorizontalLayout {
+                    alignment: center;
+                    QuietButton { icon: Icons.history; text: Tr.t("qr.new"); clicked => { AppState.qr-new(); } }
+                }
+            }
+
+            // Nearby, and the devices a code can be compared with.
+            if root.mode == 0 || root.mode == 2: VerticalLayout {
+                spacing: Theme.space-s;
+                for dev in AppState.devices: VerticalLayout {
+                    if root.mode == 0 || !dev.paired: ActionButton {
+                        icon: Icons.device(dev.kind);
+                        text: dev.label;
+                        clicked => {
+                            if (dev.paired) {
+                                AppState.selected-id = dev.id;
+                                AppState.sheet = Sheet.none;
+                            } else {
+                                AppState.pair-with(dev.id);
+                                AppState.sheet = Sheet.sas;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.mode == 0 && AppState.devices.length > 0 && !root.show-check: HorizontalLayout {
+                alignment: center;
+                QuietButton { icon: Icons.shield; text: Tr.t("check.title"); clicked => { root.show-check = true; } }
+            }
+            if root.mode == 0 && (AppState.devices.length == 0 || root.show-check): VerticalLayout {
+                for key in ["check.guest", "check.firewall", "check.vpn", "check.permission"]: Note {
+                    text: Tr.t(key);
+                    font-size: Theme.type-small;
+                }
+            }
+            if root.mode == 5: HorizontalLayout {
+                alignment: center;
+                ActionButton { icon: Icons.browser; text: Tr.t("connect.browser.open"); clicked => { AppState.sheet = Sheet.portal; } }
+            }
+        }
+    }
+}

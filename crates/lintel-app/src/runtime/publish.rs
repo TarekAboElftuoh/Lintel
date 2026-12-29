@@ -1,0 +1,110 @@
+//! Folds actor state into the snapshot the UI polls.
+
+use std::net::IpAddr;
+use std::time::Instant;
+
+use crate::Sheet;
+use crate::port::{
+    Alert, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
+    LiveView,
+};
+use crate::runtime::actor::{PeerHandle, RuntimeActor, TraySource};
+
+/// Connected now, or in a transfer that waits for a route to come back.
+fn in_reach(peer: &PeerHandle) -> bool {
+    !peer.routes.is_empty() || peer.active_transfer.is_some()
+}
+
+impl RuntimeActor {
+    /// Asks the UI to switch sheets once, however many snapshots follow.
+    pub(crate) fn request_sheet(&mut self, sheet: Sheet) {
+        self.active_sheet = sheet;
+        self.sheet_request = Some(sheet);
+        self.sheet_seq = self.sheet_seq.wrapping_add(1);
+    }
+
+    fn devices(&self) -> Vec<LiveDevice> {
+        // A stored pairing alone is not a device in reach.
+        let paired = self.store.peers().iter().filter_map(|p| {
+            let handle = self.peers.get(&p.static_key).filter(|h| in_reach(h))?;
+            Some(LiveDevice {
+                id: DeviceId::Paired(p.static_key).encode(),
+                label: p.name.clone(),
+                channel: handle.routes.first().map_or(handle.channel, |r| r.0),
+                paired: true,
+            })
+        });
+        let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
+        let listed = |ip: &IpAddr| {
+            known.get(ip).and_then(|key| self.peers.get(key)).is_some_and(in_reach)
+        };
+        let nearby = self.discovered.iter().filter(|d| !listed(&d.addr.ip())).map(|d| LiveDevice {
+            id: DeviceId::Nearby(d.ephemeral_id).encode(),
+            label: String::new(),
+            channel: d.channel,
+            paired: false,
+        });
+        // ADB serials are left out: they do not say that Lintel runs there.
+        paired.chain(nearby).collect()
+    }
+
+    fn peer_name(&self, key: Option<[u8; 32]>) -> String {
+        key.and_then(|k| self.store.peers().iter().find(|p| p.static_key == k))
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn publish(&mut self) {
+        let now = Instant::now();
+        let devices = self.devices();
+        let selected_device = self.selected.as_ref().map(DeviceId::encode)
+            .and_then(|id| devices.iter().position(|d| d.id == id));
+        let tray: Vec<LiveTrayItem> = self.tray.iter().map(|t| match t {
+            TraySource::File(_, n, b, folder) => LiveTrayItem { name: n.clone(), bytes: *b, folder: *folder },
+            TraySource::Text(_, n, b) => LiveTrayItem { name: n.clone(), bytes: *b, folder: false },
+        }).collect();
+        let tray_total_bytes = tray.iter().map(|t| t.bytes).sum();
+        let trusted = self.store.peers().iter()
+            .map(|p| (DeviceId::Paired(p.static_key).encode(), p.name.clone())).collect();
+        let sas = self.sas.as_ref().map(|s| LiveSas {
+            attempt_id: s.id,
+            code: s.code.clone(),
+            channel: s.channel,
+            remaining_secs: s.deadline.saturating_duration_since(now).as_secs(),
+            phase: s.phase,
+            matched_name: s.name.clone(),
+            peer_id: s.peer.map(|k| DeviceId::Paired(k).encode()).unwrap_or_default(),
+        });
+        let offer = self.offers.front().map(|o| LiveOffer {
+            peer_key: o.peer_key,
+            transfer_id: o.transfer,
+            peer_name: self.peer_name(Some(o.peer_key)),
+            title: o.title.clone(),
+            entries: o.entries,
+            bytes: o.bytes,
+        });
+        let ps = self.portal.snapshot();
+        let prefs = self.store.prefs();
+        let prefs = LivePrefs {
+            trusted: prefs.trusted, background: prefs.background,
+            clipboard: prefs.clipboard, skip: prefs.skip,
+        };
+        self.model.live = Some(LiveView {
+            peer_name: self.peer_name(self.selected_key()),
+            devices, trusted, selected_device, tray, tray_total_bytes, sas, offer, prefs,
+            prefs_rev: 1,
+            qr_payload: self.qr_payload.clone(),
+            qr_remaining_secs: self.qr_expires.map(|d| d.saturating_duration_since(now).as_secs()).unwrap_or(0),
+            portal: LivePortal {
+                active: ps.active, url: ps.url, fingerprint: ps.fingerprint,
+                pending: ps.pending, remaining_secs: ps.remaining_secs,
+            },
+            history: self.history.clone(),
+            sheet_seq: self.sheet_seq,
+            open_sheet: self.sheet_request,
+            alert: self.save_failed.then_some(Alert::SaveFailed),
+        });
+        if let Ok(mut guard) = self.shared.lock() { *guard = self.model.clone(); }
+        (self.notify)();
+    }
+}

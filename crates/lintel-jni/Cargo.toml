@@ -1,0 +1,19 @@
+[package]
+name = "lintel-jni"
+description = "JNI bridge between lintel-core and the Android NativeBridge."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "lintel_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+lintel-core = { path = "../lintel-core" }
+lintel-crypto = { path = "../lintel-crypto" }
+lintel-proto = { path = "../lintel-proto" }
+zeroize.workspace = true
+# Native methods only: no `invocation` feature, so libjvm is never loaded.
+jni = { version = "0.22", default-features = false }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

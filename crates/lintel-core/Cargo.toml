@@ -1,0 +1,20 @@
+[package]
+name = "lintel-core"
+description = "Lintel bonding, failover and bounded-memory streaming transfer engine."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+lintel-proto = { path = "../lintel-proto" }
+lintel-crypto = { path = "../lintel-crypto" }
+thiserror.workspace = true
+zeroize.workspace = true
+# `pure` skips the C and assembly backends, as in lintel-crypto.
+blake3 = { version = "1.8", features = ["pure"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# Safe `SO_EXCLUSIVEADDRUSE` on Windows.
+socket2 = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }

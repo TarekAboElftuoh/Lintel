@@ -1,0 +1,180 @@
+package online.ta13.lintel.service
+
+import android.app.Notification
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import online.ta13.lintel.R
+
+/** Keeps transfers alive with the screen off. Holds locks only while running. */
+class TransferService : Service() {
+    /** Guards the three locks and [destroyed]; the engine renews from its own thread. */
+    private val lockGuard = Any()
+    private var destroyed = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    /** In-process hook for the engine; the service is not exported. */
+    inner class LocalBinder : Binder() {
+        fun renewWakeLock() = this@TransferService.renewWakeLock()
+        fun setDiscovering(discovering: Boolean) {
+            synchronized(lockGuard) {
+                if (!destroyed) this@TransferService.setDiscovering(discovering)
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder = LocalBinder()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!enterForeground() || !applyLocks(intent)) {
+            stopSelf()
+        }
+        // A transfer cannot resume without its peer, so the system must not restart us.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        synchronized(lockGuard) {
+            destroyed = true
+            releaseLocks()
+        }
+        super.onDestroy()
+    }
+
+    /** The engine calls this as bytes move; without progress the wake lock lapses. */
+    fun renewWakeLock() {
+        synchronized(lockGuard) {
+            if (!destroyed) wakeLock?.acquire(WAKE_TIMEOUT_MS)
+        }
+    }
+
+    /** Returns false, holding nothing, if the system refused a lock. */
+    private fun applyLocks(intent: Intent?): Boolean = synchronized(lockGuard) {
+        if (destroyed) return false
+        try {
+            acquireTransferLocks()
+            // A start without the extra leaves discovery as it is.
+            if (intent?.hasExtra(EXTRA_DISCOVERING) == true) {
+                setDiscovering(intent.getBooleanExtra(EXTRA_DISCOVERING, false))
+            }
+            true
+        } catch (_: RuntimeException) {
+            releaseLocks()
+            false
+        }
+    }
+
+    private fun enterForeground(): Boolean = try {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+        true
+    } catch (_: SecurityException) {
+        false
+    } catch (_: IllegalStateException) {
+        // Includes ForegroundServiceStartNotAllowedException on API 31+.
+        false
+    }
+
+    private fun notification(): Notification {
+        val channel = NotificationChannelCompat
+            .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+            .setName(getString(R.string.channel_transfers))
+            .build()
+        NotificationManagerCompat.from(this).createNotificationChannel(channel)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_lintel)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.notification_active))
+            .setOngoing(true)
+            .build()
+    }
+
+    /** Call with [lockGuard] held. Each lock is stored before it is acquired. */
+    private fun acquireTransferLocks() {
+        val wake = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lintel:transfer")
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        wake.acquire(WAKE_TIMEOUT_MS)
+        // API 34+ turns HIGH_PERF into a screen-on low-latency lock, so none is taken there.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.TIRAMISU && wifiLock == null) {
+            @Suppress("DEPRECATION")
+            val mode = WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifi()?.createWifiLock(mode, "lintel:wifi")?.let {
+                wifiLock = it
+                it.setReferenceCounted(false)
+                it.acquire()
+            }
+        }
+    }
+
+    /** The multicast lock costs battery, so it is held only while discovering. */
+    private fun setDiscovering(discovering: Boolean) {
+        if (discovering) {
+            if (multicastLock == null) {
+                wifi()?.createMulticastLock("lintel:discovery")?.let {
+                    multicastLock = it
+                    it.setReferenceCounted(false)
+                    it.acquire()
+                }
+            }
+        } else {
+            multicastLock?.let { if (it.isHeld) it.release() }
+            multicastLock = null
+        }
+    }
+
+    /** Call with [lockGuard] held. */
+    private fun releaseLocks() {
+        setDiscovering(false)
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+    }
+
+    /** Null on devices without Wi-Fi; USB and Bluetooth still work there. */
+    private fun wifi(): WifiManager? =
+        applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    companion object {
+        private const val CHANNEL_ID = "transfers"
+        private const val NOTIFICATION_ID = 1
+        private const val WAKE_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val EXTRA_DISCOVERING = "discovering"
+
+        /**
+         * [discovering] null keeps the current discovery state. Returns false if the
+         * system refused a start from the background.
+         */
+        fun start(context: Context, discovering: Boolean? = null): Boolean = try {
+            val intent = Intent(context, TransferService::class.java)
+            if (discovering != null) intent.putExtra(EXTRA_DISCOVERING, discovering)
+            ContextCompat.startForegroundService(context, intent)
+            true
+        } catch (_: IllegalStateException) {
+            false
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, TransferService::class.java))
+        }
+    }
+}
