@@ -130,5 +130,28 @@ internal fun EngineController.applyReceiveSettings(settings: ReceiveSettings) {
     }
     receivePrefs.background = settings.background
     ui = ui.copy(receiveSettings = settings)
+    syncConsent()
+    activated()
+}
+
+/**
+ * Replaces a paired session whose core was started under the other clipboard
+ * consent. Waits for a transfer, as [EngineSession.stop] would destroy it.
+ */
+internal fun EngineController.syncConsent() {
+    val old = paired ?: return
+    if (old.clipboard == ui.receiveSettings.clipboard || busy()) return
+    // Without a new session, none is better than one with the wrong consent.
+    val next = old.peerId?.let(::openSession) ?: return close(old)
+    // Swapped directly: going through `close` would drop the foreground service.
+    old.stop()
+    paired = next
+    links.clear()
+    dials.reset()
+    listen(next)
+    updateBeacons()
+    dialNearby()
+    publishRoutes()
+    refreshPeers()
     activated()
 }

@@ -133,10 +133,11 @@ class EngineController private constructor(val context: Context) {
         val peer = peerId?.let { current.peer(it) ?: return null }
         val inbox = File(context.filesDir, "inbox").apply { mkdirs() }
         val priv = current.copyPrivateKey()
+        // Fixed for the engine's life: core refuses `CLIP` with `ERROR(11)` while off.
+        val consent = ui.receiveSettings.clipboard
         val config = try {
             JniCodec.config(
-                // The engine only carries it; `ClipboardSync` decides, so a switch needs no new link.
-                clipboard = true,
+                clipboard = consent,
                 privateKey = priv,
                 publicKey = current.publicKey,
                 peer = peer?.key,
@@ -147,7 +148,11 @@ class EngineController private constructor(val context: Context) {
             priv.fill(0)
         }
         val native = NativeBridge.start(config) ?: return null
-        val session = EngineSession(native, peerId, main, ::dispatch, ::onIdle)
+        val session = EngineSession(native, peerId, consent, main, ::dispatch) {
+            onIdle(it)
+            // A switch made during a transfer is applied once it is over.
+            syncConsent()
+        }
         session.poll()
         return session
     }

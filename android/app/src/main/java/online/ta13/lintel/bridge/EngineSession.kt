@@ -4,11 +4,25 @@ import android.os.Handler
 import online.ta13.lintel.NativeBridge
 import online.ta13.lintel.net.LocalIface
 
+/**
+ * Hands [event] on while its session is [live], then wipes any clipboard bytes:
+ * also when the session stopped meanwhile, another peer's is current, or [handle] threw.
+ */
+internal inline fun deliver(event: JniEvent, live: Boolean, handle: (JniEvent) -> Unit) {
+    try {
+        if (live) handle(event)
+    } finally {
+        if (event is JniEvent.Clip) event.bytes.fill(0)
+    }
+}
+
 /** One native session and its poll thread. Fields are main-thread only. */
 class EngineSession(
     val native: NativeBridge.Session,
     /** Null on the pairing screen. */
     val peerId: String?,
+    /** Whether this session's core accepts `CLIP` frames. */
+    val clipboard: Boolean,
     private val main: Handler,
     private val onEvent: (EngineSession, JniEvent) -> Unit,
     private val onIdle: (EngineSession) -> Unit,
@@ -28,7 +42,9 @@ class EngineSession(
                 val started = System.nanoTime()
                 val event = NativeBridge.pollEvent(native, POLL_MS, JniEvent::decode)
                 if (event != null) {
-                    main.post { if (running) onEvent(this, event) }
+                    val queued = main.post { deliver(event, running) { onEvent(this, it) } }
+                    // The main looper is gone: the callback will never run.
+                    if (!queued) deliver(event, false) {}
                     if (event == JniEvent.Closed) break
                 } else {
                     main.post { if (running) onIdle(this) }
