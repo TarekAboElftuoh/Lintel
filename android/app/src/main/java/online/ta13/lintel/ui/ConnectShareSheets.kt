@@ -60,10 +60,13 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
     ) {
         val way = Ways[chosen]
         LintelIcon(way.icon, LintelColors.Main, size = 48.dp)
-        BasicText(
-            text = LintelStrings.get(lang, "${way.key}.how"),
-            style = LintelType.body(color = LintelColors.TextDim).copy(textAlign = TextAlign.Center),
-        )
+        // With a device already listed, the row itself says what to do.
+        if (way.key != "connect.nearby" || (stagePeers(ui) + unpairedPeers(ui)).isEmpty()) {
+            BasicText(
+                text = LintelStrings.get(lang, "${way.key}.how"),
+                style = LintelType.body(color = LintelColors.TextDim).copy(textAlign = TextAlign.Center),
+            )
+        }
         when (way.key) {
             "connect.qr" -> PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, actions::scanQr)
             "connect.nearby", "connect.code" -> (if (way.key == "connect.nearby") stagePeers(ui) + unpairedPeers(ui) else unpairedPeers(ui)).forEach { peer ->
