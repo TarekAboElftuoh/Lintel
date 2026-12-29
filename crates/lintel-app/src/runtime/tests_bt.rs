@@ -121,7 +121,7 @@ async fn noise_runs_as_rfcomm_over_the_pump_and_both_ends_close() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn bluetooth_is_dialed_only_on_top_of_an_ip_link() {
+async fn bluetooth_joins_a_link_or_rescues_a_transfer() {
     let (mut pc, _rx, dir) = actor("bt-wanted", &[A, B]);
     let (wifi, radio) = (crate::port::Channel::Wifi, crate::port::Channel::Bluetooth);
     assert!(pc.bluetooth_wanted().is_empty(), "never the first link");
@@ -135,5 +135,8 @@ async fn bluetooth_is_dialed_only_on_top_of_an_ip_link() {
     assert_eq!(routes(&mut pc, &[(crate::port::Channel::Usb, 3)]), vec![A]);
     assert!(routes(&mut pc, &[(wifi, 1), (radio, 2)]).is_empty());
     assert!(routes(&mut pc, &[(radio, 2)]).is_empty());
+    pc.peers.get_mut(&A).unwrap().active_transfer = Some(1);
+    pc.peers.get_mut(&A).unwrap().routes.clear();
+    assert_eq!(pc.bluetooth_wanted(), vec![A], "a transfer that lost every lane");
     let _ = std::fs::remove_dir_all(dir);
 }

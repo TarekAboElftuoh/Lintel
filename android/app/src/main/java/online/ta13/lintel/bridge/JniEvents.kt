@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-/** Events 1..21 of `lintel-jni/src/events.rs`. Ids are u32 bit patterns in an [Int]. */
+/** Events 1..22 of `lintel-jni/src/events.rs`. Ids are u32 bit patterns in an [Int]. */
 sealed interface JniEvent {
     data class LinkUp(val link: Int, val channel: Int) : JniEvent
     data class RekeyNeeded(val link: Int, val channel: Int) : JniEvent
@@ -30,17 +30,20 @@ sealed interface JniEvent {
     data class Listening(val request: Int, val port: Int) : JniEvent
     data class SendStarted(val request: Int, val transfer: Int) : JniEvent
     data class RequestFailed(val request: Int) : JniEvent
+    /** Before [RequestFailed]: reached, but it is not the paired device, or it fell [silent]. */
+    data class Refused(val request: Int, val silent: Boolean) : JniEvent
     data object Closed : JniEvent
     /** [code] is null once the attempt has ended unpaired. */
     data class Sas(val attempt: Int, val request: Int, val channel: Int, val code: String?) : JniEvent
-    data class LinkReady(val request: Int, val link: Int) : JniEvent
+    /** [host] is null on Bluetooth. */
+    data class LinkReady(val request: Int, val link: Int, val host: String?) : JniEvent
     class Paired(val request: Int, val peer: ByteArray, val name: String) : JniEvent
     data class FileReady(val transfer: Int, val file: Int, val size: Long, val path: String) : JniEvent
     data class FileSaved(val transfer: Int, val file: Int, val ok: Boolean) : JniEvent
 
     /** True for events that come from the engine rather than the bridge's own reports. */
     val fromEngine: Boolean
-        get() = this !is Listening && this !is SendStarted && this !is RequestFailed &&
+        get() = this !is Listening && this !is SendStarted && this !is RequestFailed && this !is Refused &&
             this !is Closed && this !is Sas && this !is LinkReady && this !is Paired &&
             this !is FileReady && this !is FileSaved
 
@@ -91,10 +94,11 @@ sealed interface JniEvent {
                 val code = b.str()
                 Sas(attempt, request, channel, code.takeIf { state == 1 }).takeIf { state in 1..2 }
             }
-            18 -> LinkReady(b.int, b.int)
+            18 -> LinkReady(b.int, b.int, b.str().ifEmpty { null })
             19 -> Paired(b.int, ByteArray(32).also { b.get(it) }, b.str())
             20 -> FileReady(b.int, b.int, b.long, b.str())
             21 -> FileSaved(b.int, b.int, b.u8() != 0)
+            22 -> Refused(b.int, b.u8() != 0)
             else -> null
         }
 

@@ -18,10 +18,11 @@
 //! | 15 request failed | `request u32` |
 //! | 16 closed | empty; sent once when the engine has ended |
 //! | 17 SAS state | `attempt u32, request u32, channel u8, state u8, code str` |
-//! | 18 link ready | `request u32, link u32` |
+//! | 18 link ready | `request u32, link u32, host str` (empty on Bluetooth) |
 //! | 19 paired | `request u32, peer [32], name str` |
 //! | 20 file ready | `transfer u32, file u32, size u64, path str` |
 //! | 21 file saved | `transfer u32, file u32, ok u8` |
+//! | 22 refused | `request u32, silent u8`; event 15 follows |
 //!
 //! Event 17: state 1 asks the user to compare `code` ("123 456") and answer
 //! with op 13 or 14; state 2 ends that attempt without pairing. Nothing about
@@ -29,6 +30,8 @@
 //!
 //! Files accepted with op 18 arrive privately first. Events 8 and 10 do not
 //! mean a document is written; event 21 does.
+
+use std::net::IpAddr;
 
 use lintel_core::{Direction, Event};
 use zeroize::Zeroizing;
@@ -43,8 +46,12 @@ pub enum Notice {
     Listening(u32, u16),
     SendStarted(u32, u32),
     RequestFailed(u32),
+    /// A dialed device answered, but not as the paired one, or fell silent. It
+    /// may have counted a failure against us, so the next dial must wait.
+    Refused(u32, bool),
     Closed,
-    LinkReady(u32, u32),
+    /// The address behind it, for an IP link.
+    LinkReady(u32, u32, Option<IpAddr>),
     /// `code` is `None` once the attempt has ended unpaired.
     Sas {
         attempt: u32,
@@ -111,6 +118,7 @@ pub fn notice(notice: &Notice) -> Bytes {
         Notice::Listening(request, port) => w(13).u32(*request).u16(*port),
         Notice::SendStarted(request, transfer) => w(14).u32(*request).u32(*transfer),
         Notice::RequestFailed(request) => w(15).u32(*request),
+        Notice::Refused(request, silent) => w(22).u32(*request).u8(u8::from(*silent)),
         Notice::Closed => w(16),
         Notice::Sas {
             attempt,
@@ -123,7 +131,10 @@ pub fn notice(notice: &Notice) -> Bytes {
             .u8(*channel)
             .u8(if code.is_some() { 1 } else { 2 })
             .str(code.as_deref().unwrap_or("")),
-        Notice::LinkReady(request, link) => w(18).u32(*request).u32(*link),
+        Notice::LinkReady(request, link, host) => {
+            let host = host.map_or_else(String::new, |ip| ip.to_string());
+            w(18).u32(*request).u32(*link).str(&host)
+        }
         Notice::Paired {
             request,
             peer,

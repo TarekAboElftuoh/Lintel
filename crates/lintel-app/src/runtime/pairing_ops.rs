@@ -196,8 +196,7 @@ impl RuntimeActor {
         // are rejected with protocol §6 ERROR(11) while sync is disabled.
         let clipboard = self.store.prefs().clipboard;
         let mut cfg = Config::new(self.inbox.clone());
-        (cfg.leases, cfg.clipboard) = (self.leases.clone(), clipboard);
-        cfg.auto_accept = None;
+        (cfg.leases, cfg.clipboard, cfg.auto_accept) = (self.leases.clone(), clipboard, None);
         let (engine, mut events) = Engine::start(cfg, *self.ctx.keys.public(), peer_key);
         let tx = self.core_tx.clone();
         tokio::spawn(async move {
@@ -219,8 +218,9 @@ impl RuntimeActor {
     pub(crate) fn unpair(&mut self, peer_key: [u8; 32]) {
         if !self.is_paired(&peer_key) { return; }
         if let Ok(mut paired) = self.ctx.peers.lock() { paired.remove(&peer_key); }
+        self.lanes.forget(&peer_key);
         self.save_failed = self.store.remove_peer(&peer_key).is_err();
-        // Dropping the last handle stops the engine; its late events are ignored.
+        // The last handle stops the engine; its late events are ignored.
         if let Some(handle) = self.peers.remove(&peer_key) {
             for (channel, link) in handle.routes {
                 self.model.apply(PortEvent::LinkDown { link, channel });

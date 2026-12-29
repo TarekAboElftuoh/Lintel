@@ -37,12 +37,15 @@ class Ticker(private val engine: EngineController) {
         engine.main.removeCallbacks(tick)
     }
 
-    /** Re-binds the listeners when the interfaces change, and retries dialing. */
+    /** Follows interfaces that come and go, and retries dialing. */
     private fun checkNetwork() {
-        val now = LocalNet.interfaces().take(4).toSet()
-        listOfNotNull(engine.pairing, engine.paired).forEach {
-            if (it.listeners.values.toSet() != now) engine.relisten(it)
+        val now = LocalNet.interfaces().take(MAX_LISTENERS).toSet()
+        val changed = listOfNotNull(engine.pairing, engine.paired).filter { it.listeners.values.toSet() != now }
+        changed.forEach(engine::listen)
+        if (changed.isNotEmpty()) {
+            engine.dials.forget(engine.links::knows)
+            engine.probe()
         }
-        engine.dialNearby()
+        engine.dialLanes()
     }
 }

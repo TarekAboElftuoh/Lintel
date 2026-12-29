@@ -150,6 +150,20 @@ pub async fn exchange_hello(
     .await
 }
 
+/// Whether a failed [`dial_ik`] ended in silence, as at the edge of a radio's
+/// range. A device that refuses closes the connection instead.
+pub fn went_silent(error: &CoreError) -> bool {
+    use std::io::ErrorKind::{HostUnreachable, NetworkDown, NetworkUnreachable, TimedOut};
+    match error {
+        CoreError::Deadline => true,
+        CoreError::Io(e) => matches!(
+            e.kind(),
+            TimedOut | HostUnreachable | NetworkUnreachable | NetworkDown
+        ),
+        _ => false,
+    }
+}
+
 /// Dials a paired peer.
 pub async fn dial_ik(
     mut io: Box<dyn Transport>,

@@ -78,6 +78,7 @@ impl RuntimeActor {
         if before.into_iter().eq(self.net.listeners.iter().map(|(i, _)| key(i))) {
             return;
         }
+        self.lanes.network_changed(&self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default());
         self.net.beacons.send_replace((self.tcp_port, self.net.listening()));
         if self.active_sheet == Sheet::Connect {
             self.rebuild_qr();

@@ -127,8 +127,21 @@ class EngineController private constructor(val context: Context) {
     private val stays: Boolean
         get() = paired != null && ui.receiveSettings.run { background || clipboard }
 
-    private fun shouldDiscover(): Boolean =
-        (foreground || (stays && !links.hasIpLink())) && (pairing != null || (paired != null && (!busy() || !links.hasIpLink())))
+    private var lastPeer: String? = null
+    private val laneProbe = LaneProbe()
+
+    /** Interfaces or lanes changed: listen for beacons a while, also during a transfer. */
+    internal fun probe() {
+        laneProbe.start()
+        activated()
+        main.postDelayed(::activated, LaneProbe.LASTS_MS + 1)
+    }
+
+    private fun shouldDiscover(): Boolean {
+        val missing = !links.hasIpLink() || laneProbe.looksFor(links)
+        val awake = foreground || ((stays || busy()) && missing)
+        return awake && (pairing != null || (paired != null && (!busy() || missing)))
+    }
 
     internal fun openSession(peerId: String?): EngineSession? {
         val current = store ?: return null
@@ -166,9 +179,15 @@ class EngineController private constructor(val context: Context) {
         paired?.let(::close)
         val session = openSession(peerId) ?: return false
         paired = session
-        dials.reset()
+        // The same device again, as after leaving the app: what was learned still holds,
+        // and so do the failures that strangers have counted.
+        if (lastPeer != peerId) {
+            links.forgetDevice()
+            dials.reset()
+            lastPeer = peerId
+        }
         listen(session)
-        dialNearby()
+        dialLanes()
         activated()
         return true
     }

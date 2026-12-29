@@ -111,8 +111,9 @@ len    = 8 + plaintext_len + 16          (len field itself not counted)
 |---|---|---|
 | Plaintext bytes / Records / Age | 64 GiB / 2^24 - 2^16 / 55 min | 128 GiB / 2^24 / 60 min |
 
-Re-handshake opens a new connection of the same type; once authenticated, it takes new work
-while the old channel drains and closes.
+Re-handshake: the side that dialed a channel dials it again at its soft cap, and retries until the
+hard cap; the new channel replaces the old one, whose unacknowledged ranges are sent again. RFCOMM
+allows one connection per service between two devices: that channel closes first, then is redialed.
 
 ## 6. Frames
 
@@ -200,6 +201,9 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 5. Tail ranges may duplicate; receiver skips bytes already held.
 6. Dead-channel timeout: `max(1 s, 4 x smoothed RTT, 4 x one record send time)` (5 s floor on
    RFCOMM). PING only when idle. Redial jittered 250 ms to 8 s.
+   Dial only a `channel_type` that is missing or due for new keys, typed by the **own** interface.
+   Beacons are anonymous: at most 3 refused `IK` per host in 15 min unless that device has another
+   channel up, no guesses while pairing, and at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
 ## 9. Error codes (`code u16`)

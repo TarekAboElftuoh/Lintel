@@ -35,8 +35,8 @@ internal fun EngineController.startSend(peerId: String, files: List<SendFile>, t
     )
     startTelemetry()
     activated()
-    dials.reset()
-    dialNearby()
+    dials.nudge()
+    dialLanes()
     pump()
 }
 

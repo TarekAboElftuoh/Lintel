@@ -13,6 +13,7 @@ pub mod discovery;
 mod discovery_run;
 mod dpapi;
 pub(crate) mod history;
+pub(crate) mod lanes;
 pub(crate) mod listen;
 pub mod net_if;
 pub(crate) mod net_watch;
@@ -39,6 +40,8 @@ mod tests_clip;
 mod tests_history;
 #[cfg(test)]
 mod tests_hotplug;
+#[cfg(test)]
+mod tests_lanes;
 #[cfg(test)]
 mod tests_net;
 #[cfg(test)]

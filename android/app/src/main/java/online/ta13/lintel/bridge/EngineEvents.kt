@@ -17,6 +17,7 @@ internal fun EngineController.dispatch(session: EngineSession, event: JniEvent) 
         is JniEvent.Sas -> onSas(session, event)
         is JniEvent.Paired -> onPaired(session, event)
         is JniEvent.RequestFailed -> onRequestFailed(session, event.request)
+        is JniEvent.Refused -> links.failed(event.request)?.let { dials.refused(it, links.who(it), event.silent) }
         JniEvent.Closed -> onClosed(session)
         else -> if (session === paired) onTransferEvent(session, event)
     }
@@ -27,15 +28,19 @@ internal fun EngineController.dispatch(session: EngineSession, event: JniEvent) 
 
 private fun EngineController.onTransferEvent(session: EngineSession, event: JniEvent) {
     when (event) {
-        is JniEvent.LinkUp -> linkChanged {
-            links.up(event.link, event.channel)
-            // A link that drops later is redialed at once, not after the old backoff.
-            dials.reset()
+        is JniEvent.LinkUp -> linkChanged { links.up(event.link, event.channel) }
+        is JniEvent.LinkDown -> {
+            linkChanged { links.down(event.link, event.channel) }
+            // The other routes carry on; this one is looked for right away.
+            probe()
         }
-        is JniEvent.LinkDown -> linkChanged { links.down(event.link, event.channel) }
+        is JniEvent.RekeyNeeded -> {
+            links.renew(event.link)
+            dialLanes()
+        }
         // May arrive before event 1; whichever is second starts a waiting send.
         is JniEvent.LinkReady -> {
-            links.ready(event.request, event.link)
+            links.ready(event.request, event.link, event.host)?.let(dials::answered)
             refreshPeers()
             pump()
         }
@@ -56,7 +61,7 @@ private fun EngineController.onTransferEvent(session: EngineSession, event: JniE
 
 private fun EngineController.linkChanged(change: () -> Unit) {
     change()
-    // Discovery runs during a transfer only while no IP link is up.
+    // Discovery runs during a transfer only while a route is missing.
     activated()
     publishRoutes()
     refreshPeers()
@@ -107,7 +112,7 @@ private fun EngineController.onRequestFailed(session: EngineSession, request: In
         updateBeacons()
         return
     }
-    links.failed(request)
+    links.failed(request)?.let { dials.unreachable(it, links.who(it)) }
     if (session === pairing) {
         onPairingFailed(request)
     } else if (outgoing?.request == request) {

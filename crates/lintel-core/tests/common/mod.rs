@@ -109,7 +109,10 @@ pub async fn link(
 }
 
 /// Collects events until `stop` matches one, which is included.
-pub async fn until(events: &mut Receiver<Event>, stop: impl Fn(&Event) -> bool) -> Vec<Event> {
+pub async fn until(
+    events: &mut Receiver<Event>,
+    mut stop: impl FnMut(&Event) -> bool,
+) -> Vec<Event> {
     let mut seen = Vec::new();
     let wait = async {
         while let Some(event) = events.recv().await {

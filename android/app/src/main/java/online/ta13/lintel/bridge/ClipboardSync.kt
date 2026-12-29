@@ -149,10 +149,9 @@ internal fun EngineController.syncConsent() {
     old.stop()
     paired = next
     links.clear()
-    dials.reset()
     listen(next)
     updateBeacons()
-    dialNearby()
+    dialLanes()
     publishRoutes()
     refreshPeers()
     activated()

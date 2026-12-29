@@ -1,28 +1,33 @@
 package online.ta13.lintel.bridge
 
+import android.os.SystemClock
 import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.LocalNet
 import online.ta13.lintel.net.Nearby
+import java.net.InetAddress
 
-private const val MAX_LISTENERS = 4
+internal const val MAX_LISTENERS = 4
+/** At once: anyone on the network can fake beacons for addresses that are not theirs. */
 private const val MAX_DIALS = 6
 
-/** One listener per local interface, each bound to its own address. */
+/**
+ * One listener per local interface, each bound to its own address. One that stays keeps
+ * its port: the other device dials it there again when a lane is renewed or lost.
+ */
 internal fun EngineController.listen(session: EngineSession) {
-    LocalNet.interfaces(forceRefresh = true).take(MAX_LISTENERS).forEach { iface ->
+    val now = LocalNet.interfaces(forceRefresh = true).take(MAX_LISTENERS)
+    session.listeners.filterValues { it !in now }.keys.toList().forEach {
+        session.command(JniCodec.stopListen(it))
+        session.listeners.remove(it)
+        session.ports.remove(it)
+    }
+    now.filter { it !in session.listeners.values }.forEach { iface ->
         val request = nextRequest()
         session.listeners[request] = iface
         session.command(JniCodec.listen(request, iface.channel, iface.hostPort(0)))
     }
-    bluetooth.listen()
-}
-
-internal fun EngineController.relisten(session: EngineSession) {
-    session.listeners.keys.forEach { session.command(JniCodec.stopListen(it)) }
-    session.listeners.clear()
-    session.ports.clear()
     updateBeacons()
-    listen(session)
+    bluetooth.listen()
 }
 
 internal fun EngineController.updateBeacons() {
@@ -31,25 +36,47 @@ internal fun EngineController.updateBeacons() {
     }
 }
 
-/** IK to every beacon: a device other than the paired one refuses it. */
-internal fun EngineController.dialNearby() {
+/** IK to every lane that is missing or due: a device other than the paired one refuses it. */
+internal fun EngineController.dialLanes() {
     val session = paired ?: return
-    if (links.hasIpLink()) return
     val faces = LocalNet.interfaces()
-    nearby.mapNotNull { peer ->
-        val iface = faces.firstOrNull { it.reaches(peer.address) } ?: return@mapNotNull null
-        if (!dials.due(peer.id)) return@mapNotNull null
-        peer to iface.channel
-    }.take(MAX_DIALS).forEach { (peer, channel) ->
-        val address = "${peer.address.hostAddress}:${peer.port}"
-        val request = nextRequest()
-        links.dialing(request, peer.address.hostAddress.orEmpty())
-        session.command(JniCodec.dial(request, channel, address))
+    val seen = nearby.mapNotNull { peer ->
+        val host = peer.address.hostAddress ?: return@mapNotNull null
+        // Our own interface says which type a path is.
+        faces.firstOrNull { it.reaches(peer.address) }?.let { Path(it.channel, host, "$host:${peer.port}") }
     }
+    links.wanted(seen)
+        // An address from before must still be on one of our networks, of the same type.
+        .filter { path -> faces.any { it.channel == path.channel && it.reaches(InetAddress.getByName(path.host)) } }
+        // No guess while a pairing screen is open: a refusal could delay that very pairing.
+        .filter { (pairing == null || links.knows(it.host)) && dials.due(it, links.who(it)) }
+        .take((MAX_DIALS - links.dialsUnderWay).coerceAtLeast(0))
+        .forEach { path ->
+            val request = nextRequest()
+            links.dialing(request, path)
+            if (!session.command(JniCodec.dial(request, path.channel, path.address))) links.failed(request)
+        }
 }
 
 internal fun EngineController.onNearby(peers: List<Nearby>) {
     nearby = peers
     refreshPeers()
-    dialNearby()
+    dialLanes()
+}
+
+/** After a change a missing lane is looked for a while, even beside a live one. */
+internal class LaneProbe {
+    private var until = 0L
+
+    fun start() {
+        until = SystemClock.elapsedRealtime() + LASTS_MS
+    }
+
+    fun looksFor(links: LinkTable): Boolean =
+        SystemClock.elapsedRealtime() < until && LocalNet.interfaces().any { !links.has(it.channel) }
+
+    companion object {
+        /** The other device may first have to install a driver and get an address. */
+        const val LASTS_MS = 60_000L
+    }
 }

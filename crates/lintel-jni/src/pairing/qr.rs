@@ -62,5 +62,7 @@ pub async fn qr(
         Role::Pairing => attempt(&context, request, kind, addr, pc_static, psk).await,
         Role::Paired { .. } => Err(CoreError::Violation("already paired")),
     };
-    context.finish(request, done.map(|()| Done::Paired)).await;
+    context
+        .finish(request, done.map(|()| Done::Paired), None)
+        .await;
 }

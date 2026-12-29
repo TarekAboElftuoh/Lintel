@@ -1,9 +1,9 @@
 //! What every task of a session holds, and how a connection gets authenticated.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use lintel_core::connect::{Identity, accept_ik, dial_ik, with_deadline};
+use lintel_core::connect::{Identity, accept_ik, dial_ik, went_silent, with_deadline};
 use lintel_core::{CoreError, Engine, SecureLink, Transport, net};
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, StaticKeypair};
@@ -85,13 +85,13 @@ impl Context {
     }
 
     /// Hands the link to the engine; `false` if it refused.
-    pub async fn bond(&self, request: u32, link: SecureLink) -> bool {
+    pub async fn bond(&self, request: u32, link: SecureLink, host: Option<IpAddr>) -> bool {
         let Role::Paired { engine, .. } = &*self.role else {
             return false;
         };
         match engine.add_link(link).await {
             Ok(link) => {
-                self.report(Notice::LinkReady(request, link));
+                self.report(Notice::LinkReady(request, link, host));
                 true
             }
             Err(_) => false,
@@ -100,34 +100,41 @@ impl Context {
 
     /// Completes something the user asked for; `false` means it failed, and
     /// the caller then reports it.
-    pub async fn settle(&self, request: u32, done: Result<Done, CoreError>) -> bool {
+    pub async fn settle(
+        &self,
+        request: u32,
+        done: Result<Done, CoreError>,
+        host: Option<IpAddr>,
+    ) -> bool {
         match done {
-            Ok(Done::Link(link)) => self.bond(request, *link).await,
+            Ok(Done::Link(link)) => self.bond(request, *link, host).await,
             Ok(Done::Paired) => true,
             Ok(Done::Unpaired) | Err(_) => false,
         }
     }
 
-    pub async fn finish(&self, request: u32, done: Result<Done, CoreError>) {
-        if !self.settle(request, done).await {
+    pub async fn finish(&self, request: u32, done: Result<Done, CoreError>, host: Option<IpAddr>) {
+        if !self.settle(request, done, host).await {
             self.report(Notice::RequestFailed(request));
         }
     }
 
     pub async fn dial(self, request: u32, kind: TransportChannel, addr: SocketAddr) {
-        let done = async {
-            let stream = with_deadline(net::connect(addr)).await?;
-            self.handshake(request, kind, Box::new(stream), true).await
+        let Ok(stream) = with_deadline(net::connect(addr)).await else {
+            return self.report(Notice::RequestFailed(request));
+        };
+        let done = self.handshake(request, kind, Box::new(stream), true).await;
+        if let Err(error) = &done {
+            self.report(Notice::Refused(request, went_silent(error)));
         }
-        .await;
-        self.finish(request, done).await;
+        self.finish(request, done, Some(addr.ip())).await;
     }
 
     pub async fn bluetooth(self, request: u32, io: DuplexStream, dialer: bool, pipe: PipeRef) {
         let kind = TransportChannel::BluetoothRfcomm;
         let done = self.handshake(request, kind, Box::new(io), dialer).await;
         let bonded = matches!(done, Ok(Done::Link(_)));
-        let ok = self.settle(request, done).await;
+        let ok = self.settle(request, done, None).await;
         if !ok || !bonded {
             // Before reporting, so that the number can be used again at once.
             pipe.evict();

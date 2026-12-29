@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::port::Channel;
+use crate::runtime::lanes::{Job, Outcome};
 use crate::runtime::pairing::LinkOrigin;
 use crate::runtime::sas::SasPrompt;
 
@@ -55,4 +56,6 @@ pub(crate) struct Inbound {
     pub clip: mpsc::UnboundedReceiver<(u8, Zeroizing<Vec<u8>>)>,
     /// Folder sizes, counted off the actor.
     pub sized: mpsc::UnboundedReceiver<(PathBuf, u64)>,
+    /// How the dials of the lane planner went.
+    pub dialed: mpsc::UnboundedReceiver<(Job, Outcome)>,
 }
