@@ -96,6 +96,7 @@ impl Actor {
             .on_message(link, msg, &mut self.out, &mut self.events)?;
         // `on_message` has written the bytes, so they can be granted again.
         if data > 0 {
+            self.bytes_moved();
             if self.paused.contains(&id) && self.receiver.is_active(id) {
                 *self.withheld.entry((id, link)).or_default() += data;
             } else {

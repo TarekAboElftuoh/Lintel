@@ -42,11 +42,18 @@ impl Pacer {
     }
 }
 
-/// Bytes a link may keep unacknowledged: grows additively, halves on trouble.
+/// Bytes a new fast link is tried with. The window doubles per round trip until
+/// this much is stored or the queue grows, so a bad link never traps much.
+const PROBATION: u64 = 2 << 20;
+
+/// Bytes a link may keep unacknowledged: grows additively after its probation,
+/// halves on trouble.
 #[derive(Debug, Clone, Copy)]
 pub struct Congestion {
     window: u64,
     max: u64,
+    /// Probation bytes still to be stored.
+    probation: u64,
 }
 
 impl Congestion {
@@ -55,10 +62,12 @@ impl Congestion {
             TransportChannel::BluetoothRfcomm => Self {
                 window: UNIT,
                 max: 2 * UNIT,
+                probation: 0,
             },
             _ => Self {
-                window: 16 * UNIT,
+                window: 4 * UNIT,
                 max: RECV_WINDOW,
+                probation: PROBATION,
             },
         }
     }
@@ -68,11 +77,21 @@ impl Congestion {
     }
 
     pub fn on_ack(&mut self, len: u64) {
-        let grow = (len.saturating_mul(UNIT) / self.window).max(1);
+        let grow = if self.on_probation() {
+            len
+        } else {
+            (len.saturating_mul(UNIT) / self.window).max(1)
+        };
+        self.probation = self.probation.saturating_sub(len);
         self.window = self.window.saturating_add(grow).min(self.max);
     }
 
+    pub fn on_probation(&self) -> bool {
+        self.probation > 0
+    }
+
     pub fn back_off(&mut self) {
+        self.probation = 0;
         self.window = (self.window / 2).max(UNIT);
     }
 }
@@ -191,5 +210,6 @@ mod tests {
         let before = c.window();
         c.back_off();
         assert_eq!(c.window(), before / 2);
+        assert!(!c.on_probation());
     }
 }

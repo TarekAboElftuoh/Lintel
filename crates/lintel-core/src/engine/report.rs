@@ -1,6 +1,8 @@
 //! The timer's work: silent links, throughput, key age and leases, and the
 //! clipboard, which is not a transfer.
 
+use std::sync::atomic::Ordering::SeqCst;
+
 use super::actor::Actor;
 use crate::clip;
 use crate::events::{Direction, Event};
@@ -15,8 +17,25 @@ pub(super) struct Meter {
     received_at: u64,
 }
 
+/// Time after the last file byte in which links still show life more often.
+const MOVING_NS: u64 = 1_000_000_000;
+
 impl Actor {
+    pub(super) fn bytes_moved(&mut self) {
+        self.moved_at = self.now();
+        self.moving.store(true, SeqCst);
+    }
+
     pub(super) fn liveness(&mut self, now: u64) {
+        if now.saturating_sub(self.moved_at) > MOVING_NS {
+            self.moving.store(false, SeqCst);
+        }
+        let ports = &self.ports;
+        let unread = |link| ports.get(&link).is_some_and(|p| p.unread());
+        // What a silent link was asked to carry goes out on a healthy one too.
+        if self.sched.mark_silent(now, unread) && self.sched.any_healthy() {
+            self.resend();
+        }
         for link in self.sched.dead(now) {
             // Judge silence only when nothing of it is waiting to be read.
             if self.ports.get(&link).is_some_and(|p| !p.unread()) {

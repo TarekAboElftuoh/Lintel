@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -44,6 +45,9 @@ pub(super) struct Actor {
     pub(super) out: Outbox,
     pub(super) epoch: Instant,
     pub(super) wake: Arc<Notify>,
+    /// When file bytes last moved, and whether that was just now.
+    pub(super) moved_at: u64,
+    pub(super) moving: Arc<AtomicBool>,
 }
 
 impl Actor {
@@ -68,6 +72,8 @@ impl Actor {
             out: Vec::new(),
             epoch: Instant::now(),
             wake: Arc::default(),
+            moved_at: 0,
+            moving: Arc::default(),
         }
     }
 

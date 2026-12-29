@@ -13,7 +13,8 @@ use crate::{Outcome, sys};
 
 const RUNS: usize = 3;
 const WARM_UP: Duration = Duration::from_millis(1_500);
-const WATCH: Duration = Duration::from_secs(3);
+/// Longer than a silent lane is kept open.
+const WATCH: Duration = Duration::from_secs(7);
 
 pub fn run(dir: &Path) -> Outcome {
     let path = source(dir)?;
@@ -95,6 +96,7 @@ fn freeze(
                     ..
                 } => {
                     (seen.dead, seen.requeued) = (Some(start.elapsed()), requeued);
+                    break;
                 }
                 _ => {}
             }

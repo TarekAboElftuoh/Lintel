@@ -192,18 +192,21 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 2. Each channel handshakes independently. One active channel per `channel_type` per group;
    newer authenticated channel replaces it. Initial CREDIT is 0.
 3. Sender cuts files into 64 KiB units; channels **pull** work when credited and only if faster
-   than peers (RFCOMM carries control while faster links live).
+   than peers (RFCOMM carries control while a faster link is up and not SUSPECT, see 6).
 4. Sender owns a range until `ACK(1)` or `ACK(2)`; channel death or `ACK(3)` requeues it.
    Order holds within one channel (§5). Idempotent control frames resend on another channel if
    unanswered: OFFER (ACCEPT/DECLINE), ACCEPT (MANIFEST), MANIFEST (ACK 2+4), DONE leaf
    (ACK 2/3), DONE file/transfer/manifest (ACK 5/8, 6, 7), ABORT/DECLINE (until peer stops).
    RANGE follows its file's `ACK(4)`. Hold early DONE; drop late frames of aborted transfers.
-5. Tail ranges may duplicate; receiver skips bytes already held.
-6. Dead-channel timeout: `max(1 s, 4 x smoothed RTT, 4 x one record send time)` (5 s floor on
-   RFCOMM). PING only when idle. Redial jittered 250 ms to 8 s.
-   Dial only a `channel_type` that is missing or due for new keys, typed by the **own** interface.
-   Beacons are anonymous: at most 3 refused `IK` per host in 15 min unless that device has another
-   channel up, no guesses while pairing, and at most 6 dials at once.
+5. Ranges may repeat; receiver skips bytes already held. With the queue empty, an idle channel copies
+   ranges stuck on a SUSPECT or late on a slow one: `max(4 MiB, 1 %)`, plus any silent for over 1 s.
+6. SUSPECT: silent for `max(300 ms, 2 x best RTT)` with ranges in flight, else `max(600 ms, 3 x)`; 2.5
+   s on RFCOMM. No work, control goes elsewhere, until any authenticated record. Closed after `max(5
+   s, 4 x smoothed RTT, 4 x one record send time)` (v1.0.0: 1 s). PING when idle for 250 ms, 100 ms
+   while file bytes move, 1 s on RFCOMM. Redial jittered 250 ms to 8 s. Dial only a `channel_type`
+   that is missing or due for new keys, typed by the **own** interface. Beacons are anonymous: at most
+   3 refused `IK` per host in 15 min unless that device has another channel up, no guesses while
+   pairing, and at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
 ## 9. Error codes (`code u16`)

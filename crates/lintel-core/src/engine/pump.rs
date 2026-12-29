@@ -1,22 +1,30 @@
 //! Moves queued frames to the links and hands data to writers that have room.
 
-use lintel_proto::TransportChannel;
-
 use super::actor::Actor;
 use crate::session::LinkId;
-use crate::wire::{Body, Message};
+use crate::wire::{Body, Message, ack};
 
 impl Actor {
-    /// A link that can carry `message` (any link if `None`): a fast one first.
+    /// A link that can carry `message` (any link if `None`): a healthy one
+    /// first, then a fast one, then the one that answers soonest.
     pub(super) fn best_port(&self, message: Option<&Message>) -> Option<LinkId> {
         let fits = |k| message.is_none_or(|m| m.encode(k, &mut Vec::new()).is_ok());
-        let fast = |k| k != TransportChannel::BluetoothRfcomm;
-        let mut able = self.ports.iter().filter(|(_, p)| fits(p.kind));
-        let first = able.next()?;
-        let better = std::iter::once(first)
-            .chain(able)
-            .find(|(_, p)| fast(p.kind));
-        Some(*better.unwrap_or(first).0)
+        let mut links: Vec<LinkId> = self.ports.keys().copied().collect();
+        links.sort_by_key(|&id| self.sched.rank(id));
+        links
+            .into_iter()
+            .find(|id| self.ports.get(id).is_some_and(|p| fits(p.kind)))
+    }
+
+    /// An answer meant for a silent link takes another, if one is healthy. What
+    /// counts bytes or time on that very link stays.
+    fn reroute(&self, to: Option<LinkId>, body: &Body) -> Option<LinkId> {
+        let stays = match body {
+            Body::Credit { .. } | Body::Pong(_) => true,
+            Body::Ack { status, .. } => *status == ack::STORED,
+            _ => false,
+        };
+        to.filter(|&id| stays || !self.sched.is_suspect(id) || !self.sched.any_healthy())
     }
 
     /// Queued frames leave as control. With no link they are dropped: every
@@ -36,6 +44,7 @@ impl Actor {
                     let port = self.ports.get(id);
                     port.is_some_and(|p| message.encode(p.kind, &mut Vec::new()).is_ok())
                 };
+                let to = self.reroute(to, &message.body);
                 let Some(id) = to.filter(fits).or_else(|| self.best_port(Some(&message))) else {
                     self.undeliverable(&message);
                     continue;
@@ -90,6 +99,7 @@ impl Actor {
                 match sender.read_span(span) {
                     Ok(bytes) => {
                         self.pacer.spend(span.len, now);
+                        self.bytes_moved();
                         let body = Body::Range(bytes);
                         permit.send(Message::new(span.transfer, span.file, span.offset, body));
                         progressed = true;

@@ -77,7 +77,8 @@ impl Actor {
         for old in replaced {
             self.remove_port(old, false);
         }
-        let port = Port::open(id, link, inbound.clone(), Arc::clone(&self.wake));
+        let (wake, moving) = (Arc::clone(&self.wake), Arc::clone(&self.moving));
+        let port = Port::open(id, link, inbound.clone(), wake, moving);
         let granted = port.credit.granted();
         self.ports.insert(id, port);
         self.sched.add_link(id, kind, self.now());
@@ -122,7 +123,7 @@ impl Actor {
     }
 
     /// Unanswered control frames go out again.
-    fn resend(&mut self) {
+    pub(super) fn resend(&mut self) {
         let code = Code::Cancelled as u16;
         for &id in &self.aborted {
             self.out

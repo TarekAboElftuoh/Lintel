@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,8 +42,14 @@ impl Device {
 }
 
 /// Carries bytes both ways until `limit` dialer bytes, then goes silent
-/// without closing, like a link that lost its radio.
-fn relay(tcp: TcpStream, limit: u64, carried: Arc<AtomicU64>) -> Box<dyn Transport> {
+/// without closing, like a link that lost its radio. While `frozen` is set it
+/// is silent too, but loses nothing.
+fn relay(
+    tcp: TcpStream,
+    limit: u64,
+    carried: Arc<AtomicU64>,
+    frozen: Arc<AtomicBool>,
+) -> Box<dyn Transport> {
     let (near, far) = tokio::io::duplex(64 * 1024);
     tokio::spawn(async move {
         let (mut far_read, mut far_write) = tokio::io::split(far);
@@ -52,6 +58,9 @@ fn relay(tcp: TcpStream, limit: u64, carried: Arc<AtomicU64>) -> Box<dyn Transpo
         loop {
             if carried.load(SeqCst) >= limit {
                 std::future::pending::<()>().await;
+            }
+            while frozen.load(SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
             tokio::select! {
                 n = far_read.read(&mut up) => match n {
@@ -77,6 +86,17 @@ pub async fn link(
     kind: TransportChannel,
     limit: u64,
 ) -> (SecureLink, SecureLink, Arc<AtomicU64>) {
+    link_with(dialer, listener, kind, limit, Arc::default()).await
+}
+
+/// As [`link`], and goes silent both ways while `frozen` is set.
+pub async fn link_with(
+    dialer: (&Device, u8),
+    listener: (&Device, u8),
+    kind: TransportChannel,
+    limit: u64,
+    frozen: Arc<AtomicBool>,
+) -> (SecureLink, SecureLink, Arc<AtomicU64>) {
     let server = net::listen("127.0.0.1:0".parse().unwrap()).unwrap();
     let addr = server.local_addr().unwrap();
     let mut peers = PairedPeers::default();
@@ -101,6 +121,7 @@ pub async fn link(
             net::connect(addr).await.unwrap(),
             limit,
             Arc::clone(&carried),
+            frozen,
         );
         dial_ik(tcp, kind, &dialer.0.keys, listener.0.public(), &dialing).await
     };

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use lintel_crypto::Channel;
@@ -53,6 +53,7 @@ impl Port {
         link: SecureLink,
         inbound: mpsc::Sender<Inbound>,
         wake: Arc<Notify>,
+        moving: Arc<AtomicBool>,
     ) -> Self {
         let SecureLink { reader, writer, .. } = link;
         let (kind, channel) = (writer.kind, Arc::clone(&writer.channel));
@@ -65,6 +66,7 @@ impl Port {
             fatal: fatal_rx,
             control: control_rx,
             data: data_rx,
+            moving,
         };
         Self {
             kind,
@@ -175,6 +177,7 @@ struct Queues {
     fatal: oneshot::Receiver<Message>,
     control: mpsc::Receiver<Message>,
     data: mpsc::Receiver<Message>,
+    moving: Arc<AtomicBool>,
 }
 
 /// Control frames preempt queued data. An idle writer sends `PING` by itself,
@@ -186,11 +189,13 @@ async fn write_loop(
     down: mpsc::Sender<Inbound>,
     wake: Arc<Notify>,
 ) {
-    let idle = match writer.kind {
-        TransportChannel::BluetoothRfcomm => Duration::from_secs(1),
-        _ => Duration::from_millis(250),
-    };
     loop {
+        // While bytes move, the peer should notice a lost radio soon.
+        let idle = Duration::from_millis(match writer.kind {
+            TransportChannel::BluetoothRfcomm => 1_000,
+            _ if queues.moving.load(SeqCst) => 100,
+            _ => 250,
+        });
         let message = tokio::select! {
             biased;
             Ok(last) = &mut queues.fatal => {

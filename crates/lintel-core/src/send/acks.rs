@@ -113,7 +113,7 @@ impl Sender {
                     len,
                 };
                 match status {
-                    ack::STORED => sched.acked(span, self.now_hint(sched)),
+                    ack::STORED => sched.acked(link, span, self.now_hint(sched)),
                     ack::VERIFIED => sched.cancel(span),
                     ack::RESEND => {
                         sched.cancel(span);

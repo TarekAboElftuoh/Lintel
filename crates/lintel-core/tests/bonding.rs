@@ -46,14 +46,9 @@ async fn two_links_fail_over_to_one() {
         events.last(),
         Some(Event::TransferComplete { .. })
     ));
-    let lost = events.iter().find_map(|e| match e {
-        Event::LinkDown { link, requeued, .. } if *link == ids[1] => Some(*requeued),
-        _ => None,
-    });
-    assert!(
-        lost.expect("USB link died") > 0,
-        "unacknowledged data moved over"
-    );
+    // What was stuck on USB is copied long before that link counts as dead.
+    let down = |e: &Event| matches!(e, Event::LinkDown { .. });
+    assert!(!events.iter().any(down));
     let carried = events.iter().any(
         |e| matches!(e, Event::Throughput { link, total, .. } if *link == ids[0] && *total > 0),
     );

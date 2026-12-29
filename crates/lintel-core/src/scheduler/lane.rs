@@ -3,9 +3,9 @@ use std::collections::VecDeque;
 use lintel_proto::TransportChannel;
 
 use super::Span;
-use crate::pacer::{Congestion, SendCredit};
+use crate::pacer::{Congestion, SendCredit, UNIT};
 
-const SECOND: u64 = 1_000_000_000;
+pub(super) const SECOND: u64 = 1_000_000_000;
 /// Shortest interval that yields a throughput sample.
 const SAMPLE_NS: u64 = 100_000_000;
 /// Queueing delay over the best round trip that counts as congestion.
@@ -27,11 +27,21 @@ pub(super) struct Lane {
     /// Total confirmed by `ACK(1)`.
     pub delivered: u64,
     pub last_rx: u64,
-    srtt: u64,
-    min_rtt: u64,
+    /// Silent for too long: it gets no work, but stays open.
+    pub suspect: bool,
+    /// When the first of the bytes now in flight left.
+    pub busy_from: u64,
+    /// Spans sent before this say how long a stall was, not how fast the link is.
+    pub trust_from: u64,
+    pub srtt: u64,
+    pub min_rtt: u64,
     last_back_off: u64,
     sample_from: u64,
     sample_bytes: u64,
+    /// `rate` is no longer the prior.
+    measured: bool,
+    /// There was room and nothing to send: a low sample proves nothing.
+    pub starved: bool,
 }
 
 impl Lane {
@@ -51,17 +61,42 @@ impl Lane {
             inflight_bytes: 0,
             delivered: 0,
             last_rx: now,
+            suspect: false,
+            busy_from: now,
+            trust_from: 0,
             srtt: 0,
             min_rtt: u64::MAX,
             last_back_off: 0,
             sample_from: now,
             sample_bytes: 0,
+            measured: false,
+            starved: false,
         }
     }
 
     pub fn restart_window(&mut self, now: u64) {
         self.sample_from = now;
         self.sample_bytes = 0;
+        self.starved = false;
+    }
+
+    /// How much of `len` this link may take now.
+    pub fn fits(&self, len: u64) -> Option<u64> {
+        let unit = UNIT.min(self.kind.max_body() as u64);
+        let len = len.min(unit).min(self.credit.available());
+        let room = self.congestion.window().saturating_sub(self.inflight_bytes);
+        (len > 0 && (len <= room || self.inflight_bytes == 0)).then_some(len)
+    }
+
+    /// Marks `span` as in flight here.
+    pub fn carry(&mut self, span: Span, now: u64) {
+        if self.inflight.is_empty() {
+            self.restart_window(now);
+            self.busy_from = now;
+        }
+        self.credit.take(span.len);
+        self.inflight_bytes += span.len;
+        self.inflight.push_back(Sent { span, at: now });
     }
 
     pub fn cancel(&mut self, gone: Span) {
@@ -73,6 +108,7 @@ impl Lane {
         self.inflight = left;
     }
 
+    /// This link's own `ACK(1)`: what it says about the link, and the span.
     pub fn acked(&mut self, span: Span, now: u64) {
         let same = |s: &Sent| s.span == span;
         let at = self.inflight.iter().find(|s| same(s)).map(|s| s.at);
@@ -80,7 +116,7 @@ impl Lane {
         let before = self.inflight_bytes;
         self.cancel(span);
         self.delivered += before - self.inflight_bytes;
-        let Some(at) = at else {
+        let Some(at) = at.filter(|&at| at >= self.trust_from) else {
             return;
         };
         let rtt = now.saturating_sub(at);
@@ -101,20 +137,15 @@ impl Lane {
         let elapsed = now.saturating_sub(self.sample_from);
         if elapsed >= SAMPLE_NS {
             let sample = self.sample_bytes as f64 * SECOND as f64 / elapsed as f64;
-            self.rate = (self.rate + sample) / 2.0;
+            if !self.starved || sample > self.rate {
+                self.rate = if self.measured {
+                    (self.rate + sample) / 2.0
+                } else {
+                    sample
+                };
+                self.measured = true;
+            }
             self.restart_window(now);
         }
-    }
-
-    /// `max(1 s, 4 x RTT, 4 x one record)`, at least 5 s on RFCOMM.
-    pub fn timeout_ns(&self) -> u64 {
-        let record = self.kind.max_plaintext() as f64 / self.rate.max(1.0);
-        let floor = match self.kind {
-            TransportChannel::BluetoothRfcomm => 5 * SECOND,
-            _ => SECOND,
-        };
-        floor
-            .max(4 * self.srtt)
-            .max((4.0 * record * SECOND as f64) as u64)
     }
 }
