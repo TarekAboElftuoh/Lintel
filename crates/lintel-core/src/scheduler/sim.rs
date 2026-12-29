@@ -157,7 +157,9 @@ impl Sim {
                 self.back(now, id, What::Alive);
                 self.at(now + every * MS, id, What::Beat);
             }
-            _ => self.sched.heard(id, now),
+            _ => {
+                self.sched.heard(id, now);
+            }
         }
     }
 

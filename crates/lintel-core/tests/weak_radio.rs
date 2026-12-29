@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use lintel_core::storage::Conflict;
 use lintel_core::{Config, Engine, Event};
-use lintel_proto::TransportChannel::{self, BluetoothRfcomm, WifiLan};
+use lintel_proto::TransportChannel::{self, BluetoothRfcomm, Usb, WifiLan};
 use tokio::sync::mpsc::Receiver;
 
 struct Pair {
@@ -114,6 +114,29 @@ async fn bluetooth_takes_over_before_wifi_is_closed() {
     assert!(!seen.iter().any(down));
     until(&mut pair.got, complete).await;
     assert_received(&dir.join("in"), BIG);
+}
+
+/// With both links silent, control has nowhere to go until one of them returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn control_moves_to_the_first_link_that_returns() {
+    let dir = scratch("returns");
+    let file = dir.join("one.txt");
+    std::fs::write(&file, "one").unwrap();
+    let mut pair = Pair::new(&dir, None);
+    let wifi = pair.join(WifiLan).await;
+    let usb = pair.join(Usb).await;
+    wifi.store(true, SeqCst);
+    usb.store(true, SeqCst);
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    // Both count as silent; the offer takes Wi-Fi, the older of the two.
+    pair.send.send("t", vec![file]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    usb.store(false, SeqCst);
+    let start = Instant::now();
+    let seen = until(&mut pair.sent, complete).await;
+    println!("done {:?} after USB returned", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(!seen.iter().any(down));
 }
 
 /// Manifests, digests and answers stuck on a silent link go over another one,

@@ -53,13 +53,15 @@ impl Lane {
 }
 
 impl Scheduler {
-    /// An authenticated record arrived: the link is alive.
-    pub fn heard(&mut self, link: LinkId, now: u64) {
+    /// An authenticated record arrived: the link is alive. True if it had been
+    /// silent.
+    pub fn heard(&mut self, link: LinkId, now: u64) -> bool {
         let Some(lane) = self.lanes.get_mut(&link) else {
-            return;
+            return false;
         };
         lane.last_rx = now;
-        if std::mem::take(&mut lane.suspect) {
+        let back = std::mem::take(&mut lane.suspect);
+        if back {
             // A stall costs half the window, once. An idle link that was late
             // to say so (a phone asleep) keeps it.
             if !lane.inflight.is_empty() {
@@ -68,6 +70,7 @@ impl Scheduler {
             lane.trust_from = now;
             lane.restart_window(now);
         }
+        back
     }
 
     /// Marks links that went silent; true if there are new ones. `unread`
@@ -85,6 +88,10 @@ impl Scheduler {
 
     pub fn is_suspect(&self, link: LinkId) -> bool {
         self.lanes.get(&link).is_some_and(|l| l.suspect)
+    }
+
+    pub fn any_suspect(&self) -> bool {
+        self.lanes.values().any(|l| l.suspect)
     }
 
     pub fn any_healthy(&self) -> bool {

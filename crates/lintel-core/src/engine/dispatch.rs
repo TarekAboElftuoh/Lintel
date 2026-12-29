@@ -14,7 +14,11 @@ impl Actor {
             return;
         };
         port.taken();
-        self.sched.heard(link, self.now());
+        // While every link was silent there was nowhere to repeat what waits on
+        // the others.
+        if self.sched.heard(link, self.now()) && self.sched.any_suspect() {
+            self.resend();
+        }
         for message in messages {
             if self.dispatch(link, message).is_err() {
                 return self.down(link, true);
