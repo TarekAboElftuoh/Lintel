@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
+use lintel_core::wire::PeerPath;
+
 use crate::port::Channel;
 
 type Key = [u8; 32];
@@ -82,6 +84,8 @@ pub(crate) struct Lanes {
     /// Lanes that this side dialed, so this side renews them.
     ours: HashSet<(Key, Channel)>,
     renew: HashMap<(Key, Channel), SocketAddr>,
+    /// Latest encrypted `PATHS` list per paired peer.
+    peer_paths: HashMap<Key, Vec<PeerPath>>,
 }
 
 impl Lanes {
@@ -205,9 +209,29 @@ impl Lanes {
         self.renew.remove(&(key, channel));
     }
 
+    /// Replaces the encrypted `PATHS` list of `key` and clears backoff on its
+    /// addresses so newly arrived interfaces dial immediately.
+    pub fn set_peer_paths(&mut self, key: Key, paths: Vec<PeerPath>) {
+        for p in &paths {
+            if let Some(state) = self.paths.get_mut(&p.ip) {
+                state.not_before = None;
+            }
+        }
+        if paths.is_empty() {
+            self.peer_paths.remove(&key);
+        } else {
+            self.peer_paths.insert(key, paths);
+        }
+    }
+
+    pub fn advertises(&self, key: &Key, ip: IpAddr) -> bool {
+        self.peer_paths.get(key).is_some_and(|list| list.iter().any(|p| p.ip == ip))
+    }
+
     pub fn forget(&mut self, key: &Key) {
         self.listens.retain(|(k, _), _| k != key);
         self.ours.retain(|(k, _)| k != key);
         self.renew.retain(|(k, _), _| k != key);
+        self.peer_paths.remove(key);
     }
 }

@@ -6,7 +6,7 @@
 use std::net::{IpAddr, SocketAddr};
 
 use socket2::{Domain, Protocol, Socket, Type};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 use crate::error::CoreError;
 
@@ -55,6 +55,21 @@ pub async fn connect(addr: SocketAddr) -> Result<TcpStream, CoreError> {
         return Err(CoreError::NotLocal);
     }
     let stream = TcpStream::connect(addr).await?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
+}
+
+/// Binds a lane's own local source address before connecting (protocol §10).
+pub async fn connect_from(source: IpAddr, dest: SocketAddr) -> Result<TcpStream, CoreError> {
+    if !is_local(source) || !is_local(dest.ip()) || source.is_ipv4() != dest.is_ipv4() {
+        return Err(CoreError::NotLocal);
+    }
+    let socket = match dest {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    socket.bind(SocketAddr::new(source, 0))?;
+    let stream = socket.connect(dest).await?;
     stream.set_nodelay(true)?;
     Ok(stream)
 }

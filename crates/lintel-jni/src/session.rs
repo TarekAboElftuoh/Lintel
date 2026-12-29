@@ -10,6 +10,7 @@ use lintel_core::storage::Conflict;
 use lintel_core::{Config, Engine};
 use lintel_crypto::Secret;
 use lintel_crypto::handshake::PairedPeers;
+use lintel_proto::message::caps;
 use tokio::runtime::Runtime;
 use tokio::sync::{Semaphore, mpsc, watch};
 
@@ -74,7 +75,7 @@ fn open(config: &[u8]) -> Option<u64> {
         me: Identity {
             // Fresh per engine: the peer resets its clipboard ids on a new group.
             group_id: *Secret::<16>::random().ok()?.expose(),
-            caps: 0,
+            caps: caps::PATHS | caps::CADENCE,
             name: settings.name,
         },
     };

@@ -5,6 +5,8 @@
 //! command bytes, `events` the event bytes.
 #![deny(unsafe_code)]
 
+#[allow(unsafe_code)]
+mod bind;
 mod bluetooth;
 mod codec;
 mod context;

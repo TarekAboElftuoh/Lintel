@@ -47,7 +47,7 @@ fn every_type_round_trips_and_frames_concatenate() {
         rest = tail;
     }
     assert!(rest.is_empty());
-    assert_eq!(FrameType::ALL.len(), 14);
+    assert_eq!(FrameType::ALL.len(), 16);
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn rejects_bad_type_flags_length_and_overflow() {
         Frame::decode(&bytes, LAN).map(|_| ())
     };
     assert_eq!(with(0, &[0]), Err(WireError::BadType(0)));
-    assert_eq!(with(0, &[15]), Err(WireError::BadType(15)));
+    assert_eq!(with(0, &[17]), Err(WireError::BadType(17)));
     assert_eq!(with(1, &[1]), Err(WireError::BadFlags(1)));
     let too_big = WireError::BodyTooLarge {
         len: u32::MAX as usize,

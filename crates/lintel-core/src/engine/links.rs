@@ -33,6 +33,7 @@ pub(super) enum Inbound {
 
 pub(super) struct Port {
     pub kind: TransportChannel,
+    pub peer_caps: u32,
     control: mpsc::Sender<Message>,
     backlog: VecDeque<Message>,
     pub data: mpsc::Sender<Message>,
@@ -55,7 +56,13 @@ impl Port {
         wake: Arc<Notify>,
         moving: Arc<AtomicBool>,
     ) -> Self {
-        let SecureLink { reader, writer, .. } = link;
+        let SecureLink {
+            reader,
+            writer,
+            peer,
+            ..
+        } = link;
+        let peer_caps = peer.caps;
         let (kind, channel) = (writer.kind, Arc::clone(&writer.channel));
         let (control, control_rx) = mpsc::channel(CONTROL_QUEUE);
         let (data, data_rx) = mpsc::channel(DATA_QUEUE);
@@ -70,6 +77,7 @@ impl Port {
         };
         Self {
             kind,
+            peer_caps,
             control,
             backlog: VecDeque::new(),
             data,

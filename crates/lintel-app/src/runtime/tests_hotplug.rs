@@ -4,6 +4,9 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+use lintel_core::Event;
+use lintel_core::wire::PeerPath;
+use lintel_proto::TransportChannel;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
@@ -12,6 +15,7 @@ use crate::Sheet;
 use crate::port::Channel;
 use crate::runtime::discovery::PeerTable;
 use crate::runtime::net_if::{LocalInterface, pick_portal_ip};
+use crate::runtime::pairing::LinkOrigin;
 use crate::runtime::tests_routing::actor;
 
 fn iface(ip: &str, channel: Channel, name: &str) -> LocalInterface {
@@ -116,4 +120,92 @@ fn peers_of_a_removed_adapter_are_forgotten() {
     assert_eq!(table.peers().len(), 1);
     assert_eq!(table.peers()[0].ephemeral_id, [1; 16]);
     assert!(!table.retain_on_link(&[lan]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_an_interface_drops_its_live_link_immediately() {
+    let keys = lintel_crypto::StaticKeypair::generate().unwrap();
+    let peer_key = *keys.public();
+    let (mut pc, mut rx, dir) = actor("drop-if", &[peer_key]);
+    pc.sync_interfaces(Some(vec![wifi(), tether()]));
+    let port = pc.tcp_port;
+
+    let mut remote_peers = lintel_crypto::handshake::PairedPeers::default();
+    remote_peers.add(*pc.ctx.keys.public());
+    let me = lintel_core::connect::Identity {
+        group_id: [9; 16],
+        caps: lintel_proto::message::caps::PATHS | lintel_proto::message::caps::CADENCE,
+        name: "Phone".into(),
+    };
+    let stream = lintel_core::net::connect(SocketAddr::new("127.0.0.2".parse().unwrap(), port))
+        .await
+        .unwrap();
+    let phone_link = lintel_core::connect::dial_ik(
+        Box::new(stream),
+        TransportChannel::Usb,
+        &keys,
+        *pc.ctx.keys.public(),
+        &me,
+    )
+    .await
+    .unwrap();
+    let (srv_link, origin, local_ip) = timeout(Duration::from_secs(5), rx.link.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(origin, LinkOrigin::Ik);
+    assert_eq!(local_ip, Some("127.0.0.2".parse().unwrap()));
+    pc.on_link_from(srv_link, origin, local_ip).await;
+    // Wait for LinkUp.
+    timeout(Duration::from_secs(5), async {
+        while let Some((k, ev)) = rx.core.recv().await {
+            let up = matches!(ev, Event::LinkUp { channel: TransportChannel::Usb, .. });
+            pc.on_core_event(k, ev);
+            if up { break; }
+        }
+    })
+    .await
+    .unwrap();
+
+    // Remove the USB interface: link must drop immediately (not wait 5 s timeout).
+    let start = Instant::now();
+    pc.sync_interfaces(Some(vec![wifi()]));
+    timeout(Duration::from_millis(800), async {
+        while let Some((k, ev)) = rx.core.recv().await {
+            let down = matches!(ev, Event::LinkDown { channel: TransportChannel::Usb, .. });
+            pc.on_core_event(k, ev);
+            if down { break; }
+        }
+    })
+    .await
+    .expect("USB link must drop immediately when its adapter leaves");
+    assert!(start.elapsed() < Duration::from_millis(800));
+    drop(phone_link);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn peer_paths_ignore_off_link_and_public_addresses() {
+    let peer_key = [7u8; 32];
+    let (mut pc, _rx, dir) = actor("paths-filter", &[peer_key]);
+    pc.ifaces = vec![iface("192.168.1.10", Channel::Wifi, "Wi-Fi")];
+    pc.ifaces[0].prefix = 24;
+    let public = PeerPath {
+        channel: TransportChannel::WifiLan,
+        ip: "8.8.8.8".parse().unwrap(),
+        prefix: 24,
+        port: 5000,
+    };
+    let off_link = PeerPath {
+        channel: TransportChannel::Usb,
+        ip: "10.0.0.9".parse().unwrap(),
+        prefix: 24,
+        port: 5000,
+    };
+    pc.on_peer_paths(peer_key, vec![public, off_link]);
+    assert!(!pc.lanes.advertises(&peer_key, public.ip));
+    assert!(pc.lanes.advertises(&peer_key, off_link.ip));
+    // Off-link must never be dialed (no busy path created).
+    assert!(pc.peers.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
 }

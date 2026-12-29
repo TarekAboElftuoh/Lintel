@@ -13,6 +13,7 @@ internal fun EngineController.dispatch(session: EngineSession, event: JniEvent) 
         is JniEvent.Listening -> {
             session.ports[event.request] = event.port
             updateBeacons()
+            publishPaths(session)
         }
         is JniEvent.Sas -> onSas(session, event)
         is JniEvent.Paired -> onPaired(session, event)
@@ -40,10 +41,12 @@ private fun EngineController.onTransferEvent(session: EngineSession, event: JniE
         }
         // May arrive before event 1; whichever is second starts a waiting send.
         is JniEvent.LinkReady -> {
-            links.ready(event.request, event.link, event.host)?.let(dials::answered)
+            val localIp = session.listeners[event.request]?.address?.hostAddress
+            links.ready(event.request, event.link, event.host, localIp)?.let(dials::answered)
             refreshPeers()
             pump()
         }
+        is JniEvent.PeerPaths -> onPeerPaths(event)
         is JniEvent.Clip -> clipboard.apply(session, event)
         is JniEvent.Throughput -> links.throughput(event)
         is JniEvent.Offered -> onOffered(session, event)
@@ -110,6 +113,7 @@ private fun EngineController.onRequestFailed(session: EngineSession, request: In
     if (session.listeners.remove(request) != null) {
         session.ports.remove(request)
         updateBeacons()
+        publishPaths(session)
         return
     }
     links.failed(request)?.let { dials.unreachable(it, links.who(it)) }

@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 use crate::{bluetooth, codec, poll, session};
 
 mod files;
+mod hotplug;
 mod pairing;
 mod support;
 mod unit;

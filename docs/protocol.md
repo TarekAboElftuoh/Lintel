@@ -143,11 +143,19 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | 12 | DONE | transfer, file, offset | `scope u8` + scope payload (see below) |
 | 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
 | 14 | ERROR | transfer, file | `code u16` (`file = 0xFFFFFFFF` for transfer-wide error) |
+| 15 | PATHS | - | `seq u32` `count u8` (0..=8) `[kind u8 (1..=3), family u8 (4/6), addr, prefix u8, port u16]` |
+| 16 | CADENCE | - | `max_silence_ms u32` (`100..=60000`) |
 
 - **HELLO:** First frame on every channel (initiator, then responder; alone in initiator's first
   record). **Both** sides validate `session_id` (matches preface), `channel_type`, zero unused
   header fields, and `group_id != [0; 16]` (including `IkInitiator`). Ignore trailing bytes and
-  unknown `caps` bits (`caps` bit 0 = AES hardware).
+  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`).
+- **PATHS (cap bit 1):** Full replacement list of local IP listeners over an authenticated lane;
+  never sent to a peer lacking bit 1. Ignore `seq <= prev` (reset on new `group_id`). Accept at
+  most **4/s** (`ERROR(12)` + close on excess or malformed). Dial only if `is_local` **and**
+  on-link for a local interface, always via full `IK` handshake. Never log addresses.
+- **CADENCE (cap bit 2):** Per-lane max silence ceiling (`100..=60000` ms); never sent without bit
+  2. Peers without bit 2 keep the 250 ms keepalive rhythm in every mode.
 - **OFFER & Transfer IDs:** Chosen by offerer, never 0; bit 31 = 1 iff offerer has the larger
   static key. Receiver validates `transfer != 0` and bit 31 `== (remote_static > local_static)`
   (else `ERROR(12)` + close). Persist and reuse across restarts for resume.
@@ -229,12 +237,3 @@ Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-
 RFC1918, `169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast,
 unspecified (`0.0.0.0`, `::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never
 listen on `0.0.0.0` or `[::]`. No DNS except mDNS (rotating random id + port; no names/MACs).
-
-## 11. Required crate changes (measured at `a2b7f6a`; re-check against `HEAD`)
-
-| Where | Now | Required |
-|---|---|---|
-| `lintel-crypto` `prologue.rs` & tests | offered/channel outside `Preface`; 3-field test `Preface` | read from 27 B `Preface` (bytes unchanged) |
-| `lintel-crypto` `ik.rs` | `HELLO` check IK-responder only; skips zero-hdr/min-len | check `HELLO` binding on `IkInitiator`, QR, SAS + header/len |
-| `lintel-crypto` `transport.rs` | no 4096 B pre-HELLO cap; silent drop on `Replay` | enforce 4096 B pre-HELLO cap; close channel on `Replay` |
-| I/O layer & `lintel-proto` | no record, frame body, QR, or error codecs | implement §3, §5, §6, §9 codecs |

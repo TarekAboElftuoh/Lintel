@@ -85,6 +85,6 @@ pub fn apply_core_event(model: &mut UiModel, event: &Event) {
         // Clipboard bytes stay `Zeroizing<Vec<u8>>` and are written directly to
         // the OS clipboard (then wiped on drop) by `runtime::clipboard`, never
         // copied into `UiModel`.
-        Event::Clip { .. } => {}
+        Event::Clip { .. } | Event::PeerPaths { .. } => {}
     }
 }

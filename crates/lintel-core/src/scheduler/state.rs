@@ -31,28 +31,39 @@ impl Lane {
     /// a link that still delivers is not silent however long that queue is.
     fn silent(&self, now: u64) -> bool {
         let quiet = now.saturating_sub(self.last_rx);
+        let cadence = self.peer_cadence_ns.unwrap_or(0);
         if self.is_rfcomm() {
-            return quiet > SILENT_RFCOMM;
+            return quiet > SILENT_RFCOMM.max(cadence.saturating_mul(2).saturating_add(500 * MS));
         }
         let rtt = if self.min_rtt == u64::MAX {
             0
         } else {
             self.min_rtt
         };
+        let idle_limit = SILENT_IDLE
+            .max(3 * rtt)
+            .max(cadence.saturating_mul(2).saturating_add(100 * MS));
         let busy = now.saturating_sub(self.last_rx.max(self.busy_from));
-        (!self.inflight.is_empty() && busy > SILENT_BUSY.max(2 * rtt))
-            || quiet > SILENT_IDLE.max(3 * rtt)
+        (!self.inflight.is_empty() && busy > SILENT_BUSY.max(2 * rtt)) || quiet > idle_limit
     }
 
-    /// `max(5 s, 4 x RTT, 4 x one record)`.
+    /// `max(5 s, 4 x RTT, 4 x one record, 4 x peer cadence)`.
     fn timeout_ns(&self) -> u64 {
         let record = self.kind.max_plaintext() as f64 / self.rate.max(1.0);
+        let cadence = self.peer_cadence_ns.unwrap_or(0).saturating_mul(4);
         DEAD.max(4 * self.srtt)
             .max((4.0 * record * SECOND as f64) as u64)
+            .max(cadence)
     }
 }
 
 impl Scheduler {
+    /// Records the peer's declared `CADENCE` silence ceiling for `link`.
+    pub fn set_cadence(&mut self, link: LinkId, max_silence_ms: u32) {
+        if let Some(lane) = self.lanes.get_mut(&link) {
+            lane.peer_cadence_ns = Some(u64::from(max_silence_ms) * MS);
+        }
+    }
     /// An authenticated record arrived: the link is alive. True if it had been
     /// silent.
     pub fn heard(&mut self, link: LinkId, now: u64) -> bool {

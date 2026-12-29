@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use lintel_proto::TransportChannel;
+use lintel_proto::message::caps;
 use tokio::sync::mpsc;
 
 use super::Command;
@@ -50,6 +52,26 @@ impl Actor {
                 self.sched.pause(id, false);
             }
             Command::Clip(kind, bytes) => self.send_clip(kind, &bytes),
+            Command::SetPaths(paths) => {
+                if let Some(msg) = self.paths.update_local(paths) {
+                    self.send_to_cap(caps::PATHS, msg);
+                }
+            }
+        }
+    }
+
+    /// Queues a capability-gated control frame on the best live link whose peer
+    /// advertised `cap`. Never sends to a peer that lacks the bit.
+    fn send_to_cap(&mut self, cap: u32, msg: Message) {
+        let mut links: Vec<LinkId> = self
+            .ports
+            .iter()
+            .filter(|(_, p)| p.peer_caps & cap != 0)
+            .map(|(&id, _)| id)
+            .collect();
+        links.sort_by_key(|&id| self.sched.rank(id));
+        if let Some(id) = links.first().copied() {
+            self.out.push((Some(id), msg));
         }
     }
 
@@ -73,13 +95,14 @@ impl Actor {
         if fresh {
             self.clip.reset();
             self.receiver.orphan_all();
+            self.paths.reset_remote();
         }
         for old in replaced {
             self.remove_port(old, false);
         }
         let (wake, moving) = (Arc::clone(&self.wake), Arc::clone(&self.moving));
         let port = Port::open(id, link, inbound.clone(), wake, moving);
-        let granted = port.credit.granted();
+        let (granted, peer_caps) = (port.credit.granted(), port.peer_caps);
         self.ports.insert(id, port);
         self.sched.add_link(id, kind, self.now());
         self.events.emit(Event::LinkUp {
@@ -88,6 +111,19 @@ impl Actor {
         });
         self.out
             .push((Some(id), Message::bare(Body::Credit { granted })));
+        if peer_caps & caps::CADENCE != 0 {
+            let max_silence_ms = match kind {
+                TransportChannel::BluetoothRfcomm => 1_000,
+                _ => 250,
+            };
+            self.out
+                .push((Some(id), Message::bare(Body::Cadence { max_silence_ms })));
+        }
+        if peer_caps & caps::PATHS != 0
+            && let Some(msg) = self.paths.current()
+        {
+            self.out.push((Some(id), msg));
+        }
         self.receiver
             .reacquire_leases(&mut self.out, &mut self.events);
         self.resend();

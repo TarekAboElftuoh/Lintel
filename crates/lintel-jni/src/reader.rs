@@ -1,8 +1,10 @@
 //! Reads the big-endian fields of `codec`.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 
+use lintel_core::net::is_local;
+use lintel_core::wire::{MAX_PATHS, PeerPath};
 use lintel_proto::TransportChannel;
 
 pub const MAX_NAME: usize = 255;
@@ -55,6 +57,40 @@ impl<'a> Reader<'a> {
             .into_iter()
             .find(|k| k.id() == id && *k != TransportChannel::BluetoothRfcomm)?;
         Some((request, kind, self.str(MAX_NAME)?.parse().ok()?))
+    }
+    pub fn optional_ip(&mut self) -> Option<Option<IpAddr>> {
+        let s = self.str(MAX_NAME)?;
+        if s.is_empty() {
+            return Some(None);
+        }
+        let ip: IpAddr = s.parse().ok()?;
+        is_local(ip).then_some(Some(ip))
+    }
+    pub fn peer_paths(&mut self) -> Option<Vec<PeerPath>> {
+        let count = usize::from(self.u8()?);
+        if count > MAX_PATHS {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let channel = TransportChannel::try_from(self.u8()?).ok()?;
+            let ip = match self.u8()? {
+                4 => IpAddr::V4(Ipv4Addr::from(self.array::<4>()?)),
+                6 => IpAddr::V6(Ipv6Addr::from(self.array::<16>()?)),
+                _ => return None,
+            };
+            let path = PeerPath {
+                channel,
+                ip,
+                prefix: self.u8()?,
+                port: self.u16()?,
+            };
+            if !path.is_valid() || !is_local(path.ip) {
+                return None;
+            }
+            out.push(path);
+        }
+        Some(out)
     }
     pub fn end<T>(&self, value: T) -> Option<T> {
         self.0.is_empty().then_some(value)

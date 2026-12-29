@@ -53,8 +53,13 @@ impl RuntimeActor {
             }
             Event::LinkDown { link, channel, .. } => {
                 p.routes.retain(|r| *r != (from_transport(*channel), *link));
+                p.link_ips.remove(link);
                 if p.routes.is_empty() { self.clip_link_lost(&peer_key); }
                 self.lanes.changed(peer_key, from_transport(*channel));
+            }
+            Event::PeerPaths { paths } => {
+                self.on_peer_paths(peer_key, paths.clone());
+                return;
             }
             Event::Progress { transfer, total, .. } => self.history.measured(peer_key, *transfer, *total),
             Event::Offered { transfer, title, entries, bytes } => {

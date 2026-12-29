@@ -187,7 +187,7 @@ async fn drive(pc: &mut RuntimeActor, rx: &mut Inbound, mut done: impl FnMut(&mu
         loop {
             let event = tokio::select! {
                 Some((key, event)) = rx.core.recv() => { pc.on_core_event(key, event.clone()); Some(event) }
-                Some((link, origin)) = rx.link.recv() => { pc.on_link(link, origin).await; None }
+                Some((link, origin, local_ip)) = rx.link.recv() => { pc.on_link_from(link, origin, local_ip).await; None }
                 Some((job, outcome)) = rx.dialed.recv() => { pc.on_dialed(job, outcome); None }
                 () = tokio::time::sleep(Duration::from_millis(100)) => { pc.dial_lanes(); None }
             };

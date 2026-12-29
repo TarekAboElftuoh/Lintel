@@ -16,6 +16,7 @@ pub(crate) mod history;
 pub(crate) mod lanes;
 pub(crate) mod listen;
 pub mod net_if;
+mod net_notify;
 pub(crate) mod net_watch;
 mod outgoing;
 pub mod pairing;

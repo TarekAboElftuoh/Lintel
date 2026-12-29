@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use lintel_core::connect::Identity;
 use lintel_core::leases::LeaseTable;
 use lintel_core::Event;
+use lintel_proto::message::caps;
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, PairingMode, Secret};
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -94,7 +95,8 @@ impl RuntimeActor {
         let group_id = Secret::<16>::random().map(|s| *s.expose()).unwrap_or([1; 16]);
         let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Lintel PC".into());
         let ctx = Arc::new(PairingContext {
-            keys, identity: Mutex::new(Identity { group_id, caps: 0, name: host }),
+            keys,
+            identity: Mutex::new(Identity { group_id, caps: caps::PATHS | caps::CADENCE, name: host }),
             peers: Arc::new(Mutex::new(paired)), slots: Arc::new(HandshakeSlots::default()),
             mode: Arc::new(Mutex::new(PairingMode::default())), qr_offer: Arc::new(Mutex::new(None)),
             sas_gate: Semaphore::new(1), backoff: Mutex::default(), known_ips: Mutex::default(),
@@ -156,7 +158,7 @@ impl RuntimeActor {
             tokio::select! {
                 cmd = cmd_rx.recv() => { let Some(cmd) = cmd else { break }; actor.on_command(cmd).await; }
                 Some((peer_key, ev)) = rx.core.recv() => actor.on_core_event(peer_key, ev),
-                Some((link, origin)) = rx.link.recv() => actor.on_link(link, origin).await,
+                Some((link, origin, local_ip)) = rx.link.recv() => actor.on_link_from(link, origin, local_ip).await,
                 Some(scan) = scans.recv() => actor.sync_interfaces(scan),
                 Some(prompt) = rx.sas.recv() => actor.on_sas_prompt(prompt),
                 Ok(()) = disc_rx.changed() => {

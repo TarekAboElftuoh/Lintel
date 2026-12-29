@@ -9,6 +9,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinSet;
 
 use super::links::{Inbound, Port};
+use super::paths::PathsState;
 use super::{Command, Config};
 use crate::bond::Group;
 use crate::clip::ClipReceiver;
@@ -48,6 +49,7 @@ pub(super) struct Actor {
     /// When file bytes last moved, and whether that was just now.
     pub(super) moved_at: u64,
     pub(super) moving: Arc<AtomicBool>,
+    pub(super) paths: PathsState,
 }
 
 impl Actor {
@@ -74,6 +76,7 @@ impl Actor {
             wake: Arc::default(),
             moved_at: 0,
             moving: Arc::default(),
+            paths: PathsState::default(),
         }
     }
 

@@ -4,11 +4,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use lintel_core::connect::{Identity, accept_ik, dial_ik, went_silent, with_deadline};
-use lintel_core::{CoreError, Engine, SecureLink, Transport, net};
+use lintel_core::{CoreError, Engine, SecureLink, Transport};
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, StaticKeypair};
 use lintel_proto::TransportChannel;
 use tokio::io::DuplexStream;
+
+use crate::bind::connect_bound;
 
 use crate::bluetooth::PipeRef;
 use crate::events::Notice;
@@ -119,8 +121,15 @@ impl Context {
         }
     }
 
-    pub async fn dial(self, request: u32, kind: TransportChannel, addr: SocketAddr) {
-        let Ok(stream) = with_deadline(net::connect(addr)).await else {
+    pub async fn dial(
+        self,
+        request: u32,
+        kind: TransportChannel,
+        addr: SocketAddr,
+        source: Option<IpAddr>,
+        net_handle: u64,
+    ) {
+        let Ok(stream) = with_deadline(connect_bound(source, net_handle, addr)).await else {
             return self.report(Notice::RequestFailed(request));
         };
         let done = self.handshake(request, kind, Box::new(stream), true).await;

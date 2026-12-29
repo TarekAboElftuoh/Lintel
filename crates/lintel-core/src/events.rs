@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::session::LinkId;
+use crate::wire::PeerPath;
 
 const QUEUE: usize = 1024;
 
@@ -87,6 +88,10 @@ pub enum Event {
     Clip {
         kind: u8,
         bytes: Zeroizing<Vec<u8>>,
+    },
+    /// Authenticated peer listening addresses from `PATHS` (protocol §6).
+    PeerPaths {
+        paths: Vec<PeerPath>,
     },
 }
 

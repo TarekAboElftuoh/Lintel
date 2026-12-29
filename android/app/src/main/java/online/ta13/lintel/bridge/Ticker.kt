@@ -1,7 +1,5 @@
 package online.ta13.lintel.bridge
 
-import online.ta13.lintel.net.LocalNet
-
 /** A quarter-second tick: coalesces telemetry and drives the slower timers. */
 class Ticker(private val engine: EngineController) {
     private var ticks = 0
@@ -15,7 +13,9 @@ class Ticker(private val engine: EngineController) {
             engine.flushProgress()
             engine.publishRoutes()
             if (ticks % 4 == 0) engine.countDownSas()
-            if (ticks % 12 == 0) checkNetwork()
+            if (ticks % 8 == 0) engine.dialLanes()
+            // 10 s safety-net scan beside NetWatch OS callbacks (blueprint §1.7).
+            if (ticks % 40 == 0) engine.onNetworkChanged()
             // Bluetooth is the fallback when no IP link answered a pending send.
             if (ticks % 40 == 16 && engine.outgoing?.request == null && engine.outgoing != null &&
                 !engine.links.isNotEmpty()
@@ -35,17 +35,5 @@ class Ticker(private val engine: EngineController) {
     fun stop() {
         running = false
         engine.main.removeCallbacks(tick)
-    }
-
-    /** Follows interfaces that come and go, and retries dialing. */
-    private fun checkNetwork() {
-        val now = LocalNet.interfaces().take(MAX_LISTENERS).toSet()
-        val changed = listOfNotNull(engine.pairing, engine.paired).filter { it.listeners.values.toSet() != now }
-        changed.forEach(engine::listen)
-        if (changed.isNotEmpty()) {
-            engine.dials.forget(engine.links::knows)
-            engine.probe()
-        }
-        engine.dialLanes()
     }
 }

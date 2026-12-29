@@ -2,6 +2,9 @@
 
 mod decode;
 mod encode;
+mod paths;
+
+pub use paths::{MAX_CADENCE_MS, MAX_PATHS, MIN_CADENCE_MS, PeerPath};
 
 use lintel_proto::{FrameHeader, FrameType};
 use zeroize::Zeroizing;
@@ -91,6 +94,13 @@ pub enum Body {
     Error {
         code: u16,
     },
+    Paths {
+        seq: u32,
+        paths: Vec<PeerPath>,
+    },
+    Cadence {
+        max_silence_ms: u32,
+    },
 }
 
 /// One frame. `Debug` shows the header only: bodies hold names and content.
@@ -133,6 +143,8 @@ impl Message {
             Body::Done(_) => FrameType::Done,
             Body::Clip { .. } => FrameType::Clip,
             Body::Error { .. } => FrameType::Error,
+            Body::Paths { .. } => FrameType::Paths,
+            Body::Cadence { .. } => FrameType::Cadence,
         }
     }
 

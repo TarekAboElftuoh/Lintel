@@ -115,10 +115,10 @@ async fn listen(
                             Err(_) => { backoff.record_failure(address, Instant::now()); }
                             Ok(_) => backoff.record_success(&address),
                         }
-                        if let Ok(pair) = done {
+                        if let Ok((link, origin)) = done {
                             // Only an authenticated link may claim the address.
                             keep(&live, address, alive);
-                            let _ = link_tx.send(pair);
+                            let _ = link_tx.send((link, origin, None));
                         }
                     });
                 }
@@ -197,7 +197,7 @@ async fn attempt(
         return false;
     };
     keep(live, address, alive);
-    link_tx.send((link, LinkOrigin::Ik)).is_ok()
+    link_tx.send((link, LinkOrigin::Ik, None)).is_ok()
 }
 
 async fn dial(

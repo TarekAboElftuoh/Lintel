@@ -12,6 +12,7 @@ import online.ta13.lintel.bt.BluetoothLinks
 import online.ta13.lintel.net.Beacon
 import online.ta13.lintel.net.Discovery
 import online.ta13.lintel.net.Nearby
+import online.ta13.lintel.net.NetWatch
 import online.ta13.lintel.store.HistoryStore
 import online.ta13.lintel.store.PeerStore
 import online.ta13.lintel.ui.ActiveSheet
@@ -69,7 +70,8 @@ class EngineController private constructor(val context: Context) {
     private val retire = Runnable { if (!foreground && !busy()) paired?.let(::close) }
     private val requests = AtomicInteger()
     @Volatile internal var beacons: List<Beacon> = emptyList()
-    private val discovery = Discovery({ beacons }) { peers -> main.post { onNearby(peers) } }
+    internal val netWatch = NetWatch(context, main) { onNetworkChanged() }
+    private val discovery = Discovery({ beacons }, netWatch::networkFor) { peers -> main.post { onNearby(peers) } }
     private val service = ServiceBinding(context, ::shouldDiscover)
     val bluetooth = BluetoothLinks(context, ::nextRequest, { paired?.native }, { (pairing ?: paired)?.native })
     private val ticker = Ticker(this)
@@ -138,7 +140,7 @@ class EngineController private constructor(val context: Context) {
     }
 
     private fun shouldDiscover(): Boolean {
-        val missing = !links.hasIpLink() || laneProbe.looksFor(links)
+        val missing = !links.hasIpLink() || (!links.peerHasPaths && laneProbe.looksFor(links))
         val awake = foreground || ((stays || busy()) && missing)
         return awake && (pairing != null || (paired != null && (!busy() || missing)))
     }
@@ -212,10 +214,12 @@ class EngineController private constructor(val context: Context) {
         }
         val hasSession = paired != null || pairing != null
         if (hasSession && (foreground || busy() || stays)) {
+            netWatch.start()
             if (shouldDiscover()) discovery.start() else stopDiscovery()
             ticker.start()
             service.ensure()
         } else {
+            netWatch.stop()
             stopDiscovery()
             ticker.stop()
             if (!hasSession) bluetooth.stop()

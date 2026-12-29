@@ -25,6 +25,8 @@
 //! | 18 accept into documents | `transfer u32` |
 //! | 19 cancel staged | `request u32` |
 //! | 20 discard file | `transfer u32, file u32` |
+//! | 21 set paths | `count u8 (0..=8), [channel u8, family u8, addr, prefix u8, port u16]...` |
+//! | 22 dial bound | `request u32, channel u8, "ip:port" str, source_ip str, net_handle u64` |
 //!
 //! Before op 17, hand file `i` of `count` to `openFd(session, request, i, fd,
 //! write = false)`. After op 18, answer each event 20 with `openFd(session,
@@ -33,11 +35,12 @@
 //! A Bluetooth link whose handshake fails or whose stream ends frees its number
 //! by itself; op 4 closes a live one.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use lintel_core::clip::MAX_CLIP;
 use lintel_core::storage::Conflict;
+use lintel_core::wire::PeerPath;
 use lintel_crypto::{Secret, StaticKeypair};
 use lintel_proto::{RelPath, TransportChannel};
 use zeroize::Zeroizing;
@@ -88,6 +91,14 @@ pub enum Command {
     AcceptFiles(u32),
     CancelStaged(u32),
     DiscardFile(u32, u32),
+    SetPaths(Vec<PeerPath>),
+    DialBound {
+        request: u32,
+        kind: TransportChannel,
+        addr: SocketAddr,
+        source: Option<IpAddr>,
+        net_handle: u64,
+    },
 }
 
 pub fn settings(bytes: &[u8]) -> Option<Settings> {
@@ -197,6 +208,17 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
         18 => Command::AcceptFiles(r.u32()?),
         19 => Command::CancelStaged(r.u32()?),
         20 => Command::DiscardFile(r.u32()?, r.u32()?),
+        21 => Command::SetPaths(r.peer_paths()?),
+        22 => {
+            let (request, kind, addr) = r.tcp()?;
+            Command::DialBound {
+                request,
+                kind,
+                addr,
+                source: r.optional_ip()?,
+                net_handle: r.u64()?,
+            }
+        }
         _ => return None,
     };
     r.end(command)

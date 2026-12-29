@@ -39,6 +39,12 @@ impl Actor {
                 .push((Some(link), Message::bare(Body::Pong(token)))),
             Body::Pong(_) => {}
             Body::Credit { granted } => self.sched.grant(link, granted)?,
+            Body::Paths { seq, paths } => {
+                if let Some(paths) = self.paths.on_remote(seq, paths, self.now())? {
+                    self.events.emit(Event::PeerPaths { paths });
+                }
+            }
+            Body::Cadence { max_silence_ms } => self.sched.set_cadence(link, max_silence_ms),
             Body::Abort { .. } if msg.transfer == 0 => self.abort_all(),
             Body::Clip {
                 total,

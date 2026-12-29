@@ -30,6 +30,16 @@ private class Writer(capacity: Int) {
     }
 }
 
+/** One local listening endpoint for JNI op 21 (`SetPaths`). Never prints IP bytes. */
+class AdvertisedPath(
+    val channel: Int,
+    val ipBytes: ByteArray,
+    val prefix: Int,
+    val port: Int,
+) {
+    override fun toString(): String = "AdvertisedPath(channel=$channel, prefix=$prefix, port=$port)"
+}
+
 /** Config and command bytes, version 1. Callers own (and NativeBridge wipes) the result. */
 object JniCodec {
     const val VERSION = 1
@@ -105,6 +115,29 @@ object JniCodec {
     fun acceptDocuments(transfer: Int) = one(18, transfer)
     fun cancelStaged(request: Int) = one(19, request)
     fun discardFile(transfer: Int, file: Int) = op(20) { u32(transfer).u32(file) }
+    fun setPaths(paths: List<AdvertisedPath>): ByteArray {
+        val capped = paths.take(8)
+        return op(21, 16 + capped.size * 21) {
+            u8(capped.size)
+            for (p in capped) {
+                val family = when (p.ipBytes.size) {
+                    4 -> 4
+                    16 -> 6
+                    else -> throw IllegalArgumentException("bad address length")
+                }
+                u8(p.channel).u8(family).raw(p.ipBytes).u8(p.prefix).u16(p.port)
+            }
+        }
+    }
+    fun dialBound(
+        request: Int,
+        channel: Int,
+        addr: String,
+        sourceIp: String,
+        netHandle: Long,
+    ): ByteArray = op(22, 160) {
+        u32(request).u8(channel).str(addr, MAX_NAME).str(sourceIp, MAX_NAME).u64(netHandle)
+    }
 
     private fun list(code: Int, request: Int, title: String, items: List<String>): ByteArray {
         require(items.size in 1..MAX_ROOTS)

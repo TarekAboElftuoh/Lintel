@@ -42,6 +42,8 @@ pub(super) struct Lane {
     measured: bool,
     /// There was room and nothing to send: a low sample proves nothing.
     pub starved: bool,
+    /// Peer-declared `CADENCE` silence ceiling in nanoseconds, if any.
+    pub peer_cadence_ns: Option<u64>,
 }
 
 impl Lane {
@@ -71,6 +73,7 @@ impl Lane {
             sample_bytes: 0,
             measured: false,
             starved: false,
+            peer_cadence_ns: None,
         }
     }
 

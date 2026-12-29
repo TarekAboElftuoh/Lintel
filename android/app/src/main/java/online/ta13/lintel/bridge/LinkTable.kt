@@ -4,7 +4,12 @@ import online.ta13.lintel.ui.RouteTelemetry
 import online.ta13.lintel.ui.fibre.RouteKind
 
 /** Where a device listens: one possible lane. */
-data class Path(val channel: Int, val host: String, val address: String)
+data class Path(
+    val channel: Int,
+    val host: String,
+    val address: String,
+    val sourceIp: String? = null,
+)
 
 /** What is known about who is at an address, as in `runtime/lanes.rs`. */
 enum class Who { GUESS, KNOWN, LINKED }
@@ -22,31 +27,51 @@ class LinkTable {
     private val severed = HashSet<Int>()
     /** Dials under way, by request. */
     private val dialing = HashMap<Int, Path>()
-    /** Addresses behind the live links, and those this phone dialed itself. */
+    /** Addresses behind the live links, local interface IPs, and those this phone dialed. */
     private val hosts = HashMap<Int, String>()
+    private val linkLocalIp = HashMap<Int, String>()
     private val dialed = HashMap<Int, Path>()
     private val renewing = HashMap<Int, Path>()
     /** Hosts where the paired device has answered, and where it listened last by channel. */
     private val answered = HashSet<String>()
     private val last = HashMap<Int, Path>()
+    /** Latest authenticated endpoints advertised via encrypted `PATHS`. */
+    private val advertised = ArrayList<Path>()
+    var peerHasPaths: Boolean = false
+        private set
 
     fun dialing(request: Int, path: Path) {
         dialing[request] = path
     }
 
     /** [request] became [link]: its beacon is no stranger's. Returns the path dialed, if any. */
-    fun ready(request: Int, link: Int, host: String?): Path? {
+    fun ready(request: Int, link: Int, host: String?, localIp: String? = null): Path? {
         val path = dialing.remove(request)
         host?.let {
             hosts[link] = it
             answered.add(it)
         }
+        (localIp ?: path?.sourceIp)?.let { linkLocalIp[link] = it }
         if (path != null) {
             dialed[link] = path
             last[path.channel] = path
         }
         return path
     }
+
+    /** Live links bound to a local IP that vanished on interface hot-unplug. */
+    fun linksOnGoneInterfaces(liveIps: Set<String>): List<Int> =
+        linkLocalIp.filterValues { it !in liveIps }.keys.toList()
+
+    /** Replaces the peer's encrypted `PATHS` list (already authenticated by Noise). */
+    fun setPeerPaths(paths: List<Path>) {
+        peerHasPaths = true
+        advertised.clear()
+        advertised.addAll(paths)
+        paths.forEach { answered.add(it.host) }
+    }
+
+    fun peerPaths(): List<Path> = advertised.toList()
 
     /** The path that [request] dialed, unless that was dealt with already. */
     fun failed(request: Int): Path? = dialing.remove(request)
@@ -100,6 +125,7 @@ class LinkTable {
     fun down(id: Int, channel: Int) {
         links.remove(id)
         hosts.remove(id)
+        linkLocalIp.remove(id)
         dialed.remove(id)
         renewing.remove(id)
         if (links.values.none { it.channel == channel }) severed.add(channel)
@@ -121,6 +147,7 @@ class LinkTable {
         links.clear()
         dialing.clear()
         hosts.clear()
+        linkLocalIp.clear()
         dialed.clear()
         renewing.clear()
         severed.clear()
@@ -131,6 +158,8 @@ class LinkTable {
         clear()
         answered.clear()
         last.clear()
+        advertised.clear()
+        peerHasPaths = false
     }
 
     /** MB/s across all links. */

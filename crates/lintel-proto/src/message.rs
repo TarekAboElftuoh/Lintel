@@ -43,11 +43,22 @@ macro_rules! wire_enum {
     };
 }
 
+/// Capability bits in `HELLO.caps` (protocol §6).
+pub mod caps {
+    /// Peer has hardware AES-GCM acceleration.
+    pub const AES_HW: u32 = 1 << 0;
+    /// Peer understands frame 15 (`PATHS`).
+    pub const PATHS: u32 = 1 << 1;
+    /// Peer understands frame 16 (`CADENCE`).
+    pub const CADENCE: u32 = 1 << 2;
+}
+
 wire_enum!(
     /// Kind of frame carried inside an encrypted record.
     FrameType, BadType {
         Hello = 1, Offer = 2, Accept = 3, Decline = 4, Manifest = 5, Range = 6, Ack = 7,
         Credit = 8, Ping = 9, Pong = 10, Abort = 11, Done = 12, Clip = 13, Error = 14,
+        Paths = 15, Cadence = 16,
     }
 );
 

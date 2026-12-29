@@ -1,5 +1,6 @@
 package online.ta13.lintel.net
 
+import android.net.Network
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -24,6 +25,7 @@ data class Beacon(val iface: LocalIface, val port: Int)
  */
 class Discovery(
     private val beacons: () -> List<Beacon>,
+    private val networkFor: (String) -> Network? = { null },
     private val onPeers: (List<Nearby>) -> Unit,
 ) {
     @Volatile private var running = false
@@ -132,6 +134,7 @@ class Discovery(
         data[23] = beacon.iface.channel.toByte()
         try {
             DatagramSocket(InetSocketAddress(beacon.iface.address, 0)).use {
+                networkFor(beacon.iface.name)?.bindSocket(it)
                 it.broadcast = true
                 it.send(DatagramPacket(data, data.size, target, PORT))
             }

@@ -23,6 +23,7 @@
 //! | 20 file ready | `transfer u32, file u32, size u64, path str` |
 //! | 21 file saved | `transfer u32, file u32, ok u8` |
 //! | 22 refused | `request u32, silent u8`; event 15 follows |
+//! | 23 peer paths | `count u8, [channel u8, family u8, addr, prefix u8, port u16]...` |
 //!
 //! Event 17: state 1 asks the user to compare `code` ("123 456") and answer
 //! with op 13 or 14; state 2 ends that attempt without pairing. Nothing about
@@ -156,6 +157,7 @@ pub fn event(event: &Event) -> Bytes {
         Event::Offered { title, .. } => title.len(),
         Event::FileFailed { path, .. } => path.len(),
         Event::Clip { bytes, .. } => bytes.len(),
+        Event::PeerPaths { paths } => paths.len() * 21,
         _ => 0,
     };
     let w = |tag| Writer::new(tag, size);
@@ -205,6 +207,18 @@ pub fn event(event: &Event) -> Bytes {
         Event::TransferComplete { transfer } => w(10).u32(*transfer),
         Event::TransferFailed { transfer, code } => w(11).u32(*transfer).u16(*code),
         Event::Clip { kind, bytes } => w(12).u8(*kind).raw(bytes),
+        Event::PeerPaths { paths } => {
+            let mut out = w(23).u8(paths.len().min(8) as u8);
+            for p in paths.iter().take(8) {
+                out = out.u8(p.channel.id());
+                out = match p.ip {
+                    IpAddr::V4(v4) => out.u8(4).raw(&v4.octets()),
+                    IpAddr::V6(v6) => out.u8(6).raw(&v6.octets()),
+                };
+                out = out.u8(p.prefix).u16(p.port);
+            }
+            out
+        }
     }
     .0
 }

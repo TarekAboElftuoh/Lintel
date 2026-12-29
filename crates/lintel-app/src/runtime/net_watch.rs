@@ -2,8 +2,9 @@
 //! port that the QR code and the beacons advertise.
 
 use std::net::{IpAddr, SocketAddr};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use lintel_core::wire::{MAX_PATHS, PeerPath};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::Sheet;
@@ -11,9 +12,8 @@ use crate::port::Channel;
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::listen;
 use crate::runtime::net_if::{LocalInterface, try_enumerate_local_interfaces};
-use crate::runtime::pairing::build_qr_payload;
-
-const SCAN: Duration = Duration::from_secs(3);
+use crate::runtime::net_notify::Waiter;
+use crate::runtime::pairing::{build_qr_payload, to_transport};
 
 /// What the beacons announce: the listening port and the adapters that have it.
 pub(crate) type Listening = (u16, Vec<LocalInterface>);
@@ -40,22 +40,76 @@ fn key(i: &LocalInterface) -> (IpAddr, u8, Channel) {
     (i.ip, i.prefix, i.channel)
 }
 
-/// Enumerates on its own thread, off the actor loop. The first scan is at once.
+/// Enumerates on its own thread, woken immediately by OS IP/interface callbacks
+/// with a 30 s safety-net scan. The first scan runs at once.
 pub(crate) fn scan_interfaces() -> mpsc::Receiver<Option<Vec<LocalInterface>>> {
     let (tx, rx) = mpsc::channel(1);
     let _ = std::thread::Builder::new().name("lintel-net-scan".into()).spawn(move || {
+        let waiter = Waiter::new();
         while tx.blocking_send(try_enumerate_local_interfaces()).is_ok() {
-            std::thread::sleep(SCAN);
+            waiter.wait();
         }
     });
     rx
 }
 
 impl RuntimeActor {
+    /// Current bound IP listeners as encrypted `PATHS` entries (blueprint §1.4).
+    pub(crate) fn local_peer_paths(&self) -> Vec<PeerPath> {
+        if self.tcp_port == 0 {
+            return Vec::new();
+        }
+        self.net
+            .listening()
+            .into_iter()
+            .filter_map(|i| {
+                let p = PeerPath {
+                    channel: to_transport(i.channel),
+                    ip: i.ip,
+                    prefix: i.prefix,
+                    port: self.tcp_port,
+                };
+                p.is_valid().then_some(p)
+            })
+            .take(MAX_PATHS)
+            .collect()
+    }
+
+    /// Advertises our current listening endpoints to every connected peer.
+    pub(crate) fn publish_paths(&self) {
+        let paths = self.local_peer_paths();
+        for handle in self.peers.values() {
+            let (engine, paths) = (handle.engine.clone(), paths.clone());
+            tokio::spawn(async move {
+                let _ = engine.set_paths(paths).await;
+            });
+        }
+    }
+
+    /// Immediately drops live IP links whose local interface vanished (blueprint §1.7).
+    fn drop_removed_links(&mut self, live: &[LocalInterface]) {
+        for handle in self.peers.values_mut() {
+            let gone: Vec<u32> = handle
+                .link_ips
+                .iter()
+                .filter(|(_, ip)| !live.iter().any(|i| i.ip == **ip))
+                .map(|(&link, _)| link)
+                .collect();
+            for link in gone {
+                handle.link_ips.remove(&link);
+                let engine = handle.engine.clone();
+                tokio::spawn(async move {
+                    let _ = engine.drop_link(link).await;
+                });
+            }
+        }
+    }
+
     /// Starts and stops listeners to match `scan`. `None` (enumeration failed)
     /// changes nothing. A bind that fails is retried on the next scan.
     pub(crate) fn sync_interfaces(&mut self, scan: Option<Vec<LocalInterface>>) {
         let Some(ifaces) = scan else { return };
+        self.drop_removed_links(&ifaces);
         let before: Vec<_> = self.net.listeners.iter().map(|(i, _)| key(i)).collect();
         self.net.listeners.retain(|(l, _)| ifaces.iter().any(|i| key(i) == key(l)));
         for iface in &ifaces {
@@ -80,6 +134,8 @@ impl RuntimeActor {
         }
         self.lanes.network_changed(&self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default());
         self.net.beacons.send_replace((self.tcp_port, self.net.listening()));
+        self.publish_paths();
+        self.dial_lanes();
         if self.active_sheet == Sheet::Connect {
             self.rebuild_qr();
         }

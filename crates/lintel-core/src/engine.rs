@@ -5,6 +5,7 @@ mod actor;
 mod commands;
 mod dispatch;
 mod links;
+mod paths;
 mod pump;
 mod report;
 #[cfg(test)]
@@ -24,6 +25,7 @@ use crate::session::{LinkId, new_transfer_id};
 use crate::storage::{Conflict, FileSink};
 use crate::transport::SecureLink;
 use crate::walk::Source;
+use crate::wire::PeerPath;
 
 #[derive(Clone)]
 pub struct Config {
@@ -61,6 +63,7 @@ enum Command {
     Abort(u32),
     Clip(u8, Zeroizing<Vec<u8>>),
     Pause(u32, bool),
+    SetPaths(Vec<PeerPath>),
 }
 
 /// Handle to a running engine. Dropping the last one stops it and its links.
@@ -191,5 +194,11 @@ impl Engine {
     /// `kind` 1 is UTF-8 text, 2 is PNG.
     pub async fn send_clip(&self, kind: u8, bytes: Zeroizing<Vec<u8>>) -> Result<(), CoreError> {
         self.command(Command::Clip(kind, bytes)).await
+    }
+
+    /// Advertises our listening IP endpoints to a `CAP_PATHS` peer over an
+    /// authenticated lane (protocol §6).
+    pub async fn set_paths(&self, paths: Vec<PeerPath>) -> Result<(), CoreError> {
+        self.command(Command::SetPaths(paths)).await
     }
 }

@@ -129,7 +129,7 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::{
-        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+        AF_INET, AF_INET6, AF_UNSPEC, IpDadStatePreferred, SOCKADDR_IN, SOCKADDR_IN6,
     };
 
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
@@ -185,6 +185,7 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
         while !unicast.is_null() {
             let ua = unsafe { &*unicast };
             unicast = ua.Next;
+            if ua.DadState != IpDadStatePreferred { continue; }
             let sa = ua.Address.lpSockaddr;
             if sa.is_null() {
                 continue;
