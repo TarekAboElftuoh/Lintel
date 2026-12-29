@@ -26,5 +26,7 @@ mod reader;
 mod session;
 mod spool;
 mod table;
+#[allow(unsafe_code)]
+mod update;
 #[cfg(test)]
 mod tests;

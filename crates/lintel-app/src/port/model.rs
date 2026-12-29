@@ -102,6 +102,11 @@ impl UiModel {
         }
     }
 
+    /// A transfer runs, or waits for an answer: no moment to restart.
+    pub fn busy(&self) -> bool {
+        self.state.transferring() || matches!(self.state, State::Waiting | State::Verifying | State::Pairing)
+    }
+
     /// A new transfer, or none: earlier breaks are over.
     pub fn mend(&mut self) {
         self.routes.iter_mut().for_each(|r| r.severed = false);

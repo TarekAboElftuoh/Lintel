@@ -16,7 +16,7 @@ use lintel_app::fibre::presence::Presence;
 use lintel_app::port::{Command, DeviceId, MockPort, State, UiPort};
 use lintel_app::runtime::{LivePort, paths, shell, store};
 use lintel_app::scene::SharedScene;
-use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings};
+use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings, update};
 use slint::ComponentHandle;
 
 fn sheet(name: &str) -> Sheet {
@@ -33,6 +33,10 @@ fn sheet(name: &str) -> Sheet {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    let from = update::args::UpdateArgs::from_env();
+    if let Some(parent) = from.guard {
+        std::process::exit(update::guard::run(&from, parent));
+    }
     let cli = shell::CliArgs::from_env();
     let app_paths = match paths::AppPaths::detect() {
         Ok(p) => p,
@@ -95,6 +99,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
 
+    let (data_dir, update_paths) = (app_paths.data_dir.clone(), app_paths.clone());
     let port: Rc<RefCell<Box<dyn UiPort>>> = if let Some(wanted) = cli.state.as_deref() {
         let state = State::ALL
             .into_iter()
@@ -116,6 +121,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let model = port.borrow().snapshot();
                 scene.borrow_mut().update(&model, arabic.get());
                 bind::apply(&ui, &model, arabic.get());
+                update::refresh(&ui, model.busy(), arabic.get());
                 mini.sync_from_main(&ui);
                 ui.window().request_redraw();
             }
@@ -146,6 +152,9 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
     callbacks::wire(&ui, &scene, &run);
+    let now = { let port = port.clone(); move || port.borrow().snapshot() };
+    update::wire(&ui, update_paths, from.failed, { let now = now.clone(); move || now().busy() });
+    update::watch(&ui, &data_dir, from.token, now);
 
     ui.global::<AppState>().on_toggle_language({
         let refresh = refresh.clone();
@@ -205,6 +214,8 @@ fn main() -> Result<(), slint::PlatformError> {
     refresh();
     if let Some(name) = cli.sheet.as_deref() {
         ui.global::<AppState>().set_sheet(sheet(name));
+    } else if from.failed {
+        ui.global::<AppState>().set_sheet(Sheet::Receive);
     }
     if let Some(dir) = cli.browse {
         drop::browser::open(&ui, Some(dir));

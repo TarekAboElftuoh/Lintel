@@ -86,6 +86,12 @@ internal fun OfferSheetBody(lang: LintelLang, offer: IncomingOffer, actions: Lin
     }
 }
 
+/** No moment to restart the app. */
+private val RUNNING = setOf(
+    TransferPhase.Pairing, TransferPhase.Waiting, TransferPhase.Active, TransferPhase.Degraded,
+    TransferPhase.Stalled, TransferPhase.Verifying,
+)
+
 @Composable
 internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
     val lang = ui.lang
@@ -100,6 +106,7 @@ internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
     SheetRow(LintelIcons.Language, LintelStrings.get(lang, "lang.title"), hint = LintelStrings.get(lang, "lang.name")) {
         SecondaryButton(LintelStrings.get(lang, "lang.switch"), onClick = actions::toggleLang)
     }
+    UpdateRow(lang, busy = ui.phase in RUNNING)
     // Every paired device can be named and let go, also one that is away.
     ui.peers.filter { it.paired }.forEach { peer ->
         // An armed button must not pass to the next device when one is gone.

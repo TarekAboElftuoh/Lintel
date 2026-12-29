@@ -9,6 +9,10 @@ export enum Screen {
 // `text` has no sheet any more; main.rs still names it.
 export enum Sheet { none, connect, sas, offer, portal, history, receive, text, browse }
 
+// The signed updater (src/update). `failed` also says "you have the latest".
+export enum UpdateStep { idle, checking, found, loading, ready, failed }
+export enum UpdatePress { open, check, file, get, install }
+
 export struct DeviceInfo {
     // Stable identity; commands quote this, never the row index.
     id: string,
@@ -157,6 +161,14 @@ export global AppState {
     in-out property <bool> receive-background: true;
     in-out property <bool> receive-clipboard: false;
     in-out property <bool> receive-skip: true;
+
+    // "Version 1.2.3", then what the updater has to say.
+    in property <string> update-version;
+    in property <string> update-line;
+    in property <UpdateStep> update-step;
+    // The found release lies among the received files: nothing to download.
+    in property <bool> update-local;
+    callback update-press(UpdatePress);
 
     callback history-show(string);
     callback history-again(string);

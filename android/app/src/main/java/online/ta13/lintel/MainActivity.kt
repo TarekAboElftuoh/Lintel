@@ -16,6 +16,7 @@ import online.ta13.lintel.bridge.refreshStorageAccess
 import online.ta13.lintel.share.ShareIntent
 import online.ta13.lintel.share.ShareViewModel
 import online.ta13.lintel.ui.LintelShell
+import online.ta13.lintel.update.Updater
 
 class MainActivity : ComponentActivity() {
     /** Accepted shared items. The read grant lives with this activity. */
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
         // Created here rather than during composition.
         EngineController.get(this)
+        Updater.get(this).tidy()
         // A recreation or a launch from Recents replays an old intent: never consume it.
         val replayed = savedInstanceState != null ||
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
         val engine = EngineController.get(this)
         engine.setForeground(true)
         engine.refreshStorageAccess()
+        Updater.get(this).returned()
     }
 
     override fun onStop() {
