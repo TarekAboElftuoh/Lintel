@@ -148,14 +148,14 @@ class EngineController private constructor(val context: Context) {
     internal fun openSession(peerId: String?): EngineSession? {
         val current = store ?: return null
         val peer = peerId?.let { current.peer(it) ?: return null }
+        io.execute { StorageAccess.dropOldSpools(context) }
         val inbox = StorageAccess.inboxDir(context)
         val priv = current.copyPrivateKey()
-        // Fixed for the engine's life: core refuses `CLIP` with `ERROR(11)` while off.
         val consent = ui.receiveSettings.clipboard
         val config = try {
             JniCodec.config(
                 clipboard = consent, privateKey = priv, publicKey = current.publicKey,
-                peer = peer?.key, name = deviceName(context), inbox = inbox.absolutePath,
+                peer = peer?.key, name = deviceName(context), inbox = inbox.absolutePath, peerAesHw = peer?.aesHw == true,
             )
         } finally { priv.fill(0) }
         val native = NativeBridge.start(config) ?: return null

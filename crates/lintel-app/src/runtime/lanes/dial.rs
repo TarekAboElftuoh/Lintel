@@ -3,7 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 
-use lintel_core::connect::{dial_ik, went_silent, with_deadline};
+use lintel_core::connect::{dial_ik_with_suite, went_silent, with_deadline};
 use lintel_core::net;
 use lintel_core::wire::PeerPath;
 use lintel_crypto::Secret;
@@ -69,16 +69,19 @@ impl RuntimeActor {
         let guess = !self.ctx.mode.lock().is_ok_and(|m| m.is_open());
         for job in self.lanes.next(&seen, &known, &peers, guess, Instant::now()) {
             let source = iface_for(job.addr.ip()).map(|i| i.ip);
+            let peer_aes = self.store.peer_aes_hw(&job.key);
             let (ctx, link_tx, dialed_tx) = (self.ctx.clone(), self.link_tx.clone(), self.dialed_tx.clone());
             tokio::spawn(async move {
                 let kind = to_transport(job.channel);
+                let id = ctx.identity();
+                let suite = id.suite_for(peer_aes);
                 let connected = match source {
                     Some(src) => with_deadline(net::connect_from(src, job.addr)).await,
                     None => with_deadline(net::connect(job.addr)).await,
                 };
                 let outcome = match connected {
                     Err(_) => Outcome::Unreachable,
-                    Ok(tcp) => match dial_ik(Box::new(tcp), kind, &ctx.keys, job.key, &ctx.identity()).await {
+                    Ok(tcp) => match dial_ik_with_suite(Box::new(tcp), kind, &ctx.keys, job.key, &id, suite).await {
                         Err(e) if went_silent(&e) => Outcome::Silent,
                         Err(_) => Outcome::Refused,
                         Ok(link) => {

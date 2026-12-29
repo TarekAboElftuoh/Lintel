@@ -222,22 +222,18 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
 ## 9. Error codes (`code u16`)
-
 Sent only on authenticated channels (handshake/SAS/AEAD failures close). `file = 0xFFFFFFFF`
-for transfer-wide errors. Per-file: `6, 7, 8, 9, 10` (skipped files also send `ACK(8)`).
-Transfer-fatal: `1-5, 13, 14`. Channel-fatal: `12` (close). Per-item/feature: `11`.
+for transfer-wide errors. Per-file: `6-10` (skipped also sends `ACK(8)`). Fatal: `1-5, 13, 14`;
+channel-fatal: `12` (close); per-item/feature: `11`. Errors never carry paths, names or keys.
 
 | Code | Name | Code | Name |
 |---|---|---|---|
-| 1 / 2 | cancelled by user / declined | 8 / 9 | source changed / digest mismatch, giving up |
-| 3 / 4 | busy / no space | 10 / 11 | file exists, skipped / unsupported |
-| 5 / 6 | storage permission / invalid path or name | 12 / 13 | protocol violation (close) / limit exceeded |
+| 1 / 2 | cancelled / declined | 8 / 9 | source changed / digest mismatch |
+| 3 / 4 | busy / no space | 10 / 11 | file exists (skipped) / unsupported |
+| 5 / 6 | storage permission / invalid path | 12 / 13 | protocol violation (close) / limit exceeded |
 | 7 | disk read or write failed | 14 | timeout |
 
-Unknown codes show as generic failure. Errors never carry paths, names or key material.
-
 ## 10. Local-only rule
-
 Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-link in
 RFC1918, `169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast,
 unspecified (`0.0.0.0`, `::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never

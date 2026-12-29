@@ -123,7 +123,7 @@ impl Scheduler {
     /// or its long quiet would hide a link that died meanwhile.
     pub fn probe(&mut self, now: u64) {
         for lane in self.lanes.values_mut() {
-            if lane.peer_cadence_ns.is_some_and(|c| c > SECOND) {
+            if lane.peer_cadence_ns.is_some_and(|c| c > SECOND) && lane.unanswered().is_none() {
                 lane.asked_at = Some(now);
             }
         }

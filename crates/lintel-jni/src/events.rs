@@ -72,6 +72,7 @@ pub enum Notice {
         path: String,
     },
     FileSaved(u32, u32, bool),
+    PeerAesHw(bool),
 }
 
 struct Writer(Bytes);
@@ -148,6 +149,7 @@ pub fn notice(notice: &Notice) -> Bytes {
             path,
         } => w(20).u32(*transfer).u32(*file).u64(*size).str(path),
         Notice::FileSaved(transfer, file, ok) => w(21).u32(*transfer).u32(*file).u8(u8::from(*ok)),
+        Notice::PeerAesHw(aes) => w(24).u8(u8::from(*aes)),
     }
     .0
 }

@@ -34,14 +34,17 @@ impl Actor {
                 let sender = Sender::new(id, title, sources);
                 self.out.push((None, sender.offer()));
                 self.senders.insert(id, sender);
+                self.sched.probe(self.now());
             }
             Command::Accept(id, conflict) => {
                 self.receiver
                     .accept(id, conflict, &mut self.out, &mut self.events);
+                self.sched.probe(self.now());
             }
             Command::AcceptInto(id, sink) => {
                 self.receiver
                     .accept_into(id, sink, &mut self.out, &mut self.events);
+                self.sched.probe(self.now());
             }
             Command::Decline(id) => self.receiver.decline(id, &mut self.out, &mut self.events),
             Command::Abort(id) => self.abort(id),

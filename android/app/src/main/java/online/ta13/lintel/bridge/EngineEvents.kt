@@ -47,6 +47,7 @@ private fun EngineController.onTransferEvent(session: EngineSession, event: JniE
             pump()
         }
         is JniEvent.PeerPaths -> onPeerPaths(event)
+        is JniEvent.PeerAesHw -> session.peerId?.let { store?.setAesHw(it, event.aesHw) }
         is JniEvent.Clip -> clipboard.apply(session, event)
         is JniEvent.Throughput -> links.throughput(event)
         is JniEvent.Offered -> onOffered(session, event)

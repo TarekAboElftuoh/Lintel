@@ -21,6 +21,7 @@ pub(crate) mod net_watch;
 mod outgoing;
 pub mod pairing;
 pub mod pairing_ops;
+pub mod paths;
 pub mod portal;
 mod prefixed;
 pub mod publish;
@@ -66,14 +67,28 @@ pub struct LivePort {
 
 impl LivePort {
     pub fn start(notify: Arc<dyn Fn() + Send + Sync>) -> Self {
-        let store_path = store::IdentityStore::default_path();
-        let inbox = default_inbox();
-        Self::start_with_paths(store_path, inbox, notify)
+        match paths::AppPaths::detect() {
+            Ok(p) => Self::start_with_app_paths(p, notify),
+            Err(_) => Self::start_with_paths(store::IdentityStore::default_path(), default_inbox(), notify),
+        }
+    }
+
+    pub fn start_with_app_paths(paths: paths::AppPaths, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self::start_inner(paths.vault, paths.inbox, paths.pipe_name, notify)
     }
 
     pub fn start_with_paths(
         store_path: PathBuf,
         inbox: PathBuf,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self::start_inner(store_path, inbox, shell::handoff_pipe_name(), notify)
+    }
+
+    fn start_inner(
+        store_path: PathBuf,
+        inbox: PathBuf,
+        pipe_name: String,
         notify: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -89,16 +104,12 @@ impl LivePort {
                     .build()
                     .expect("tokio runtime");
                 rt.block_on(async move {
-                    tokio::spawn(shell::run_handoff_server(tx_ipc));
+                    tokio::spawn(shell::run_handoff_server_on(tx_ipc, pipe_name));
                     actor::RuntimeActor::run(store_path, inbox, shared_bg, notify, rx).await;
                 });
             })
             .ok();
-        Self {
-            tx,
-            shared,
-            _thread: thread,
-        }
+        Self { tx, shared, _thread: thread }
     }
 }
 

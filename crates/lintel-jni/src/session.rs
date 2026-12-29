@@ -2,15 +2,15 @@
 //! so one that races `stop` fails instead of touching freed state.
 
 use std::fs::File;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use lintel_core::connect::Identity;
+use lintel_core::connect::{Identity, local_caps};
 use lintel_core::leases::LeaseTable;
 use lintel_core::storage::Conflict;
 use lintel_core::{Config, Engine};
 use lintel_crypto::Secret;
 use lintel_crypto::handshake::PairedPeers;
-use lintel_proto::message::caps;
 use tokio::runtime::Runtime;
 use tokio::sync::{Semaphore, mpsc, watch};
 
@@ -75,7 +75,7 @@ fn open(config: &[u8]) -> Option<u64> {
         me: Identity {
             // Fresh per engine: the peer resets its clipboard ids on a new group.
             group_id: *Secret::<16>::random().ok()?.expose(),
-            caps: caps::PATHS | caps::CADENCE,
+            caps: local_caps(),
             name: settings.name,
         },
     };
@@ -93,6 +93,7 @@ fn open(config: &[u8]) -> Option<u64> {
                 engine,
                 remote,
                 paired: Mutex::new(paired),
+                peer_aes_hw: AtomicBool::new(settings.peer_aes_hw),
             };
             (role, Some(events), None)
         }

@@ -49,6 +49,7 @@ object JniCodec {
 
     const val FLAG_CLIPBOARD = 1
     const val FLAG_PAIRING = 4
+    const val FLAG_PEER_AES_HW = 8
 
     private inline fun build(capacity: Int, block: Writer.() -> Unit): ByteArray {
         val w = Writer(capacity)
@@ -70,12 +71,14 @@ object JniCodec {
         name: String,
         inbox: String,
         rate: Long = 0L,
+        peerAesHw: Boolean = false,
     ): ByteArray {
         require(privateKey.size == 32 && publicKey.size == 32)
         require(peer == null || peer.size == 32)
         var flags = 0
         if (clipboard) flags = flags or FLAG_CLIPBOARD
         if (peer == null) flags = flags or FLAG_PAIRING
+        if (peer != null && peerAesHw) flags = flags or FLAG_PEER_AES_HW
         return build(8192) {
             u8(VERSION).u8(flags).raw(privateKey).raw(publicKey)
                 .raw(peer ?: ByteArray(32)).u64(rate).str(name, MAX_NAME).str(inbox)

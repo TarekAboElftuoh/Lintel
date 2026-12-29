@@ -1,13 +1,15 @@
 //! What every task of a session holds, and how a connection gets authenticated.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use lintel_core::connect::{Identity, accept_ik, dial_ik, went_silent, with_deadline};
+use lintel_core::connect::{Identity, accept_ik, dial_ik_with_suite, went_silent, with_deadline};
 use lintel_core::{CoreError, Engine, SecureLink, Transport};
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, StaticKeypair};
 use lintel_proto::TransportChannel;
+use lintel_proto::message::caps;
 use tokio::io::DuplexStream;
 
 use crate::bind::connect_bound;
@@ -31,6 +33,7 @@ pub enum Role {
         engine: Engine,
         remote: [u8; 32],
         paired: Mutex<PairedPeers>,
+        peer_aes_hw: AtomicBool,
     },
     /// No peer yet: connections run first-time pairing.
     Pairing,
@@ -74,16 +77,25 @@ impl Context {
         io: Box<dyn Transport>,
         initiator: bool,
     ) -> Result<Done, CoreError> {
-        let Role::Paired { remote, paired, .. } = &*self.role else {
+        let Role::Paired {
+            remote,
+            paired,
+            peer_aes_hw,
+            ..
+        } = &*self.role
+        else {
             return pairing::sas(self, request, kind, io, initiator).await;
         };
         let Local { keys, me } = &*self.local;
         let link = if initiator {
-            dial_ik(io, kind, keys, *remote, me).await
+            let suite = me.suite_for(peer_aes_hw.load(Relaxed));
+            dial_ik_with_suite(io, kind, keys, *remote, me, suite).await?
         } else {
-            accept_ik(io, kind, keys, paired, &SLOTS, me).await
+            accept_ik(io, kind, keys, paired, &SLOTS, me).await?
         };
-        Ok(Done::Link(Box::new(link?)))
+        let aes = link.peer.caps & caps::AES_HW != 0;
+        peer_aes_hw.store(aes, Relaxed);
+        Ok(Done::Link(Box::new(link)))
     }
 
     /// Hands the link to the engine; `false` if it refused.
@@ -91,8 +103,10 @@ impl Context {
         let Role::Paired { engine, .. } = &*self.role else {
             return false;
         };
+        let aes = link.peer.caps & caps::AES_HW != 0;
         match engine.add_link(link).await {
             Ok(link) => {
+                self.report(Notice::PeerAesHw(aes));
                 self.report(Notice::LinkReady(request, link, host));
                 true
             }

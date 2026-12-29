@@ -143,3 +143,21 @@ async fn a_link_lost_during_a_rest_does_not_stall_the_next_transfer() {
     // Without a probe this waits out the 10 s that a resting peer is allowed.
     assert!(start.elapsed() <= Duration::from_millis(1_500), "{:?}", start.elapsed());
 }
+
+/// Regression: peer sent CADENCE(5000) while local engine is already brisk
+/// (e.g., from another channel joining). Starting a send must still probe.
+#[tokio::test(flavor = "multi_thread")]
+async fn send_probes_slow_cadence_lane_even_when_already_brisk() {
+    let dir = scratch("quiet-brisk-probe");
+    let src = source_tree(&dir, 4 * MIB);
+    let mut rig = rig(&dir).await;
+    // Both sides rest and exchange CADENCE(5000).
+    tokio::time::sleep(REST).await;
+    // Freeze Wi-Fi while its peer_cadence_ns is 5000 ms.
+    rig.wifi.store(true, SeqCst);
+    // Pause/unpause or clip keeps brisk/command path active, then start send.
+    rig.send.send("t1", vec![src.clone()]).await.unwrap();
+    let start = Instant::now();
+    next_progress(&mut rig.sent).await;
+    assert!(start.elapsed() <= Duration::from_millis(1_500), "{:?}", start.elapsed());
+}

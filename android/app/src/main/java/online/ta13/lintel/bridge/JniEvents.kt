@@ -59,12 +59,13 @@ sealed interface JniEvent {
     data class FileReady(val transfer: Int, val file: Int, val size: Long, val path: String) : JniEvent
     data class FileSaved(val transfer: Int, val file: Int, val ok: Boolean) : JniEvent
     data class PeerPaths(val paths: List<PeerPath>) : JniEvent
+    data class PeerAesHw(val aesHw: Boolean) : JniEvent
 
     /** True for events that come from the engine rather than the bridge's own reports. */
     val fromEngine: Boolean
         get() = this !is Listening && this !is SendStarted && this !is RequestFailed && this !is Refused &&
             this !is Closed && this !is Sas && this !is LinkReady && this !is Paired &&
-            this !is FileReady && this !is FileSaved
+            this !is FileReady && this !is FileSaved && this !is PeerAesHw
 
     companion object {
         /** Null for anything truncated, unknown, oversized or followed by extra bytes. */
@@ -119,6 +120,7 @@ sealed interface JniEvent {
             21 -> FileSaved(b.int, b.int, b.u8() != 0)
             22 -> Refused(b.int, b.u8() != 0)
             23 -> decodePeerPaths(b)
+            24 -> PeerAesHw(b.u8() != 0)
             else -> null
         }
 

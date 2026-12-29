@@ -53,6 +53,7 @@ pub const VERSION: u8 = 1;
 pub struct Settings {
     pub clipboard: bool,
     pub auto_accept: bool,
+    pub peer_aes_hw: bool,
     pub keys: StaticKeypair,
     /// `None` on a pairing screen.
     pub peer: Option<[u8; 32]>,
@@ -108,7 +109,7 @@ pub fn settings(bytes: &[u8]) -> Option<Settings> {
         return None;
     }
     let flags = r.u8()?;
-    if flags & !7 != 0 {
+    if flags & !15 != 0 {
         return None;
     }
     let mut private = Zeroizing::new([0u8; 32]);
@@ -130,6 +131,7 @@ pub fn settings(bytes: &[u8]) -> Option<Settings> {
     r.end(Settings {
         clipboard: flags & 1 != 0,
         auto_accept: flags & 2 != 0,
+        peer_aes_hw: flags & 8 != 0,
         keys,
         peer,
         rate_limit: (rate != 0).then_some(rate),

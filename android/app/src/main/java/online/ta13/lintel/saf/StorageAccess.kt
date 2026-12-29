@@ -13,6 +13,7 @@ import android.system.OsConstants
 import androidx.core.content.ContextCompat
 import online.ta13.lintel.share.ShareIntent
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** All Files Access (API 30+) and legacy storage (API 24-29) helpers for the dedicated `Lintel/` folder. */
 object StorageAccess {
@@ -93,22 +94,33 @@ object StorageAccess {
      * there, so that saving is a rename and not a second copy.
      */
     fun inboxDir(context: Context): File {
-        dropOldSpools(context)
         val beside = ensureLintelDir(context)?.let { File(it, SPOOL_NAME) }
             ?.takeIf { (it.mkdir() || it.isDirectory) && !isSymlink(it) }
         return beside ?: File(context.filesDir, "inbox").apply { mkdirs() }
     }
 
-    private var oldSpoolsDropped = false
+    private val oldSpoolsDropped = AtomicBoolean(false)
+    private val SPOOL_DIR_RE = Regex("""^\.spool-[0-9a-fA-F]{16}-[0-9a-fA-F]{16}$""")
 
     /**
-     * The engine only clears the inbox it is given, so whatever a killed process
-     * left in the private one goes here: once, before any session can use it.
+     * Removes leftover `.spool-<16hex>-<16hex>` dirs in app-private `inbox/` off the UI thread,
+     * never following symlinks.
      */
-    private fun dropOldSpools(context: Context) {
-        if (oldSpoolsDropped) return
-        oldSpoolsDropped = true
-        File(context.filesDir, "inbox").listFiles()?.forEach { it.deleteRecursively() }
+    fun dropOldSpools(context: Context) {
+        if (!oldSpoolsDropped.compareAndSet(false, true)) return
+        File(context.filesDir, "inbox").listFiles()?.forEach { entry ->
+            if (SPOOL_DIR_RE.matches(entry.name) && !isSymlink(entry) && entry.isDirectory) {
+                deleteNoFollow(entry)
+            }
+        }
+    }
+
+    private fun deleteNoFollow(file: File) {
+        if (isSymlink(file)) return
+        if (file.isDirectory) {
+            file.listFiles()?.forEach(::deleteNoFollow)
+        }
+        runCatching { file.delete() }
     }
 
     fun isSymlink(file: File): Boolean = try {

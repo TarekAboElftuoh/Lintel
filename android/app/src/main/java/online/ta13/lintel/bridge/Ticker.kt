@@ -10,7 +10,14 @@ class Ticker(private val engine: EngineController) {
     private var dialAt = 0L
     private var scanAt = 0L
     private var bluetoothAt = 0L
+    private var hadOutgoing = false
     var routesDirty = false
+
+    private fun syncOutgoing(now: Long) {
+        val has = engine.outgoing != null
+        if (!has || !hadOutgoing) bluetoothAt = now - 6_000
+        hadOutgoing = has
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -33,7 +40,7 @@ class Ticker(private val engine: EngineController) {
             }
             // Bluetooth is the fallback when no IP link answered a pending send;
             // IP gets 4 s first, also for a send that starts long after the ticker.
-            if (engine.outgoing == null) bluetoothAt = now - 6_000
+            syncOutgoing(now)
             if (elapsed(now, bluetoothAt, 10_000) && engine.outgoing?.request == null &&
                 engine.outgoing != null && !engine.links.isNotEmpty()
             ) {
@@ -67,11 +74,15 @@ class Ticker(private val engine: EngineController) {
             sasAt = now
             dialAt = now
             scanAt = now
+            hadOutgoing = false
             // The first Bluetooth try comes 4 s after the start.
-            bluetoothAt = now - 6_000
+            syncOutgoing(now)
             schedule(now + QUICK_MS)
-        } else if (dueAt - now > period()) {
-            schedule(now + period())
+        } else {
+            syncOutgoing(now)
+            if (dueAt - now > period()) {
+                schedule(now + period())
+            }
         }
     }
 

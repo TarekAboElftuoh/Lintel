@@ -25,6 +25,7 @@ pub struct CliArgs {
     pub send_paths: Vec<PathBuf>,
     pub register_context_menu: bool,
     pub unregister_context_menu: bool,
+    pub smoke_check: bool,
 }
 
 impl CliArgs {
@@ -64,6 +65,7 @@ where
             { out.size = Some((w, h)); }
             else if text == "--register-context-menu" { out.register_context_menu = true; }
             else if text == "--unregister-context-menu" { out.unregister_context_menu = true; }
+            else if text == "--smoke-check" { out.smoke_check = true; }
         } else if collecting_send {
             out.send_paths.push(PathBuf::from(os));
         }
@@ -83,7 +85,9 @@ pub fn handoff_pipe_name() -> String {
 }
 
 /// Forwards `--send` paths to an existing local instance; returns `true` on handoff.
-pub fn try_forward_send(paths: &[PathBuf]) -> bool {
+pub fn try_forward_send(paths: &[PathBuf]) -> bool { try_forward_send_to(paths, &handoff_pipe_name()) }
+
+pub fn try_forward_send_to(paths: &[PathBuf], pipe_name: &str) -> bool {
     if paths.is_empty() { return false; }
     #[cfg(windows)]
     {
@@ -91,22 +95,23 @@ pub fn try_forward_send(paths: &[PathBuf]) -> bool {
         let list: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let Ok(payload) = serde_json::to_vec(&list) else { return false };
         if payload.len() > MAX_IPC_PAYLOAD { return false; }
-        let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(handoff_pipe_name()) else {
+        let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(pipe_name) else {
             return false;
         };
         pipe.write_all(&payload).is_ok() && pipe.flush().is_ok()
     }
     #[cfg(not(windows))]
-    { let _ = paths; false }
+    { let _ = (paths, pipe_name); false }
 }
 
 /// Local-only named-pipe server (`reject_remote_clients`) queueing `--send` paths.
-pub async fn run_handoff_server(tx: mpsc::UnboundedSender<Command>) {
+pub async fn run_handoff_server(tx: mpsc::UnboundedSender<Command>) { run_handoff_server_on(tx, handoff_pipe_name()).await; }
+
+pub async fn run_handoff_server_on(tx: mpsc::UnboundedSender<Command>, name: String) {
     #[cfg(windows)]
     {
         use tokio::io::AsyncReadExt;
         use tokio::net::windows::named_pipe::ServerOptions;
-        let name = handoff_pipe_name();
         let Ok(mut server) = ServerOptions::new()
             .first_pipe_instance(true)
             .reject_remote_clients(true)

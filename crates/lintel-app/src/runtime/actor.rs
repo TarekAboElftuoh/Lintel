@@ -5,10 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lintel_core::connect::Identity;
+use lintel_core::connect::{Identity, local_caps};
 use lintel_core::leases::LeaseTable;
 use lintel_core::Event;
-use lintel_proto::message::caps;
 use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, PairingMode, Secret};
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -96,7 +95,7 @@ impl RuntimeActor {
         let host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Lintel PC".into());
         let ctx = Arc::new(PairingContext {
             keys,
-            identity: Mutex::new(Identity { group_id, caps: caps::PATHS | caps::CADENCE, name: host }),
+            identity: Mutex::new(Identity { group_id, caps: local_caps(), name: host }),
             peers: Arc::new(Mutex::new(paired)), slots: Arc::new(HandshakeSlots::default()),
             mode: Arc::new(Mutex::new(PairingMode::default())), qr_offer: Arc::new(Mutex::new(None)),
             sas_gate: Semaphore::new(1), backoff: Mutex::default(), known_ips: Mutex::default(),

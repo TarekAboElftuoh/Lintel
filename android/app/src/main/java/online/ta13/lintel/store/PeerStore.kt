@@ -17,7 +17,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class StoredPeer(val id: String, val key: ByteArray, val name: String)
+class StoredPeer(val id: String, val key: ByteArray, val name: String, val aesHw: Boolean = false)
 
 /**
  * This device's static key pair and the paired peers, sealed with an Android Keystore
@@ -46,6 +46,16 @@ class PeerStore(context: Context) {
                     peers[id] = StoredPeer(id, key, input.readUTF())
                 }
                 tree = input.readUTF().ifEmpty { null }
+                if (input.available() >= 8 && input.readInt() == EXT_AES_MAGIC) {
+                    val flagCount = input.readInt()
+                    val ids = peers.keys.toList()
+                    for (i in 0 until flagCount) {
+                        val aes = input.readBoolean()
+                        ids.getOrNull(i)?.let { id ->
+                            peers[id]?.let { peers[id] = StoredPeer(it.id, it.key, it.name, aes) }
+                        }
+                    }
+                }
             } finally {
                 plain.fill(0)
             }
@@ -70,10 +80,18 @@ class PeerStore(context: Context) {
         val id = old?.id ?: "p-${System.currentTimeMillis().toString(36)}-${peers.size}"
         peers.remove(id)
         // Paired again: the name it has here may be the user's own.
-        val peer = StoredPeer(id, key.copyOf(), old?.name ?: name.take(MAX_NAME))
+        val peer = StoredPeer(id, key.copyOf(), old?.name ?: name.take(MAX_NAME), old?.aesHw == true)
         peers[id] = peer
         save()
         return peer
+    }
+
+    /** Records whether a paired peer advertised hardware AES-GCM in `HELLO.caps`. */
+    fun setAesHw(id: String, aesHw: Boolean) {
+        val old = peers[id] ?: return
+        if (old.aesHw == aesHw) return
+        peers[id] = StoredPeer(old.id, old.key, old.name, aesHw)
+        save()
     }
 
     /** Null for an unknown device or a blank name. */
@@ -81,7 +99,7 @@ class PeerStore(context: Context) {
         val old = peers[id] ?: return null
         val given = name.trim().take(MAX_NAME).ifEmpty { return null }
         // Replacing a value keeps its place: the order says who was paired last.
-        return StoredPeer(id, old.key, given).also {
+        return StoredPeer(id, old.key, given, old.aesHw).also {
             peers[id] = it
             save()
         }
@@ -98,7 +116,7 @@ class PeerStore(context: Context) {
 
     private fun save() {
         val treeStr = tree.orEmpty()
-        var size = 32 + 32 + 4 + utfBytes(treeStr)
+        var size = 32 + 32 + 4 + utfBytes(treeStr) + 8 + peers.size
         peers.values.forEach { size += utfBytes(it.id) + 32 + utfBytes(it.name) }
         val plain = ByteArray(size)
         val sealed = try {
@@ -113,6 +131,9 @@ class PeerStore(context: Context) {
                     out.writeUTF(it.name)
                 }
                 out.writeUTF(treeStr)
+                out.writeInt(EXT_AES_MAGIC)
+                out.writeInt(peers.size)
+                peers.values.forEach { out.writeBoolean(it.aesHw) }
             }
             check(fixed.written == plain.size)
             seal(plain)
@@ -187,6 +208,7 @@ class PeerStore(context: Context) {
         private const val IV_LEN = 12
         private const val TAG_LEN = 16
         private const val MAX_NAME = 64
+        private const val EXT_AES_MAGIC = 0x41455332
         private val AAD = "Lintel-Identity-v1".toByteArray(Charsets.US_ASCII)
 
         private fun utfBytes(s: String): Int {

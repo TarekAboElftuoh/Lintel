@@ -152,6 +152,7 @@ impl RuntimeActor {
 
     pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<std::net::IpAddr>) {
         let (peer_key, peer_name, channel) = (link.peer_static, link.peer.name.clone(), from_transport(link.reader.kind));
+        let peer_aes = link.peer.caps & lintel_proto::message::caps::AES_HW != 0;
         match origin {
             LinkOrigin::Ik if !self.is_paired(&peer_key) => return,
             LinkOrigin::Ik => self.save_failed |= self.store.upsert_peer(peer_key, peer_name).is_err(),
@@ -167,6 +168,7 @@ impl RuntimeActor {
                 (self.choice, self.selected) = ((self.choice.0.wrapping_add(1), id.encode()), Some(id));
             }
         }
+        self.save_failed |= self.store.set_peer_aes_hw(&peer_key, peer_aes).is_err();
         let engine = self.ensure_engine(peer_key, channel);
         let paths = self.local_peer_paths();
         if !paths.is_empty() { let _ = engine.set_paths(paths).await; }

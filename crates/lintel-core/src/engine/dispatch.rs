@@ -46,7 +46,14 @@ impl Actor {
                     self.events.emit(Event::PeerPaths { paths });
                 }
             }
-            Body::Cadence { max_silence_ms } => self.sched.set_cadence(link, max_silence_ms),
+            Body::Cadence { max_silence_ms } => {
+                self.sched.set_cadence(link, max_silence_ms);
+                if max_silence_ms > 1_000
+                    && (!self.senders.is_empty() || self.receiver.in_progress())
+                {
+                    self.sched.probe(self.now());
+                }
+            }
             Body::Abort { .. } if msg.transfer == 0 => self.abort_all(),
             Body::Clip {
                 total,

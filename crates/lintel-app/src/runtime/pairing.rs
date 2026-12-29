@@ -58,7 +58,7 @@ pub fn build_qr_payload(
     out.push(1); // ver = 1
     out.extend_from_slice(pc_static);
     out.extend_from_slice(psk.expose());
-    out.push(0); // aes_hw = 0
+    out.push(u8::from(lintel_crypto::has_aes_hw())); // aes_hw
     out.push(addrs.len() as u8);
     for ip in addrs {
         match ip {
