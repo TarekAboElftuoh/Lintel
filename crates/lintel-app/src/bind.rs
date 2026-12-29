@@ -1,11 +1,12 @@
 //! `UiModel` to `AppState`. All text is built here, at display time.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::format::{ltr, own, size, speed};
-use crate::port::{Alert, Channel, State, UiModel};
+use crate::port::{Alert, Channel, LiveView, State, UiModel};
 use crate::strings::{fill, tr};
 use crate::{AppState, MainWindow, RouteInfo, Screen, Theme, Tr};
 
@@ -132,11 +133,19 @@ pub fn alert_text(alert: &Alert, arabic: bool) -> (String, String) {
     }
 }
 
+/// What the engine reports. Until its first report nothing is known, so the
+/// window shows an empty stage. Only a `--state=` preview gives `None`.
+fn reported(model: &UiModel) -> Option<Cow<'_, LiveView>> {
+    let starting = || (*model == UiModel::default()).then(|| Cow::Owned(LiveView::default()));
+    model.live.as_ref().map(Cow::Borrowed).or_else(starting)
+}
+
 /// Pushes one snapshot and the language into the window.
 pub fn apply(ui: &MainWindow, model: &UiModel, arabic: bool) {
     ui.global::<Theme>().set_rtl(arabic);
     ui.global::<Tr>().set_arabic(arabic);
-    let peer = if let Some(live) = &model.live {
+    let reported = reported(model);
+    let peer = if let Some(live) = &reported {
         crate::bind_live::apply_live(ui, model, live, arabic);
         live.peer_name.as_str()
     } else {
@@ -144,7 +153,7 @@ pub fn apply(ui: &MainWindow, model: &UiModel, arabic: bool) {
         demo::PEER
     };
     let app = ui.global::<AppState>();
-    let alert = model.live.as_ref().and_then(|live| live.alert.as_ref());
+    let alert = reported.as_ref().and_then(|live| live.alert.as_ref());
     let (head, sub) = alert.map_or_else(
         || headline(model, peer, arabic),
         |alert| alert_text(alert, arabic),
@@ -174,4 +183,19 @@ pub fn apply(ui: &MainWindow, model: &UiModel, arabic: bool) {
     });
     app.set_progress(ratio as f32);
     app.set_routes(rows(routes(model, arabic)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::{MockPort, UiPort};
+
+    #[test]
+    fn a_starting_engine_never_shows_the_preview_devices() {
+        let starting = UiModel::default();
+        assert!(reported(&starting).is_some_and(|live| live.devices.is_empty() && live.tray.is_empty()));
+        for state in State::ALL {
+            assert!(reported(&MockPort::in_state(state).snapshot()).is_none(), "{state:?}");
+        }
+    }
 }
