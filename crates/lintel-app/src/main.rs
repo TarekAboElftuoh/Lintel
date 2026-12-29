@@ -182,7 +182,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let app = ui.global::<AppState>();
             let cur_sheet = app.get_sheet();
             if cur_sheet != last_sheet.get() {
-                last_sheet.set(cur_sheet);
+                if last_sheet.replace(cur_sheet) == Sheet::Receive { update::left(); }
                 run(Command::SheetChanged(cur_sheet));
             }
             let cur_sel = app.get_selected_id();

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,7 @@ internal fun UpdateRow(lang: LintelLang, busy: Boolean) {
     var waits by remember { mutableStateOf(false) }
     // The picker gives no access to a file's neighbours: all three are chosen.
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { updater.picked(it) }
+    DisposableEffect(updater) { onDispose(updater::left) }
     val step = updater.step
     val shown = asked || step != UpdateStep.Idle
     fun press(action: () -> Unit) {

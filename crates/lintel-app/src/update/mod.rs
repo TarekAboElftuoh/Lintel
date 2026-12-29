@@ -41,6 +41,12 @@ pub(crate) enum Step {
     Failed(Fault),
 }
 
+impl Step {
+    fn is_read(&self) -> bool {
+        matches!(self, Self::Found(_) | Self::Failed(_))
+    }
+}
+
 struct Updater {
     ui: slint::Weak<MainWindow>,
     paths: AppPaths,
@@ -209,6 +215,12 @@ pub fn wire(ui: &MainWindow, paths: AppPaths, rolled_back: bool, busy: impl Fn()
             }
         });
     });
+}
+
+/// The sheet was closed: what was found or refused is read, and the next look
+/// starts afresh. Work that runs, and a file that is ready, stay.
+pub fn left() {
+    with(|u| if u.step.is_read() { u.set(Step::Idle); });
 }
 
 /// The same step in the language that is on now. Called with every snapshot.

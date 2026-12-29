@@ -159,6 +159,14 @@ class Updater private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * The sheet was closed: what was found or refused is read, and the next look starts
+     * afresh. Work that runs, and a file that is ready, stay.
+     */
+    fun left() {
+        if (step is UpdateStep.Found || step is UpdateStep.Failed) step = UpdateStep.Idle
+    }
+
     /** Back in the app, maybe from the settings page that gives the permission. */
     fun returned() {
         val ready = step as? UpdateStep.Ready ?: return

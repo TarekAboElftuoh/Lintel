@@ -216,3 +216,13 @@ fn a_press_refused_for_a_transfer_is_explained_until_it_ends() {
     assert_eq!([line(true), line(true)], ["Wait for the transfer to finish"; 2]);
     assert_eq!([line(false), line(true)], ["Asking GitHub"; 2], "over, and not said again by itself");
 }
+
+#[test]
+fn a_closed_sheet_forgets_an_answer_but_no_work() {
+    assert!(Step::Failed(Fault::Missing).is_read() && Step::Failed(Fault::RolledBack).is_read());
+    assert!(!Step::Checking.is_read() && !Step::Loading { version: "2.0.0".into(), percent: 5 }.is_read());
+    let bench = Bench::new("left");
+    let release = from_path(&bench.release("in", "2.0.0", 2_000_000), &gate()).unwrap();
+    let staged = fetch(&release, bench.slots(), &|_| {}).unwrap();
+    assert!(!Step::Ready { version: "2.0.0".into(), staged }.is_read() && Step::Found(release).is_read());
+}
