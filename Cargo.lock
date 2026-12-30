@@ -2951,7 +2951,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
 name = "lintel-app"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "glow",
  "lintel-core",
@@ -2975,7 +2975,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-bench"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "lintel-core",
  "lintel-crypto",
@@ -2988,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "blake3",
  "lintel-crypto",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-crypto"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "argon2",
  "blake2",
@@ -3016,7 +3016,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-jni"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "jni",
  "lintel-core",
@@ -3030,7 +3030,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-portal"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -3051,7 +3051,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-proto"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "subtle",
  "thiserror 2.0.27",
@@ -3061,7 +3061,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-sign"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "lintel-crypto",
  "lintel-update",
@@ -3071,7 +3071,7 @@ dependencies = [
 
 [[package]]
 name = "lintel-update"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "ed25519-dalek",
  "serde",
