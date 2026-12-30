@@ -4,7 +4,6 @@ import android.content.ContentUris
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -29,18 +28,24 @@ internal class ScreenshotSync(private val engine: EngineController) {
         }
     }
 
+    /** Hears of a picture seconds before the media store does; needs access to files. */
+    private val folders = ScreenshotFolders { engine.main.post { observer.onChange(false) } }
+
     /** When the user said yes, or null while it is off. Main thread, as all below but [newest]. */
     private var since: Long? = null
-    private var lastId = 0L
-    private var waiting: Uri? = null
+    /** Both ways lead to the same picture: its name tells. */
+    private var last: String? = null
+    private var waiting: Shot? = null
     private var waitsFrom = 0L
 
     fun setEnabled(at: Long?) {
         if ((at != null) != (since != null)) {
             if (at != null) {
                 resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+                folders.watch()
             } else {
                 resolver.unregisterContentObserver(observer)
+                folders.stop()
             }
         }
         since = at
@@ -50,11 +55,12 @@ internal class ScreenshotSync(private val engine: EngineController) {
     private fun search() {
         val from = since ?: return
         worker.execute {
-            val found = newest(maxOf(from, System.currentTimeMillis() - RECENT_MS)) ?: return@execute
+            val oldest = maxOf(from, System.currentTimeMillis() - RECENT_MS)
+            val found = folders.newest(oldest) ?: newest(oldest) ?: return@execute
             engine.main.post {
-                if (since == null || found.first <= lastId) return@post
-                lastId = found.first
-                waiting = found.second
+                if (since == null || found.name == last) return@post
+                last = found.name
+                waiting = found
                 waitsFrom = SystemClock.elapsedRealtime()
                 offer()
             }
@@ -63,7 +69,7 @@ internal class ScreenshotSync(private val engine: EngineController) {
 
     /** Sends what waits, once a device is connected. */
     fun offer() {
-        val uri = waiting ?: return
+        val shot = waiting ?: return
         if (SystemClock.elapsedRealtime() - waitsFrom > RECENT_MS) {
             waiting = null
             return
@@ -72,7 +78,7 @@ internal class ScreenshotSync(private val engine: EngineController) {
         if (engine.paired?.clipboard != true || !engine.links.hasIpLink()) return
         waiting = null
         worker.execute {
-            val png = png(uri) ?: return@execute
+            val png = png(shot) ?: return@execute
             engine.main.post {
                 // `command` wipes its own copy. The consent may have ended meanwhile.
                 if (since != null) engine.paired?.takeIf { it.clipboard }?.command(JniCodec.clip(PNG, png))
@@ -81,17 +87,19 @@ internal class ScreenshotSync(private val engine: EngineController) {
         }
     }
 
-    /** Id and address of the last finished screenshot, made after [from]. */
-    private fun newest(from: Long): Pair<Long, Uri>? = try {
+    /** The last finished screenshot that the media store lists, made after [from]. */
+    private fun newest(from: Long): Shot? = try {
         val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val place = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.MediaColumns.RELATIVE_PATH else DATA
         val done = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) " AND ${MediaStore.MediaColumns.IS_PENDING} = 0" else ""
-        val columns = arrayOf(MediaStore.MediaColumns._ID, place)
+        val columns = arrayOf(MediaStore.MediaColumns._ID, place, MediaStore.MediaColumns.DISPLAY_NAME)
         val order = "${MediaStore.MediaColumns._ID} DESC"
         resolver.query(images, columns, "${MediaStore.MediaColumns.DATE_ADDED} >= ?$done", arrayOf("${from / 1000}"), order)?.use { rows ->
-            var found: Pair<Long, Uri>? = null
+            var found: Shot? = null
             while (found == null && rows.moveToNext()) {
-                if (isScreenshot(rows.getString(1))) found = rows.getLong(0).let { it to ContentUris.withAppendedId(images, it) }
+                if (!isScreenshot(rows.getString(1))) continue
+                val uri = ContentUris.withAppendedId(images, rows.getLong(0))
+                found = Shot(rows.getString(2)) { resolver.openInputStream(uri)?.use { it.readBytes() } }
             }
             found
         }
@@ -101,8 +109,8 @@ internal class ScreenshotSync(private val engine: EngineController) {
     }
 
     /** As it is if it is a PNG already; else made into one without loss. */
-    private fun png(uri: Uri): ByteArray? = try {
-        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+    private fun png(shot: Shot): ByteArray? = try {
+        val bytes = shot.read() ?: return null
         when {
             bytes.size <= MAX_BYTES && isPng(bytes) -> bytes
             else -> BitmapFactory.Options().run {

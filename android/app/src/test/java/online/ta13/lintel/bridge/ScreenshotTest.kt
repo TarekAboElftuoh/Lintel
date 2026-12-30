@@ -22,4 +22,28 @@ class ScreenshotTest {
         assertFalse(ScreenshotSync.isPng(head))
         assertFalse(ScreenshotSync.isPng(byteArrayOf(-1, -40, -1, 0, 0, 0, 0, 0, 0)))
     }
+
+    @Test
+    fun aPictureBehindItsPreviewIsKnownByItsLaterName() {
+        val name = "Screenshot_2026-12-30_b7.jpg"
+        assertTrue(ScreenshotFolders.isPicture(".pending-1799248407-$name") && ScreenshotFolders.isPicture(name))
+        org.junit.Assert.assertEquals(name, ScreenshotFolders.finalName(".pending-1799248407-$name"))
+        assertFalse(ScreenshotFolders.isPicture(".trashed-1799248407-$name"))
+        assertFalse(ScreenshotFolders.isPicture("a.mp4"))
+    }
+
+    @Test
+    fun aHalfWrittenPictureWaits() {
+        val file = java.io.File.createTempFile("shot", ".jpg")
+        try {
+            file.writeBytes(ByteArray(50) + byteArrayOf(-1, 0xD9.toByte()))
+            assertTrue(ScreenshotFolders.isWhole(file))
+            file.writeBytes(ByteArray(50))
+            assertFalse(ScreenshotFolders.isWhole(file))
+            file.writeBytes(ByteArray(50) + "IEND".toByteArray() + ByteArray(4))
+            assertTrue(ScreenshotFolders.isWhole(file))
+        } finally {
+            file.delete()
+        }
+    }
 }
