@@ -235,7 +235,6 @@ channel-fatal: `12` (close); per-item/feature: `11`. Errors never carry paths, n
 
 ## 10. Local-only rule
 Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-link in RFC1918,
-`169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast, unspecified
-(`0.0.0.0`, `::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never listen on `0.0.0.0`
-or `[::]`. No DNS except mDNS (rotating random id + port, no names/MACs). The first 8 bytes of a
-beacon id are the same on all adapters of one device.
+`169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast, unspecified (`0.0.0.0`,
+`::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never listen on `0.0.0.0` or `[::]`. No DNS
+except mDNS (rotating random id + port, no names/MACs). Bytes 0-7 of the id name the device.
