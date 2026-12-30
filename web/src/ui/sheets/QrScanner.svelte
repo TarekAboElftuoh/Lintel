@@ -6,15 +6,18 @@
   let {
     onCode,
     onFallbackCode,
+    acceptRaw = false,
   }: {
     onCode: (code: string) => void;
     onFallbackCode: () => void;
+    acceptRaw?: boolean;
   } = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
   let errorKey = $state<string | null>(null);
 
   function extractCode(raw: string): string | null {
+    if (acceptRaw && (raw.startsWith('L1O:') || raw.startsWith('L1A:'))) return raw.trim();
     const hash = /[#?&]r=(\d{6})\b/.exec(raw);
     if (hash) return hash[1]!;
     const plain = /^\s*(\d{3})[\s-]?(\d{3})\s*$/.exec(raw);

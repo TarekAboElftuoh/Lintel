@@ -10,6 +10,7 @@ import {
 } from '../proto/messages';
 import { blake3Hash, ctEqual, fileRootFromLeaves } from '../proto/blake3';
 import { checkQuota, openReceiveSink, type ReceiveSink } from '../storage/sink';
+import type { QueuedFile } from '../storage/files';
 import type { LintelLink } from './link';
 
 const RECV_WINDOW = 8 * 1024 * 1024;
@@ -159,13 +160,13 @@ export class TransferEngine {
     await link.sendFrame(accept ? encodeAccept(o.transferId, conflict) : encodeDecline(o.transferId, 2));
   }
 
-  async sendFiles(link: LintelLink, peerName: string, files: File[]): Promise<void> {
-    const totalBytes = files.reduce((s, f) => s + f.size, 0);
+  async sendFiles(link: LintelLink, peerName: string, items: QueuedFile[]): Promise<void> {
+    const totalBytes = items.reduce((s, it) => s + it.file.size, 0);
     const transferId = this.nextTransferId++;
     this.cancelled = false; this.creditGranted = 0; this.creditUsed = 0;
     store.receiving = false; store.activePeerName = peerName; store.progress = 0; store.phase = 'waiting';
 
-    await link.sendFrame(encodeOffer(transferId, files.length, BigInt(totalBytes), files[0]!.name));
+    await link.sendFrame(encodeOffer(transferId, items.length, BigInt(totalBytes), items[0]!.relPath));
     const accepted = await new Promise<boolean>((r) => { this.offerWaiter = r; });
     if (!accepted) { store.phase = 'idle'; return; }
 
@@ -173,9 +174,9 @@ export class TransferEngine {
     const startMs = performance.now();
     let sentTotal = 0;
 
-    for (let idx = 0; idx < files.length; idx++) {
-      const file = files[idx]!;
-      await link.sendFrame(encodeManifestEntry(transferId, idx, file.name, BigInt(file.size), BigInt(file.lastModified)));
+    for (let idx = 0; idx < items.length; idx++) {
+      const { file, relPath } = items[idx]!;
+      await link.sendFrame(encodeManifestEntry(transferId, idx, relPath, BigInt(file.size), BigInt(file.lastModified)));
       const leaves: Uint8Array[] = [];
 
       for (let leafStart = 0; leafStart < file.size; leafStart += LEAF_SIZE) {
@@ -206,20 +207,24 @@ export class TransferEngine {
     store.progress = 1;
     store.phase = 'done';
     store.endNote = fill(store.lang, 'dock.end', { size: formatBytes(totalBytes) });
-    store.pushHistory({ title: files[0]!.name, peerName, bytes: totalBytes, received: false, more: files.length - 1 });
+    store.pushHistory({ title: items[0]!.relPath, peerName, bytes: totalBytes, received: false, more: items.length - 1 });
     store.tray = [];
     store.ripple();
   }
 
-  async sendClipboard(link: LintelLink): Promise<void> {
-    const text = await navigator.clipboard.readText();
+  async sendText(link: LintelLink, text: string): Promise<void> {
     if (!text) return;
     const bytes = new TextEncoder().encode(text).slice(0, 1024 * 1024);
     const id = this.nextClipId++;
     for (let off = 0; off < bytes.length; off += MAX_BODY - 5) {
       await link.sendFrame(encodeClip(id, BigInt(off), bytes.length, CLIP_KIND.TEXT, bytes.subarray(off, Math.min(off + MAX_BODY - 5, bytes.length))));
     }
-    store.showToast(tr(store.lang, 'receive.clipboard'));
+    store.showToast(tr(store.lang, 'web.text.sent'));
+  }
+
+  async sendClipboard(link: LintelLink): Promise<void> {
+    const text = await navigator.clipboard.readText();
+    if (text) await this.sendText(link, text);
   }
 
   async cancel(link: LintelLink | null): Promise<void> {

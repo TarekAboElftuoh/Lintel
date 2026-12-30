@@ -4,9 +4,13 @@
   import { tr } from '../i18n/strings';
   import { ltr } from '../i18n/bidi';
   import Icon from './Icon.svelte';
+  import DevicePill from './DevicePill.svelte';
+
+  let { onRenameSelf }: { onRenameSelf: (name: string) => void } = $props();
 
   let more = $derived(Math.max(0, store.peers.length - 3));
-  let hasNearby = $derived(store.nearby.length > 0);
+  let nearbyCount = $derived(store.nearby.length);
+  let hasNearby = $derived(nearbyCount > 0);
 </script>
 
 <header class="topbar">
@@ -20,7 +24,7 @@
     >
       <Icon name="connect" size={18} />
       <span class="label">
-        {tr(store.lang, 'nav.connect')}{#if more > 0}{' '}{ltr(`+${more}`)}{/if}
+        {tr(store.lang, 'nav.connect')}{#if nearbyCount > 0}{' '}{ltr(`(${nearbyCount})`)}{:else if more > 0}{' '}{ltr(`+${more}`)}{/if}
       </span>
     </button>
     <button
@@ -49,14 +53,26 @@
   </div>
 
   <div class="end">
+    <div class="desk-pill">
+      <DevicePill onRename={onRenameSelf} />
+    </div>
+    <button
+      type="button"
+      class="qbtn lang-btn"
+      title={tr(store.lang, 'lang.title')}
+      aria-label={tr(store.lang, 'lang.title')}
+      onclick={() => store.setLang(store.lang === 'en' ? 'ar' : 'en')}
+    >
+      <span class="numeric" dir="ltr">{store.lang === 'en' ? 'AR' : 'EN'}</span>
+    </button>
     <button
       type="button"
       class="qbtn icon-only"
-      title={tr(store.lang, 'web.about.title')}
-      aria-label={tr(store.lang, 'web.about.title')}
-      onclick={() => (store.sheet = 'about')}
+      title={tr(store.lang, 'web.help.tip')}
+      aria-label={tr(store.lang, 'web.help.tip')}
+      onclick={() => (store.sheet = 'onboarding')}
     >
-      <Icon name="info" size={18} />
+      <Icon name="help" size={18} />
     </button>
   </div>
 </header>
@@ -65,11 +81,11 @@
   .topbar {
     position: relative;
     z-index: 2;
-    height: var(--bar);
+    min-height: calc(var(--bar) + 8px);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 var(--space-xs);
+    padding: 4px var(--space-s);
     flex: none;
   }
   .nav, .end {
@@ -91,16 +107,11 @@
     font-size: 13px;
     transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
   }
-  .qbtn.icon-only {
-    padding: 0;
-  }
-  .qbtn:hover {
-    color: var(--text);
-    background: var(--well);
-  }
-  .qbtn.accent {
-    color: var(--main);
-  }
+  .qbtn.icon-only { padding: 0; }
+  .qbtn.lang-btn { padding: 0 8px; font-size: 12px; }
+  .qbtn:hover { color: var(--text); background: var(--well); }
+  .qbtn.accent { color: var(--main); }
+  .desk-pill { display: inline-flex; margin-inline-end: 4px; }
   .lockup {
     position: absolute;
     left: 50%;
@@ -112,23 +123,21 @@
     color: var(--text);
     pointer-events: none;
   }
-  @media (max-width: 560px) {
-    .label {
-      display: none;
-    }
+  @media (max-width: 720px) {
+    .desk-pill { display: none; }
   }
-  @media (max-width: 380px) {
-    .topbar {
-      padding: 0;
-    }
-    .nav, .end {
-      gap: 0;
-    }
+  @media (max-width: 560px) {
+    .label { display: none; }
+  }
+  @media (max-width: 400px) {
+    .topbar { padding: 2px 0; }
+    .nav, .end { gap: 0; }
     .lockup {
       position: static;
       transform: none;
       flex: 1;
       justify-content: center;
+      font-size: 14px;
     }
   }
 </style>

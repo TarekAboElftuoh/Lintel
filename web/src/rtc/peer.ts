@@ -1,4 +1,4 @@
-/** WebRTC PeerConnection with 16 KiB SCTP chunking, backpressure, and LAN/WAN/Relay detection. */
+/** WebRTC PeerConnection with 16 KiB SCTP chunking, backpressure, offline host-only mode, and lane detection. */
 import type { LaneKind } from '../state/app.svelte';
 import { fetchIceServers } from './signal';
 
@@ -27,15 +27,16 @@ export class RtcPeer {
     public readonly initiator: boolean,
     private readonly turnEnabled: boolean,
     private readonly cb: RtcPeerCallbacks,
+    private readonly offlineOnly = false,
   ) {}
 
-  async start(): Promise<void> {
-    const iceServers = await fetchIceServers(this.turnEnabled);
+  async start(skipAutoOffer = false): Promise<void> {
+    const iceServers = this.offlineOnly ? [] : await fetchIceServers(this.turnEnabled);
     const pc = new RTCPeerConnection({ iceServers });
     this.pc = pc;
 
     pc.onicecandidate = (e) => {
-      if (e.candidate) this.cb.onSignalIce(e.candidate.toJSON());
+      if (e.candidate && !this.offlineOnly) this.cb.onSignalIce(e.candidate.toJSON());
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') this.detectLane();
@@ -47,14 +48,54 @@ export class RtcPeer {
     if (this.initiator) {
       const dc = pc.createDataChannel('lintel-v2', { ordered: true });
       this.attachChannel(dc);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      this.cb.onSignalSdp(offer);
+      if (!skipAutoOffer) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        this.cb.onSignalSdp(offer);
+      }
     } else {
       pc.ondatachannel = (e) => {
         if (e.channel.label === 'lintel-v2') this.attachChannel(e.channel);
       };
     }
+  }
+
+  private waitIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<void> {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        window.clearTimeout(timer);
+        pc.removeEventListener('icegatheringstatechange', onChange);
+        resolve();
+      };
+      const onChange = () => {
+        if (pc.iceGatheringState === 'complete') done();
+      };
+      const timer = window.setTimeout(done, timeoutMs);
+      pc.addEventListener('icegatheringstatechange', onChange);
+    });
+  }
+
+  /** Creates a local-host-only SDP offer with gathered ICE candidates (0 KB internet). */
+  async createGatheredOffer(): Promise<RTCSessionDescriptionInit> {
+    if (!this.pc) await this.start(true);
+    const pc = this.pc!;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await this.waitIceGathering(pc);
+    return pc.localDescription!.toJSON();
+  }
+
+  /** Accepts an offline offer and returns a gathered host-only SDP answer. */
+  async acceptGatheredOffer(offer: RTCSessionDescriptionInit): Promise<RTCSessionDescriptionInit> {
+    if (!this.pc) await this.start(true);
+    const pc = this.pc!;
+    await pc.setRemoteDescription(new RTCSessionDescription(offer));
+    this.remoteSet = true;
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await this.waitIceGathering(pc);
+    return pc.localDescription!.toJSON();
   }
 
   private attachChannel(dc: RTCDataChannel): void {
@@ -114,6 +155,10 @@ export class RtcPeer {
   }
 
   async detectLane(): Promise<void> {
+    if (this.offlineOnly) {
+      this.cb.onLane('lan');
+      return;
+    }
     if (!this.pc) return;
     try {
       const stats = await this.pc.getStats();

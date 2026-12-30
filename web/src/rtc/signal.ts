@@ -9,6 +9,7 @@ export type SignalEvent =
   | { type: 'roster'; selfId: string; peers: RemotePeerMeta[] }
   | { type: 'room-joined'; selfId: string; peers: RemotePeerMeta[]; initiator: boolean }
   | { type: 'peer-joined'; peer: RemotePeerMeta }
+  | { type: 'peer-updated'; peer: RemotePeerMeta }
   | { type: 'peer-left'; id: string }
   | { type: 'sdp'; from: string; fromName: string; fromKind: RemotePeerMeta['kind']; sdp: RTCSessionDescriptionInit }
   | { type: 'ice'; from: string; candidate: RTCIceCandidateInit };

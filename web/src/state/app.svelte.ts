@@ -1,7 +1,8 @@
 import type { Lang } from '../i18n/strings';
 import type { ScreenPhase } from '../fibre/tone';
+import type { QueuedFile } from '../storage/files';
 
-export type SheetKind = 'none' | 'connect' | 'sas' | 'offer' | 'settings' | 'history' | 'device' | 'about';
+export type SheetKind = 'none' | 'connect' | 'sas' | 'offer' | 'settings' | 'history' | 'device' | 'about' | 'onboarding' | 'text';
 export type LaneKind = 'lan' | 'wan' | 'relay';
 export type ConflictPolicy = 1 | 2 | 3; // 1 keep both, 2 skip, 3 replace
 
@@ -18,6 +19,7 @@ export interface TrayItem {
   id: string;
   file: File;
   name: string;
+  relPath: string;
   size: number;
   kind: 'file' | 'photo' | 'movie';
 }
@@ -52,14 +54,33 @@ export interface OfferState {
 }
 
 export const RELEASES_URL = 'https://github.com/TarekAboElftuoh/Lintel/releases/latest';
+export const ONBOARDING_KEY = 'lintel_onboarding_v1';
 
-function detectDeviceName(): string {
+export function detectDeviceName(): string {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  if (/Android/i.test(ua)) return 'Android Browser';
-  if (/iPhone|iPad/i.test(ua)) return 'iOS Browser';
-  if (/Windows/i.test(ua)) return 'Windows Browser';
-  if (/Mac/i.test(ua)) return 'Mac Browser';
-  return 'Web Browser';
+  const os = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPad/i.test(ua)
+      ? 'iOS'
+      : /Windows/i.test(ua)
+        ? 'Windows'
+        : /Mac/i.test(ua)
+          ? 'macOS'
+          : /Linux/i.test(ua)
+            ? 'Linux'
+            : 'Device';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /OPR\//i.test(ua)
+      ? 'Opera'
+      : /Firefox\//i.test(ua)
+        ? 'Firefox'
+        : /Chrome\//i.test(ua)
+          ? 'Chrome'
+          : /Safari\//i.test(ua)
+            ? 'Safari'
+            : 'Browser';
+  return `${os} · ${browser}`;
 }
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -94,6 +115,7 @@ export class LintelStore {
   skipExisting = $state<boolean>(loadJson('lintel.skipExisting', false));
   clipboardSync = $state<boolean>(loadJson('lintel.clipboardSync', false));
   turnFallback = $state<boolean>(loadJson('lintel.turnFallback', false));
+  saveDirName = $state<string>('');
 
   peers = $state<PeerInfo[]>([]);
   nearby = $state<PeerInfo[]>([]);
@@ -107,17 +129,9 @@ export class LintelStore {
   roomExpiresAt = $state(0);
   toast = $state('');
 
-  get rtl(): boolean {
-    return this.lang === 'ar';
-  }
-
-  get selectedPeer(): PeerInfo | null {
-    return this.peers.find((p) => p.id === this.selectedPeerId) ?? this.peers[0] ?? null;
-  }
-
-  get trayBytes(): number {
-    return this.tray.reduce((sum, item) => sum + item.size, 0);
-  }
+  get rtl(): boolean { return this.lang === 'ar'; }
+  get selectedPeer(): PeerInfo | null { return this.peers.find((p) => p.id === this.selectedPeerId) ?? this.peers[0] ?? null; }
+  get trayBytes(): number { return this.tray.reduce((sum, item) => sum + item.size, 0); }
 
   setLang(next: Lang): void {
     this.lang = next;
@@ -136,21 +150,31 @@ export class LintelStore {
     this.save('lintel.turnFallback', this.turnFallback);
   }
 
-  addFiles(files: FileList | File[]): void {
-    const arr = Array.from(files);
-    const items: TrayItem[] = arr.map((file, idx) => ({
-      id: `${Date.now()}-${idx}-${file.name}`,
+  shouldShowOnboarding(): boolean {
+    try { return localStorage.getItem(ONBOARDING_KEY) !== '1'; } catch { return false; }
+  }
+
+  markOnboardingSeen(): void {
+    try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch { /* ignore */ }
+  }
+
+  addQueuedFiles(entries: QueuedFile[]): void {
+    const items: TrayItem[] = entries.map(({ file, relPath }, idx) => ({
+      id: `${Date.now()}-${idx}-${relPath}`,
       file,
       name: file.name,
+      relPath: relPath || file.name,
       size: file.size,
       kind: file.type.startsWith('image/') ? 'photo' : file.type.startsWith('video/') ? 'movie' : 'file',
     }));
     this.tray = [...this.tray, ...items];
   }
 
-  removeTray(id: string): void {
-    this.tray = this.tray.filter((item) => item.id !== id);
+  addFiles(files: FileList | File[]): void {
+    this.addQueuedFiles(Array.from(files).map((file) => ({ file, relPath: file.name })));
   }
+
+  removeTray(id: string): void { this.tray = this.tray.filter((item) => item.id !== id); }
 
   pushHistory(entry: Omit<HistoryItem, 'id' | 'at'>): void {
     const item: HistoryItem = { ...entry, id: crypto.randomUUID(), at: Date.now() };
@@ -158,28 +182,16 @@ export class LintelStore {
     this.save('lintel.history', this.history);
   }
 
-  clearHistory(): void {
-    this.history = [];
-    this.save('lintel.history', []);
-  }
-
-  ripple(): void {
-    this.waves = [this.waves[0] + 1, this.waves[1] + 1, this.waves[2] + 1, this.waves[3] + 1];
-  }
+  clearHistory(): void { this.history = []; this.save('lintel.history', []); }
+  ripple(): void { this.waves = [this.waves[0] + 1, this.waves[1] + 1, this.waves[2] + 1, this.waves[3] + 1]; }
 
   showToast(msg: string): void {
     this.toast = msg;
-    window.setTimeout(() => {
-      if (this.toast === msg) this.toast = '';
-    }, 2800);
+    window.setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 2800);
   }
 
   private save(key: string, val: unknown): void {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch {
-      // Ignore private-mode storage errors.
-    }
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* ignore */ }
   }
 }
 

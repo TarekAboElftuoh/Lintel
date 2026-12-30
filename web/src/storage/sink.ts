@@ -1,4 +1,4 @@
-/** Two-tier multi-GB disk sink: Tier 1 File System Access API, Tier 2 OPFS streaming fallback. */
+/** Two-tier multi-GB disk sink: Tier 1 Directory / File System Access API, Tier 2 OPFS streaming. */
 
 interface WritableLike {
   write(data: Uint8Array): Promise<void>;
@@ -12,9 +12,32 @@ export interface ReceiveSink {
   abort(): Promise<void>;
 }
 
+let chosenDir: FileSystemDirectoryHandle | null = null;
+
+export function hasDirectoryPicker(): boolean {
+  return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+}
+
+export async function pickSaveDirectory(): Promise<string | null> {
+  const picker = (window as unknown as {
+    showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+  }).showDirectoryPicker;
+  if (!picker) return null;
+  try {
+    chosenDir = await picker({ mode: 'readwrite' });
+    return chosenDir.name;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeSegment(seg: string): string {
+  return seg.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^\.+$/, '_').slice(0, 180) || 'item';
+}
+
 function sanitizeFilename(name: string): string {
   const leaf = name.split('/').pop() ?? 'lintel-file';
-  return leaf.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 200) || 'lintel-file';
+  return sanitizeSegment(leaf);
 }
 
 export async function checkQuota(requiredBytes: number): Promise<boolean> {
@@ -30,8 +53,33 @@ export async function checkQuota(requiredBytes: number): Promise<boolean> {
   return true;
 }
 
+async function openInChosenDir(relPath: string): Promise<ReceiveSink | null> {
+  if (!chosenDir) return null;
+  try {
+    const parts = relPath.split('/').filter(Boolean).map(sanitizeSegment);
+    const leaf = parts.pop() || 'lintel-file';
+    let dir = chosenDir;
+    for (const seg of parts) {
+      dir = await dir.getDirectoryHandle(seg, { create: true });
+    }
+    const fh = await dir.getFileHandle(leaf, { create: true });
+    const writable = await (fh as unknown as { createWritable?: () => Promise<WritableLike> }).createWritable?.();
+    if (!writable) return null;
+    return {
+      writeChunk: (chunk) => writable.write(chunk),
+      commit: () => writable.close(),
+      abort: () => writable.abort(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Opens a streaming disk sink for a received file (bounded RAM). */
 export async function openReceiveSink(filename: string, size: number): Promise<ReceiveSink> {
+  const dirSink = await openInChosenDir(filename);
+  if (dirSink) return dirSink;
+
   const safeName = sanitizeFilename(filename);
 
   // Tier 1: File System Access API (Chromium desktop/Android)
@@ -67,9 +115,7 @@ export async function openReceiveSink(filename: string, size: number): Promise<R
             await writable.close();
             const file = await fileHandle.getFile();
             triggerDownload(file, safeName);
-            window.setTimeout(() => {
-              root.removeEntry(tempName).catch(() => {});
-            }, 30_000);
+            window.setTimeout(() => { root.removeEntry(tempName).catch(() => {}); }, 30_000);
           },
           async abort() {
             await writable.abort().catch(() => {});
@@ -77,7 +123,6 @@ export async function openReceiveSink(filename: string, size: number): Promise<R
           },
         };
       }
-      // Tier 2b: Dedicated Worker createSyncAccessHandle (Safari / iOS Safari OPFS).
       const workerSink = await openOpfsWorkerSink(root, tempName, safeName);
       if (workerSink) return workerSink;
     } catch {
@@ -85,7 +130,6 @@ export async function openReceiveSink(filename: string, size: number): Promise<R
     }
   }
 
-  // Last resort for environments without File System Access or OPFS writable streams.
   const parts: BlobPart[] = [];
   return {
     async writeChunk(chunk) {

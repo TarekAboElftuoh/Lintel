@@ -13,6 +13,7 @@ export interface PeerMeta {
 type SignalMessage =
   | { type: 'sdp'; to: string; sdp: unknown }
   | { type: 'ice'; to: string; candidate: unknown }
+  | { type: 'rename'; name: unknown }
   | { type: 'ping' };
 
 function safeClose(ws: WebSocket, code = 1000, reason = ''): void {
@@ -80,6 +81,22 @@ export class RadarDO extends DurableObject {
     }
     const sender = ws.deserializeAttachment() as PeerMeta | null;
     if (!sender) return;
+
+    if (parsed.type === 'rename' && typeof parsed.name === 'string') {
+      const updated: PeerMeta = { ...sender, name: sanitizeName(parsed.name) };
+      ws.serializeAttachment(updated);
+      const notice = JSON.stringify({ type: 'peer-updated', peer: updated });
+      for (const sock of this.ctx.getWebSockets()) {
+        if (sock !== ws) {
+          try {
+            sock.send(notice);
+          } catch {
+            // Ignore broken sockets.
+          }
+        }
+      }
+      return;
+    }
 
     if ((parsed.type === 'sdp' || parsed.type === 'ice') && typeof parsed.to === 'string') {
       const targets = this.ctx.getWebSockets(parsed.to);

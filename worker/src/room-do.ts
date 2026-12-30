@@ -56,9 +56,9 @@ export class RoomDO extends DurableObject {
       safeClose(ws, 1009, 'Payload too large');
       return;
     }
-    let parsed: { type?: string; sdp?: unknown; candidate?: unknown };
+    let parsed: { type?: string; sdp?: unknown; candidate?: unknown; name?: unknown };
     try {
-      parsed = JSON.parse(message) as { type?: string; sdp?: unknown; candidate?: unknown };
+      parsed = JSON.parse(message) as { type?: string; sdp?: unknown; candidate?: unknown; name?: unknown };
     } catch {
       return;
     }
@@ -66,10 +66,19 @@ export class RoomDO extends DurableObject {
       ws.send(JSON.stringify({ type: 'pong' }));
       return;
     }
-    if (parsed.type !== 'sdp' && parsed.type !== 'ice') return;
-
     const sender = ws.deserializeAttachment() as PeerMeta | null;
     if (!sender) return;
+    if (parsed.type === 'rename' && typeof parsed.name === 'string') {
+      const updated: PeerMeta = { ...sender, name: sanitizeName(parsed.name) };
+      ws.serializeAttachment(updated);
+      const notice = JSON.stringify({ type: 'peer-updated', peer: updated });
+      for (const sock of this.ctx.getWebSockets()) {
+        if (sock !== ws) sock.send(notice);
+      }
+      return;
+    }
+    if (parsed.type !== 'sdp' && parsed.type !== 'ice') return;
+
     const out = JSON.stringify({
       type: parsed.type,
       from: sender.id,

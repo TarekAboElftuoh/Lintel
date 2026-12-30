@@ -1,0 +1,10 @@
+{
+  "name": "Lintel",
+  "short_name": "Lintel",
+  "description": "Direct encrypted local-network and P2P file transfer. 0 KB internet on the same Wi-Fi.",
+  "start_url": "/Lintel/",
+  "scope": "/Lintel/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000"
+}

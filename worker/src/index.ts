@@ -1,5 +1,6 @@
 import { corsHeaders, hashLanGroup, isOriginAllowed, ROOM_RE } from './auth';
 import { RadarDO } from './radar-do';
+import { handleLatestRelease } from './release';
 import { RoomDO } from './room-do';
 import { mintTurnCredentials } from './turn';
 
@@ -15,7 +16,7 @@ export interface Env {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = request.headers.get('Origin');
     if (!isOriginAllowed(origin, env.ALLOWED_ORIGINS)) {
       return new Response('Forbidden origin', { status: 403 });
@@ -27,6 +28,10 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'lintel-signal' }, { headers: corsHeaders(origin) });
+    }
+
+    if (url.pathname === '/api/latest-release' && request.method === 'GET') {
+      return handleLatestRelease(corsHeaders(origin), ctx);
     }
 
     if (url.pathname === '/api/turn' && request.method === 'POST') {

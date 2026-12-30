@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { store, type ConflictPolicy } from './state/app.svelte';
+  import { release } from './state/release.svelte';
+  import { tr } from './i18n/strings';
+  import { collectDroppedFiles, fromFileList } from './storage/files';
   import Splash from './ui/Splash.svelte';
   import TopBar from './ui/TopBar.svelte';
   import Stage from './ui/Stage.svelte';
@@ -12,22 +15,38 @@
   import HistorySheet from './ui/sheets/HistorySheet.svelte';
   import DeviceSheet from './ui/sheets/DeviceSheet.svelte';
   import AboutSheet from './ui/sheets/AboutSheet.svelte';
+  import OnboardingSheet from './ui/sheets/OnboardingSheet.svelte';
+  import TextSheet from './ui/sheets/TextSheet.svelte';
   import { WebSessionController } from './rtc/controller';
 
   let fileInput: HTMLInputElement | null = null;
+  let folderInput: HTMLInputElement | null = null;
   let controller: WebSessionController | null = null;
+  let joinedByHash = false;
 
   onMount(() => {
     store.setLang(store.lang);
+    joinedByHash = /r=(\d{6})/.test(window.location.hash);
     controller = new WebSessionController();
     controller.start();
+    release.load();
     return () => controller?.destroy();
   });
 
-  function onDrop(e: DragEvent) {
+  function onSplashDone() {
+    store.splash = false;
+    if (!joinedByHash && store.sheet === 'none' && store.shouldShowOnboarding()) {
+      store.sheet = 'onboarding';
+    }
+  }
+
+  async function onDrop(e: DragEvent) {
     e.preventDefault();
     if (store.phase === 'held') store.phase = 'idle';
-    if (e.dataTransfer?.files?.length) store.addFiles(e.dataTransfer.files);
+    if (e.dataTransfer) {
+      const items = await collectDroppedFiles(e.dataTransfer);
+      if (items.length) store.addQueuedFiles(items);
+    }
   }
 
   function onDragOver(e: DragEvent) {
@@ -38,15 +57,33 @@
   function onDragLeave(e: DragEvent) {
     if (e.relatedTarget === null && store.phase === 'held') store.phase = 'idle';
   }
+
+  function onPaste(e: ClipboardEvent) {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (files.length > 0) {
+      e.preventDefault();
+      store.addQueuedFiles(fromFileList(files));
+      store.showToast(tr(store.lang, 'web.clip.pasted'));
+      return;
+    }
+    const text = e.clipboardData?.getData('text/plain')?.trim();
+    if (text && store.selectedPeer?.connected) {
+      e.preventDefault();
+      controller?.sendText(text);
+    }
+  }
 </script>
 
-<svelte:window ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} />
+<svelte:window ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} onpaste={onPaste} />
 
 <div class="shell">
-  <TopBar />
-  <Stage />
+  <TopBar onRenameSelf={(n) => controller?.renameSelf(n)} />
+  <Stage onRenameSelf={(n) => controller?.renameSelf(n)} />
   <Dock
     onPick={() => fileInput?.click()}
+    onPickFolder={() => folderInput?.click()}
     onSend={() => controller?.sendTray()}
     onPause={() => controller?.togglePause()}
     onCancel={() => controller?.cancelTransfer()}
@@ -54,46 +91,42 @@
   />
 </div>
 
-<input
-  bind:this={fileInput}
-  type="file"
-  multiple
-  hidden
-  onchange={(e) => {
-    const el = e.currentTarget;
-    if (el.files?.length) store.addFiles(el.files);
-    el.value = '';
-  }}
-/>
+<input bind:this={fileInput} type="file" multiple hidden onchange={(e) => {
+  const el = e.currentTarget;
+  if (el.files?.length) store.addQueuedFiles(fromFileList(el.files));
+  el.value = '';
+}} />
+<input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={(e) => {
+  const el = e.currentTarget;
+  if (el.files?.length) store.addQueuedFiles(fromFileList(el.files));
+  el.value = '';
+}} />
 
 {#if store.sheet === 'connect'}
   <ConnectSheet
     onPairNearby={(id) => controller?.connectToPeer(id)}
     onCreateRoom={() => controller?.createRoom()}
     onJoinRoom={(code) => controller?.joinRoom(code)}
+    onCreateOfflineOffer={() => controller!.createOfflineOffer()}
+    onAcceptOfflineOffer={(t) => controller!.acceptOfflineOffer(t)}
+    onApplyOfflineAnswer={(t) => controller!.applyOfflineAnswer(t)}
   />
 {:else if store.sheet === 'sas'}
-  <SasSheet
-    onAnswer={(ok) => controller?.answerSas(ok)}
-    onRename={(id, name) => controller?.renamePeer(id, name)}
-    onUnpair={(id) => controller?.unpairPeer(id)}
-  />
+  <SasSheet onAnswer={(ok) => controller?.answerSas(ok)} onRename={(id, name) => controller?.renamePeer(id, name)} onUnpair={(id) => controller?.unpairPeer(id)} />
 {:else if store.sheet === 'offer'}
   <OfferSheet onAnswer={(ok, conflict: ConflictPolicy) => controller?.answerOffer(ok, conflict)} />
 {:else if store.sheet === 'settings'}
-  <SettingsSheet onUnpair={(id) => controller?.unpairPeer(id)} />
+  <SettingsSheet onUnpair={(id) => controller?.unpairPeer(id)} onRenameSelf={(n) => controller?.renameSelf(n)} />
 {:else if store.sheet === 'history'}
   <HistorySheet />
 {:else if store.sheet === 'device'}
-  <DeviceSheet
-    onSend={() => controller?.sendTray()}
-    onPick={() => fileInput?.click()}
-    onSendClipboard={() => controller?.sendClipboard()}
-    onRename={(id, name) => controller?.renamePeer(id, name)}
-    onUnpair={(id) => controller?.unpairPeer(id)}
-  />
+  <DeviceSheet onSend={() => controller?.sendTray()} onPick={() => fileInput?.click()} onSendClipboard={() => controller?.sendClipboard()} onRename={(id, name) => controller?.renamePeer(id, name)} onUnpair={(id) => controller?.unpairPeer(id)} />
 {:else if store.sheet === 'about'}
   <AboutSheet />
+{:else if store.sheet === 'onboarding'}
+  <OnboardingSheet />
+{:else if store.sheet === 'text'}
+  <TextSheet onSendText={(t) => controller?.sendText(t)} />
 {/if}
 
 {#if store.toast}
@@ -101,29 +134,15 @@
 {/if}
 
 {#if store.splash}
-  <Splash onDone={() => (store.splash = false)} />
+  <Splash onDone={onSplashDone} />
 {/if}
 
 <style>
-  .shell {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-  }
+  .shell { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
   .toast {
-    position: fixed;
-    bottom: 148px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 40;
-    padding: 8px 16px;
-    border-radius: var(--radius-chip);
-    border: 1px solid var(--edge-quiet);
-    background: var(--well);
-    color: var(--main);
-    font-size: 13px;
-    font-weight: 600;
+    position: fixed; bottom: 156px; left: 50%; transform: translateX(-50%); z-index: 40;
+    padding: 8px 16px; border-radius: var(--radius-chip); border: 1px solid var(--edge-quiet);
+    background: var(--well); color: var(--main); font-size: 13px; font-weight: 600;
+    max-width: calc(100vw - 32px); text-align: center;
   }
 </style>

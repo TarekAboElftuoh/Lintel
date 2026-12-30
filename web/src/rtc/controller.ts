@@ -1,4 +1,4 @@
-/** Coordinates signaling (RadarDO/RoomDO), WebRTC peers, Noise/SAS, and TransferEngine. */
+/** Coordinates signaling (RadarDO/RoomDO), offline host-only SDP, WebRTC peers, Noise/SAS, and TransferEngine. */
 import { store, type ConflictPolicy, type LaneKind } from '../state/app.svelte';
 import { formatSas } from '../i18n/bidi';
 import { tr } from '../i18n/strings';
@@ -6,6 +6,7 @@ import { CAPS, CHANNEL_WEBRTC, FrameType } from '../proto/frame';
 import { decodeHello, encodeHello } from '../proto/messages';
 import { generateKeyPair } from '../proto/noise';
 import { defaultSignalBase, type RemotePeerMeta, type SignalEvent, SignalSocket } from './signal';
+import { decodeOfflineSdp, encodeOfflineSdp } from './offline-sdp';
 import { RtcPeer } from './peer';
 import { LintelLink } from './link';
 import { TransferEngine } from './transfer';
@@ -18,6 +19,8 @@ export class WebSessionController {
   private radar: SignalSocket | null = null;
   private room: SignalSocket | null = null;
   private links = new Map<string, LintelLink>();
+  private offlinePeerId: string | null = null;
+  private onHash = () => this.checkRoomHash();
 
   start(): void {
     const kind = /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'phone' : 'laptop';
@@ -28,28 +31,35 @@ export class WebSessionController {
       (online) => (store.signalOnline = online),
     );
     this.radar.connect();
+    this.checkRoomHash();
+    window.addEventListener('hashchange', this.onHash);
+  }
 
-    const hashMatch = /r=(\d{6})/.exec(window.location.hash);
-    if (hashMatch) {
-      history.replaceState(null, '', window.location.pathname);
-      this.joinRoom(hashMatch[1]!);
-    }
+  private checkRoomHash(): void {
+    const m = /r=(\d{6})/.exec(window.location.hash);
+    if (!m) return;
+    history.replaceState(null, '', window.location.pathname);
+    this.joinRoom(m[1]!);
+  }
+
+  renameSelf(raw: string): void {
+    const clean = raw.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 40);
+    if (!clean) return;
+    store.deviceName = clean;
+    store.saveSettings();
+    this.radar?.send({ type: 'rename', name: clean });
+    this.room?.send({ type: 'rename', name: clean });
+    store.showToast(tr(store.lang, 'web.device.saved'));
   }
 
   createRoom(): void {
     const digits = String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0');
-    store.roomCode = digits;
-    store.roomExpiresAt = Date.now() + 120_000;
-    this.openRoomSocket(digits);
+    this.joinRoom(digits);
   }
 
   joinRoom(code: string): void {
     store.roomCode = code;
     store.roomExpiresAt = Date.now() + 120_000;
-    this.openRoomSocket(code);
-  }
-
-  private openRoomSocket(code: string): void {
     this.room?.close();
     const kind = /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'phone' : 'laptop';
     const qs = `id=${encodeURIComponent(this.selfId)}&name=${encodeURIComponent(store.deviceName)}&kind=${kind}`;
@@ -62,6 +72,37 @@ export class WebSessionController {
     store.sheet = 'sas';
   }
 
+  /** Starts a 0-KB offline hotspot pairing as initiator and returns compact L1O: offer token. */
+  async createOfflineOffer(): Promise<string> {
+    if (this.offlinePeerId) this.unpairPeer(this.offlinePeerId);
+    const peerId = `offline-${crypto.randomUUID().slice(0, 8)}`;
+    this.offlinePeerId = peerId;
+    const link = this.startLink(peerId, true, null, true);
+    const desc = await link.peer.createGatheredOffer();
+    return encodeOfflineSdp(desc);
+  }
+
+  /** Joins a 0-KB offline hotspot pairing from an L1O: offer token and returns L1A: answer token. */
+  async acceptOfflineOffer(token: string): Promise<string> {
+    if (this.offlinePeerId) this.unpairPeer(this.offlinePeerId);
+    const offer = decodeOfflineSdp(token);
+    if (offer.type !== 'offer') throw new Error('Expected offer');
+    const peerId = `offline-${crypto.randomUUID().slice(0, 8)}`;
+    this.offlinePeerId = peerId;
+    const link = this.startLink(peerId, false, null, true);
+    const answer = await link.peer.acceptGatheredOffer(offer);
+    return encodeOfflineSdp(answer);
+  }
+
+  /** Completes a 0-KB offline hotspot pairing on the initiator with the L1A: answer token. */
+  async applyOfflineAnswer(token: string): Promise<void> {
+    const answer = decodeOfflineSdp(token);
+    if (answer.type !== 'answer' || !this.offlinePeerId) throw new Error('Expected answer');
+    const link = this.links.get(this.offlinePeerId);
+    if (!link) throw new Error('No pending offline session');
+    await link.peer.handleRemoteSdp(answer);
+  }
+
   private onSignal(ev: SignalEvent, via: SignalSocket): void {
     if (ev.type === 'roster') {
       store.nearby = ev.peers.map((p) => ({ ...p, paired: false, lane: null, connected: false }));
@@ -69,6 +110,9 @@ export class WebSessionController {
       if (!store.nearby.some((p) => p.id === ev.peer.id) && !store.peers.some((p) => p.id === ev.peer.id)) {
         store.nearby = [...store.nearby, { ...ev.peer, paired: false, lane: null, connected: false }];
       }
+    } else if (ev.type === 'peer-updated') {
+      store.nearby = store.nearby.map((p) => (p.id === ev.peer.id ? { ...p, name: ev.peer.name } : p));
+      store.peers = store.peers.map((p) => (p.id === ev.peer.id ? { ...p, name: ev.peer.name } : p));
     } else if (ev.type === 'peer-left') {
       store.nearby = store.nearby.filter((p) => p.id !== ev.id);
     } else if (ev.type === 'room-joined' && ev.initiator && ev.peers[0]) {
@@ -82,10 +126,10 @@ export class WebSessionController {
     }
   }
 
-  private startLink(peerId: string, initiator: boolean, via: SignalSocket): LintelLink {
+  private startLink(peerId: string, initiator: boolean, via: SignalSocket | null, offlineOnly = false): LintelLink {
     const peer = new RtcPeer(peerId, initiator, store.turnFallback, {
-      onSignalSdp: (sdp) => via.send({ type: 'sdp', to: peerId, sdp }),
-      onSignalIce: (candidate) => via.send({ type: 'ice', to: peerId, candidate }),
+      onSignalSdp: (sdp) => via?.send({ type: 'sdp', to: peerId, sdp }),
+      onSignalIce: (candidate) => via?.send({ type: 'ice', to: peerId, candidate }),
       onOpen: () => this.runHandshake(link),
       onBytes: (chunk) => link.feedBytes(chunk),
       onLane: (lane: LaneKind) => {
@@ -97,10 +141,10 @@ export class WebSessionController {
         this.links.delete(peerId);
         store.peers = store.peers.filter((p) => p.id !== peerId);
       },
-    });
+    }, offlineOnly);
     const link = new LintelLink(peer, this.localStatic);
     this.links.set(peerId, link);
-    if (initiator) peer.start().catch(() => {});
+    if (initiator && !offlineOnly) peer.start().catch(() => {});
     return link;
   }
 
@@ -109,14 +153,8 @@ export class WebSessionController {
     store.phase = 'pairing';
     try {
       const matched = await link.handshakeAndSas((code) => {
-        store.sas = {
-          peerId,
-          code: formatSas(code),
-          transport: tr(store.lang, store.activeLane === 'lan' ? 'web.lane.lan' : 'web.lane.wan'),
-          expiresAt: Date.now() + 120_000,
-          phase: 'compare',
-          matchedName: '',
-        };
+        const laneKey = store.activeLane === 'lan' ? 'web.lane.lan' : store.activeLane === 'relay' ? 'web.lane.relay' : 'web.lane.wan';
+        store.sas = { peerId, code: formatSas(code), transport: tr(store.lang, laneKey), expiresAt: Date.now() + 120_000, phase: 'compare', matchedName: '' };
         store.sheet = 'sas';
       });
       if (!matched) {
@@ -131,8 +169,7 @@ export class WebSessionController {
       const hello = frames.find((f) => f.kind === FrameType.Hello);
       const info = hello ? decodeHello(hello.body) : { name: 'Peer' };
 
-      const nearbyMeta = store.nearby.find((n) => n.id === peerId);
-      const kind: RemotePeerMeta['kind'] = nearbyMeta?.kind ?? 'laptop';
+      const kind: RemotePeerMeta['kind'] = store.nearby.find((n) => n.id === peerId)?.kind ?? 'laptop';
       store.nearby = store.nearby.filter((n) => n.id !== peerId);
       store.peers = [...store.peers.filter((p) => p.id !== peerId), { id: peerId, name: info.name, kind, paired: true, lane: store.activeLane ?? 'lan', connected: true }];
       store.selectedPeerId = peerId;
@@ -174,8 +211,13 @@ export class WebSessionController {
     const peer = store.selectedPeer;
     const link = peer ? this.links.get(peer.id) : null;
     if (peer && link && store.tray.length > 0) {
-      await this.engine.sendFiles(link, peer.name, store.tray.map((t) => t.file));
+      await this.engine.sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath })));
     }
+  }
+
+  async sendText(text: string): Promise<void> {
+    const link = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null;
+    if (link) await this.engine.sendText(link, text).catch(() => {});
   }
 
   async sendClipboard(): Promise<void> {
@@ -188,5 +230,5 @@ export class WebSessionController {
   resetDone(): void { store.phase = 'idle'; store.progress = 0; store.speedBps = 0; }
   renamePeer(peerId: string, name: string): void { store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, name } : p)); }
   unpairPeer(peerId: string): void { this.links.get(peerId)?.peer.close(); this.links.delete(peerId); store.peers = store.peers.filter((p) => p.id !== peerId); }
-  destroy(): void { this.radar?.close(); this.room?.close(); for (const link of this.links.values()) link.peer.close(); this.links.clear(); }
+  destroy(): void { window.removeEventListener('hashchange', this.onHash); this.radar?.close(); this.room?.close(); for (const link of this.links.values()) link.peer.close(); this.links.clear(); }
 }
