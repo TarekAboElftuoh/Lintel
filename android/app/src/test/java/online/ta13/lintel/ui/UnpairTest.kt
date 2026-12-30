@@ -13,7 +13,7 @@ class UnpairTest {
     private val ui = LintelUiState(
         peers = listOf(near, away, stranger),
         selectedPeerId = "a",
-        sheet = ActiveSheet.Receive,
+        sheet = ActiveSheet.Settings,
     )
 
     @Test
@@ -42,7 +42,7 @@ class UnpairTest {
         val left = ui.copy(sheet = ActiveSheet.None, selectedPeerId = null, peers = listOf(near, stranger))
         val other = keptAfterUnpair(ui, left, "b")
         assertEquals("a", other.selectedPeerId)
-        assertEquals(ActiveSheet.Receive, other.sheet)
+        assertEquals(ActiveSheet.Settings, other.sheet)
         assertEquals(listOf(near, stranger), other.peers)
         assertNull(keptAfterUnpair(ui, left, "a").selectedPeerId)
     }

@@ -160,3 +160,11 @@ fn mini_target_is_off_by_default_and_hit_tests_56px_rows() {
     // Clamps to MAX_MINI_DEVICES (3) even if more are passed.
     assert_eq!(mini_row_at(170.0, 5), Some(MiniRow::AddToTray));
 }
+
+#[test]
+fn only_the_stage_and_the_browser_sheet_take_drops() {
+    use crate::Sheet;
+    let takes = |sheet| crate::drop::takes_drops(sheet);
+    assert!(takes(Sheet::None) && takes(Sheet::Portal));
+    for sheet in [Sheet::Connect, Sheet::Sas, Sheet::Offer, Sheet::Settings, Sheet::Browse] { assert!(!takes(sheet)); }
+}

@@ -99,10 +99,10 @@ fun InWindowSheetHost(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            val title = sheetTitle(ui.lang, shown)
+            val title = sheetTitle(ui, shown)
             val shape = RoundedCornerShape(LintelRadius.Sheet)
             val isPicker = shown is ActiveSheet.UnifiedPicker
-            val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier.verticalScroll(rememberScrollState())
+            val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier
             Column(
                 modifier = Modifier
                     .animateEnterExit(
@@ -136,6 +136,10 @@ fun InWindowSheetHost(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
+                    // Here, above the list: it is reached without scrolling to the end.
+                    if (shown == ActiveSheet.History && ui.history.isNotEmpty()) {
+                        ArmButton(LintelStrings.get(ui.lang, "history.clear"), LintelStrings.get(ui.lang, "sure"), onConfirm = actions::clearHistory)
+                    }
                     // The cross, not its target, lines up with the edge below it.
                     Box(Modifier.offset(x = 14.dp)) {
                         IconButton(
@@ -148,18 +152,22 @@ fun InWindowSheetHost(
                     }
                 }
 
-                when (val sheet = shown) {
+                // The title and the way out stay while what is under them scrolls.
+                val body = if (isPicker) Modifier.weight(1f) else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                Column(body, verticalArrangement = Arrangement.spacedBy(LintelSpace.M)) { when (val sheet = shown) {
                     ActiveSheet.None -> Unit
                     is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
                     is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
                     is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
                     is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
-                    ActiveSheet.Receive -> ReceiveSheetBody(ui, actions)
+                    ActiveSheet.Settings -> SettingsSheetBody(ui, actions)
+                    is ActiveSheet.Device -> DeviceSheetBody(ui, sheet.peerId, actions)
                     ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
                     ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
                     ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
                     ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
-                }
+                    ActiveSheet.PairAsk -> PairAskSheetBody(ui.lang, actions)
+                } }
             }
         }
     }
@@ -178,15 +186,17 @@ private val LitEdge = Brush.horizontalGradient(
     0.96f to Color.Transparent,
 )
 
-private fun sheetTitle(lang: LintelLang, sheet: ActiveSheet): String = when (sheet) {
+private fun sheetTitle(ui: LintelUiState, sheet: ActiveSheet, lang: LintelLang = ui.lang): String = when (sheet) {
     ActiveSheet.None -> ""
     is ActiveSheet.Connect -> LintelStrings.get(lang, "connect.title")
-    is ActiveSheet.Sas -> LintelStrings.get(lang, "sas.title")
+    is ActiveSheet.Sas -> LintelStrings.get(lang, if (sheet.session.mutualMatched) "sas.done" else "sas.title")
     is ActiveSheet.Offer -> LintelStrings.get(lang, "offer.title", "name" to LintelFormat.own(sheet.offer.peerName))
-    ActiveSheet.Receive -> LintelStrings.get(lang, "receive.title")
+    ActiveSheet.Settings -> LintelStrings.get(lang, "settings.title")
+    is ActiveSheet.Device -> ui.peers.firstOrNull { it.id == sheet.peerId }?.displayName(lang).orEmpty()
     ActiveSheet.History -> LintelStrings.get(lang, "history.title")
     ActiveSheet.StorageAccess -> LintelStrings.get(lang, "storage.title")
     ActiveSheet.UnifiedPicker -> LintelStrings.get(lang, "picker.title")
     ActiveSheet.IdentityReset -> LintelStrings.get(lang, "identity.title")
+    ActiveSheet.PairAsk -> LintelStrings.get(lang, "pair.ask")
     is ActiveSheet.Share -> LintelStrings.get(lang, "share.review")
 }

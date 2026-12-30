@@ -40,6 +40,7 @@ fun FibreLayer(state: FibreState, modifier: Modifier = Modifier) {
     }
     DisposableEffect(gl) { onDispose { gl?.close() } }
     LaunchedEffect(owner, gl) {
+        state.load.weak = view.context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
         val screen = Screen(view, window.takeIf { gl != null })
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val loop = FibreLoop(state, screen, gl)
@@ -59,7 +60,8 @@ internal class Screen(private val view: View, private val window: Window?) {
     private val power = view.context.getSystemService(PowerManager::class.java)
     var hz = 60f
         private set
-    var wish = 0f
+    /** What it can run at without a change of size. */
+    var rates = listOf(60f)
         private set
     var calmWish = 0f
         private set
@@ -73,8 +75,7 @@ internal class Screen(private val view: View, private val window: Window?) {
         val same = display.supportedModes.filter {
             it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
         }
-        val rates = same.map { it.refreshRate }
-        wish = FramePace.wish(rates)
+        rates = same.map { it.refreshRate }.ifEmpty { listOf(hz) }
         calmWish = FramePace.calmWish(rates)
     }
 

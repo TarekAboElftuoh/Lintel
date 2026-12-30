@@ -2,7 +2,6 @@
 
 Normative for every crate and client. All integers are **big-endian**. "Close" means: drop the
 connection and send nothing. There is **no plaintext mode** and no fallback.
-Section 11 lists where `crates/**` still differs from this document.
 
 ## 1. Connection layout
 
@@ -11,8 +10,8 @@ preface (27 B, clear) | handshake messages | [SAS records] | encrypted records .
 ```
 
 One TCP or RFCOMM connection is one **channel**: its own preface, handshake, keys and nonces.
-RFCOMM service record name: `"Lintel"`, UUID: `7c1a2f64-9b3e-4d8a-a5c1-4c494e54454c`.
-
+RFCOMM service record name: `"Lintel"`, UUID: `7c1a2f64-9b3e-4d8a-a5c1-4c494e54454c`. Through ADB the
+phone listens on the abstract sockets `<package>.usb` and `<package>.pair`, for uid 0 and 2000 only.
 ## 2. Preface and canonical prologue
 
 ```
@@ -52,13 +51,13 @@ The 5 s deadline covers first to last message. Refuse peer static key == local s
 **XXpsk3 (QR).** PSK index is always 3 (never on wire). PC shows QR and responds; phone dials
 and compares PC static key with QR in constant time **before** msg 3. PSK is 256 random bits,
 lives 120 s, burned by first completed handshake or 3 failures.
-QR payload (encoded/decoded in **QR Byte Mode** raw bytes, never UTF-8 string mode):
+QR code: the link `lintel://` + base32 (RFC 4648, no padding) of the payload; phones also take raw bytes:
 `ver u8 = 1 | pc_static[32] | psk[32] | aes_hw u8 | count u8 | count x (family u8 (4|6),
 addr[4|16], port u16) | ssid_len u8 | ssid | pass_len u8 | passphrase`.
 Validate: `aes_hw in 0..=1`, `1 <= count <= 16`, `port != 0`, every IP passes §10 local-only
 (excluding loopback/multicast/broadcast/unspecified), `ssid_len in 0 | 1..=32`,
 `pass_len in 0 | 16..=63` (printable ASCII, per-session), `(ssid_len == 0) == (pass_len == 0)`,
-no trailing bytes.
+no trailing bytes. With an `ssid` the phone opens that Wi-Fi Direct group, the PC joins, beacons, is dialed.
 
 **IK (reconnect).** Msg 1 is exactly 96 B, empty payload (replayable). Responder scans peers in
 constant time, rejects an ephemeral key in that peer's last 256, and closes uniformly on error.
@@ -141,7 +140,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | 9/10 | PING/PONG | - | `token[8]` (echoed in PONG) |
 | 11 | ABORT | transfer (0 = all) | `code u16` |
 | 12 | DONE | transfer, file, offset | `scope u8` + scope payload (see below) |
-| 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
+| 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB; PNG 16 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
 | 14 | ERROR | transfer, file | `code u16` (`file = 0xFFFFFFFF` for transfer-wide error) |
 | 15 | PATHS | - | `seq u32` `count u8` (0..=8) `[kind u8 (1..=3), family u8 (4/6), addr, prefix u8, port u16]` |
 | 16 | CADENCE | - | `max_silence_ms u32` (`100..=60000`) |
@@ -149,7 +148,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 - **HELLO:** First frame on every channel (initiator, then responder; alone in initiator's first
   record). **Both** sides validate `session_id` (matches preface), `channel_type`, zero unused
   header fields, and `group_id != [0; 16]` (including `IkInitiator`). Ignore trailing bytes and
-  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`).
+  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`, bit 3 = `PICTURE`).
 - **PATHS (cap bit 1):** Full replacement list of local IP listeners over an authenticated lane;
   never sent to a peer lacking bit 1. Ignore `seq <= prev` (reset on new `group_id`). Accept at
   most **4/s** (`ERROR(12)` + close on excess or malformed). Dial only if `is_local` **and**
@@ -177,8 +176,8 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
   and **must re-emit `ACK(2)` + `ACK(4)`** on duplicate `MANIFEST` failover retries.
 - **CREDIT:** `granted` must be monotonically non-decreasing; decreasing `granted` or `RANGE`
   bytes exceeding `granted` triggers `ERROR(12)` + close.
-- **CLIP:** `clip_id != 0` monotonic; validate `total in 1..=1 MiB`, `offset + bytes.len() <=
-  total`, consistent `(total, kind)` per `clip_id`. Drop (or reply `ERROR(11)`) when disabled.
+- **CLIP:** `clip_id != 0` monotonic; `total in 1..=1 MiB` (PNG 16 MiB; above 1 MiB only to a peer
+  with bit 3, never on RFCOMM), `offset + bytes.len() <= total`, consistent `(total, kind)` per `clip_id`. Drop (or reply `ERROR(11)`) when disabled.
 
 ## 7. Limits and timeouts
 
@@ -191,17 +190,17 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | Entries / Path nodes / Path memory | 1,000,000 / 1,000,000 / 64 MiB (raw + folded + 96 B/node) |
 | Path rules | relative `/`-sep, depth <= 64, component <= 255 B, NFC + full case-fold collision |
 | Path rejects | `< > : " \| ? *`, control/BiDi chars, `.`, `..`, trailing dot/space, device names |
-| Extents/file (rx & verified) / Leaf / Unit | 4096 each / 1 MiB / 64 KiB; rx buffers 32 MiB PC, 8 MiB Android |
+| Extents/file (rx & verified) / Leaf / Unit | 4096 each / 1 MiB / 64 KiB; rx buffers 32 MiB PC, 16 MiB Android |
 
 ## 8. Multi-channel bonding and failover
 
-1. Channels bond on **authenticated peer static key** + received `HELLO` `group_id` (random per
-   app run, non-zero). `session_id` never groups. When the same `remote_static` authenticates a
-   new `group_id`, close all channels of its stale `group_id`.
+1. Channels bond on **authenticated peer static key** + received `HELLO` `group_id` (random per app
+   run, non-zero), never on `session_id`. A new `group_id` of the same `remote_static` closes all
+   channels of the old one, and ends (14) sends past their OFFER and receives not mentioned for 3 s.
 2. Each channel handshakes independently. One active channel per `channel_type` per group;
    newer authenticated channel replaces it. Initial CREDIT is 0.
 3. Sender cuts files into 64 KiB units; channels **pull** work when credited and only if faster
-   than peers (RFCOMM carries control while a faster link is healthy).
+   than peers. Beside a healthy faster link RFCOMM takes data only from 8 MiB of queued bytes up.
 4. Sender owns a range until `ACK(1)` or `ACK(2)`; channel death or `ACK(3)` requeues it.
    Order holds within one channel (§5). Idempotent control frames resend on another channel if
    unanswered: OFFER (ACCEPT/DECLINE), ACCEPT (MANIFEST), MANIFEST (ACK 2+4), DONE leaf
@@ -217,7 +216,8 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
    heard within `max(600 ms, 3 x RTT)` (RFCOMM 2.5 s). No work or control until any authenticated
    record. Closed after `max(5 s, 4 x smoothed RTT, 4 x record send time, 4 x cadence)`, at most
    30 s. Redial jittered 250 ms to 8 s. Dial only a `channel_type` that is missing or due for new
-   keys, typed by the **own** interface. Beacons are anonymous: at most 3 refused `IK` per host in
+   keys, typed by the **own** interface. ADB counts as USB, never beside tethering.
+   Beacons are anonymous: at most 3 refused `IK` per host in
    15 min unless that device has another channel up, none while pairing, at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 
@@ -234,7 +234,7 @@ channel-fatal: `12` (close); per-item/feature: `11`. Errors never carry paths, n
 | 7 | disk read or write failed | 14 | timeout |
 
 ## 10. Local-only rule
-Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-link in
-RFC1918, `169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast,
-unspecified (`0.0.0.0`, `::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never
-listen on `0.0.0.0` or `[::]`. No DNS except mDNS (rotating random id + port; no names/MACs).
+Unmap IPv4-mapped IPv6 (`::ffff:0:0/96`) before checks. Destinations must be on-link in RFC1918,
+`169.254/16`, `fe80::/10`, `fc00::/7` or loopback; reject multicast, broadcast, unspecified (`0.0.0.0`,
+`::`), `100.64/10`, `fd7a:115c:a1e0::/48` and VPN interfaces. Never listen on `0.0.0.0` or `[::]`. No DNS
+except mDNS (rotating random id + port, no names/MACs). Bytes 0-7 of the id name the device.

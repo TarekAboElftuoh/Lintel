@@ -90,26 +90,39 @@ data class ShareReview(
 )
 
 data class ReceiveSettings(
+    val autoAccept: Boolean = false,
     val background: Boolean = false,
     val clipboard: Boolean = false,
+    /** Goes with [clipboard]: a new screenshot lands on the PC's clipboard. */
+    val screenshots: Boolean = false,
     val skipExisting: Boolean = false,
 )
 
 sealed interface ActiveSheet {
     data object None : ActiveSheet
-    data class Connect(val showCheck: Boolean = false, val nearby: Boolean = false) : ActiveSheet
+    /** [unread]: the last photo showed no code of ours. */
+    data class Connect(val showCheck: Boolean = false, val nearby: Boolean = false, val unread: Boolean = false) : ActiveSheet
     data class Sas(val session: SasSession) : ActiveSheet
     data class Offer(val offer: IncomingOffer) : ActiveSheet
-    data object Receive : ActiveSheet
+    data object Settings : ActiveSheet
+    data class Device(val peerId: String) : ActiveSheet
     data object History : ActiveSheet
     data object StorageAccess : ActiveSheet
     data object UnifiedPicker : ActiveSheet
     data object IdentityReset : ActiveSheet
+    /** A code came that nobody here scanned. */
+    data object PairAsk : ActiveSheet
     data class Share(val review: ShareReview) : ActiveSheet
+
+    /** The user reads or changes something here that a transfer does not touch. */
+    val staysOpen: Boolean get() = this is Settings || this is History || this is Device
+
+    /** The user is in the middle of a choice. A finished pairing or an open Connect card is none. */
+    val needsAnswer: Boolean get() = !staysOpen && this != None && this !is Connect && this !is Sas
 }
 
 data class LintelUiState(
-    val lang: LintelLang = LintelLang.AR,
+    val lang: LintelLang = LintelLang.EN,
     val phase: TransferPhase = TransferPhase.Idle,
     val pairingMode: PairingMode = PairingMode.Sas,
     val receiving: Boolean = false,
@@ -131,6 +144,8 @@ data class LintelUiState(
     val hasAllFilesAccess: Boolean = false,
     val sheet: ActiveSheet = ActiveSheet.None,
     val receiveSettings: ReceiveSettings = ReceiveSettings(),
+    /** Where received files go, as shown in Settings. */
+    val folder: String = "Lintel",
     val history: List<HistoryEntry> = emptyList(),
 ) {
     val selectedPeer: PeerDevice?
@@ -145,7 +160,9 @@ data class LintelUiState(
 
 /** Row F3 integration surface: wire `NativeBridge`, QR scanner, and pickers here. */
 interface LintelActions {
-    fun toggleLang()
+    fun setLang(lang: LintelLang)
+    fun pickFolderForReceived()
+    fun resetFolder()
     fun openSheet(sheet: ActiveSheet)
     fun closeSheet()
     fun selectPeer(peerId: String)
@@ -157,6 +174,7 @@ interface LintelActions {
     fun requestAllFilesAccess()
     fun declineStoragePrompt()
     fun scanQr()
+    fun pairAnswer(yes: Boolean)
     fun removeTrayItem(itemId: String)
     fun sendToPeer(peerId: String)
     fun sendTray()

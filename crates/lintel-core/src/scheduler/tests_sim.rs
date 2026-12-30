@@ -91,10 +91,13 @@ fn a_dead_link_is_still_closed_in_time() {
 }
 
 #[test]
-fn wifi_and_usb_add_up_and_bluetooth_stays_out() {
+fn wifi_usb_and_bluetooth_add_up() {
     let size = 240 * MIB;
     let report = Sim::run(size, &[wifi(), usb(), bluetooth()]);
-    assert_eq!(report.delivered[2], 0);
+    // Most of what 150 kB/s can carry meanwhile, and no end that waits for it.
+    let could = 150 * report.took / MS;
+    assert!(report.delivered[2] > could / 2, "{} of {could}", report.delivered[2]);
+    assert!(report.took < Sim::run(size, &[wifi(), usb()]).took + 100 * MS);
     let ideal = size * 1_000 / 60_000 * 1_000;
     println!("{} of {} ms", report.took / MS, ideal / MS);
     assert!(report.took < ideal * 100 / 85);

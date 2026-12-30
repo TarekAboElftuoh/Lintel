@@ -10,7 +10,8 @@ import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
-data class Nearby(val id: String, val address: InetAddress, val port: Int, val channel: Int)
+/** [since]: when this id was first heard, in milliseconds of our own clock. */
+data class Nearby(val id: String, val address: InetAddress, val port: Int, val channel: Int, val since: Long = 0L)
 
 /** A listening TCP port to announce on one interface. */
 data class Beacon(val iface: LocalIface, val port: Int)
@@ -72,6 +73,8 @@ class Discovery(
 
     private fun loop(socket: DatagramSocket) {
         val ids = ConcurrentHashMap<String, ByteArray>()
+        // The first half of every id, so that one phone in two networks shows up once.
+        val family = ByteArray(8).also(random::nextBytes)
         val seen = LinkedHashMap<String, Pair<Nearby, Long>>(MAX_SEEN, 0.75f, true)
         val packet = DatagramPacket(ByteArray(64), 64)
         var rotated = now()
@@ -83,17 +86,19 @@ class Discovery(
             val t = now()
             if (t - rotated >= ROTATE_MS) {
                 ids.clear()
+                random.nextBytes(family)
                 rotated = t
             }
             if (t - sent >= INTERVAL_MS) {
-                beacons().forEach { announce(it, ids) }
+                beacons().forEach { announce(it, ids, family) }
                 sent = t
             }
             try {
                 packet.length = 64
                 socket.receive(packet)
                 decode(packet, ids.values)?.let { peer ->
-                    seen[peer.id] = peer to now()
+                    val t0 = seen[peer.id]?.first?.since ?: now()
+                    seen[peer.id] = peer.copy(since = t0) to now()
                     while (seen.size > MAX_SEEN) {
                         val eldest = seen.entries.iterator()
                         if (eldest.hasNext()) {
@@ -123,9 +128,9 @@ class Discovery(
     }
 
     /** One id per listener, so that two beacons of one phone do not collide. */
-    private fun announce(beacon: Beacon, ids: ConcurrentHashMap<String, ByteArray>) {
+    private fun announce(beacon: Beacon, ids: ConcurrentHashMap<String, ByteArray>, family: ByteArray) {
         val target = beacon.iface.broadcast ?: return
-        val id = ids.getOrPut("${beacon.iface.name}:${beacon.port}") { ByteArray(16).also(random::nextBytes) }
+        val id = ids.getOrPut("${beacon.iface.name}:${beacon.port}") { ByteArray(16).also(random::nextBytes).also { family.copyInto(it) } }
         val data = ByteArray(LENGTH)
         MAGIC.copyInto(data)
         id.copyInto(data, 5)

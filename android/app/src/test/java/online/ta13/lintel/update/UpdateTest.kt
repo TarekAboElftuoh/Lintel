@@ -90,7 +90,18 @@ class UpdateTest {
         val words = Regex("""HttpURLConnection|HttpsURLConnection|java\.net\.URL\b|DownloadManager|WebView|okhttp|https://""")
         val sources = File("src/main/java").walk().filter { it.extension == "kt" }.toList()
         assertTrue(sources.size > 50)
-        assertEquals(listOf("UpdateNet.kt"), sources.filter { words.containsMatchIn(it.readText()) }.map { it.name })
+        // The signature's link: one fixed address, handed to the browser. Lintel asks nothing there.
+        val link = """Intent(Intent.ACTION_VIEW, Uri.parse("https://ta13.online"))"""
+        // The PC's own page: only an address on this network passes, and the browser opens it.
+        val local = """https://(\d{1,3}(?:\.\d{1,3}){3}):"""
+        fun code(file: File) = file.readText().let {
+            when (file.name) {
+                "Brand.kt" -> it.replaceFirst(link, "")
+                "PortalLink.kt" -> it.replaceFirst(local, "")
+                else -> it
+            }
+        }
+        assertEquals(listOf("UpdateNet.kt"), sources.filter { words.containsMatchIn(code(it)) }.map { it.name })
     }
 
     @Test

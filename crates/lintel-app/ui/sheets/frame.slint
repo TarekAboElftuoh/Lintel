@@ -3,6 +3,7 @@ import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
 import { FocusRing, Label, QuietButton } from "../widgets.slint";
 import { Icon, Icons } from "../icons.slint";
+import { ArmButton } from "../arm.slint";
 
 export component SheetFrame inherits Rectangle {
     in property <string> title;
@@ -11,6 +12,9 @@ export component SheetFrame inherits Rectangle {
     in property <bool> closable: true;
     // False where closing ends a live session: that takes the X or Esc.
     in property <bool> backdrop-closes: true;
+    // Something that ends what is listed below, always in reach. Empty: nothing.
+    in property <string> ending;
+    callback ended();
     // Set where the content scrolls by itself: the height it would like.
     in property <length> body-height;
     property <bool> shown: false;
@@ -65,9 +69,14 @@ export component SheetFrame inherits Rectangle {
                         wrap: no-wrap;
                         overflow: elide;
                     }
+                    if root.ending != "": ArmButton {
+                        layout-order: Theme.rtl ? 1 : 2;
+                        label: root.ending;
+                        confirmed => { root.ended(); }
+                    }
                     // The cross, not its target, lines up with the edge below it.
                     if root.closable: Rectangle {
-                        layout-order: Theme.rtl ? 1 : 2;
+                        layout-order: Theme.rtl ? 0 : 3;
                         width: Theme.target - 13px;
                         height: Theme.target;
                         QuietButton {
@@ -119,15 +128,16 @@ export component SheetRow inherits Rectangle {
     VerticalLayout {
         Hairline { }
         HorizontalLayout {
-            padding-top: Theme.space-s;
-            padding-bottom: Theme.space-s;
-            min-height: 52px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            min-height: 48px;
             spacing: Theme.space-m;
             cross-axis-alignment: center;
             Icon { layout-order: 1 * root.way; commands: root.icon; tint: Theme.main; }
             VerticalLayout {
                 layout-order: 2 * root.way;
                 horizontal-stretch: 1;
+                alignment: center;
                 Label { text: root.label; font-weight: Theme.label; wrap: no-wrap; overflow: elide; }
                 if root.hint != "": Label {
                     text: root.hint;
@@ -195,46 +205,5 @@ export component ToggleRow inherits SheetRow {
                 return reject;
             }
         }
-    }
-}
-
-// Flat `main` plate with a quiet zone. Never mirrored in RTL.
-export component QrPlate inherits Rectangle {
-    in property <image> source;
-    width: 200px;
-    height: 200px;
-    border-radius: 14px;
-    background: Theme.main;
-
-    if root.source.width > 0: Image {
-        x: Theme.space-l;
-        y: Theme.space-l;
-        width: parent.width - 2 * Theme.space-l;
-        height: parent.height - 2 * Theme.space-l;
-        source: root.source;
-        image-fit: contain;
-    }
-
-    // Geometric placeholder when no live QR image is loaded yet.
-    if root.source.width == 0: Rectangle {
-        x: Theme.space-l;
-        y: Theme.space-l;
-        width: parent.width - 2 * Theme.space-l;
-        height: parent.height - 2 * Theme.space-l;
-
-        // Three finder squares + centre module in flat black on `main`.
-        Rectangle { x: 0px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
-            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
-        }
-        Rectangle { x: parent.width - 44px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
-            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
-        }
-        Rectangle { x: 0px; y: parent.height - 44px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
-            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
-        }
-        Rectangle { x: 64px; y: 64px; width: 24px; height: 24px; background: Theme.canvas; }
-        Rectangle { x: 100px; y: 100px; width: 24px; height: 24px; background: Theme.canvas; }
-        Rectangle { x: 100px; y: 64px; width: 16px; height: 16px; background: Theme.canvas; }
-        Rectangle { x: 64px; y: 100px; width: 16px; height: 16px; background: Theme.canvas; }
     }
 }

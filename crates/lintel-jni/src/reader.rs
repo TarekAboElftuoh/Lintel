@@ -26,6 +26,9 @@ impl<'a> Reader<'a> {
     pub fn u8(&mut self) -> Option<u8> {
         self.array::<1>().map(|b| b[0])
     }
+    pub fn flag(&mut self) -> Option<bool> {
+        self.u8().filter(|b| *b < 2).map(|b| b == 1)
+    }
     pub fn u16(&mut self) -> Option<u16> {
         self.array().map(u16::from_be_bytes)
     }

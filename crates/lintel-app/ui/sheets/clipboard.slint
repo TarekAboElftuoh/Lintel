@@ -13,7 +13,6 @@ export component ClipboardRow inherits VerticalLayout {
     ToggleRow {
         icon: Icons.clipboard;
         label: Tr.t("receive.clipboard");
-        hint: Tr.t("receive.clipboard.hint");
         asks: true;
         checked <=> AppState.receive-clipboard;
         ask => { root.asking = !root.asking; }

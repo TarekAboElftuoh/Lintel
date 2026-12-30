@@ -4,8 +4,8 @@
 use std::net::{IpAddr, SocketAddr};
 
 use lintel_core::CoreError;
-use lintel_core::net::is_local;
-use tokio::net::{TcpSocket, TcpStream};
+use lintel_core::net::{is_local, tcp_socket};
+use tokio::net::TcpStream;
 
 #[cfg(target_os = "android")]
 #[link(name = "android")]
@@ -28,10 +28,7 @@ pub async fn connect_bound(
     {
         return Err(CoreError::NotLocal);
     }
-    let socket = match dest {
-        SocketAddr::V4(_) => TcpSocket::new_v4()?,
-        SocketAddr::V6(_) => TcpSocket::new_v6()?,
-    };
+    let socket = tcp_socket(dest)?;
     #[cfg(target_os = "android")]
     if net_handle != 0 {
         use std::os::fd::AsRawFd;

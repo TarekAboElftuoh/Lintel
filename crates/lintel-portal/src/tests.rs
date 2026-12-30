@@ -4,6 +4,7 @@
 mod auth;
 mod files;
 mod security;
+mod typed;
 mod web;
 
 use std::net::{IpAddr, Ipv4Addr};

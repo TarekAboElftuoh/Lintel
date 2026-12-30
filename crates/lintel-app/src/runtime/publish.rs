@@ -5,9 +5,11 @@ use std::time::Instant;
 
 use crate::Sheet;
 use crate::port::{
-    Alert, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
+    Alert, Channel, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
     LiveView,
 };
+use crate::raise;
+use crate::runtime::nearby::one_each;
 use crate::runtime::actor::{PeerHandle, RuntimeActor, TraySource};
 
 /// Connected now, or in a transfer that waits for a route to come back.
@@ -19,6 +21,7 @@ impl RuntimeActor {
     /// Asks the UI to switch sheets once, however many snapshots follow.
     pub(crate) fn request_sheet(&mut self, sheet: Sheet) {
         self.active_sheet = sheet;
+        if matches!(sheet, Sheet::Offer | Sheet::Sas) { raise::ask(raise::Call::Look); }
         self.sheet_request = Some(sheet);
         self.sheet_seq = self.sheet_seq.wrapping_add(1);
     }
@@ -32,20 +35,26 @@ impl RuntimeActor {
                 label: p.name.clone(),
                 channel: handle.routes.first().map_or(handle.channel, |r| r.0),
                 paired: true,
+                lanes: Channel::ALL.map(|c| handle.routes.iter().any(|r| r.0 == c)),
             })
         });
         let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
+        // Its beacon may come from an address it only told us about, as over a tether.
         let listed = |ip: &IpAddr| {
             known.get(ip).and_then(|key| self.peers.get(key)).is_some_and(in_reach)
+                || self.peers.iter().any(|(key, p)| in_reach(p) && self.lanes.advertises(key, *ip))
         };
-        let nearby = self.discovered.iter().filter(|d| !listed(&d.addr.ip())).map(|d| LiveDevice {
+        let nearby = one_each(self.discovered.iter().filter(|d| !listed(&d.addr.ip()))).into_iter().map(|d| LiveDevice {
             id: DeviceId::Nearby(d.ephemeral_id).encode(),
             label: String::new(),
             channel: d.channel,
             paired: false,
+            lanes: [false; 4],
         });
-        // ADB serials are left out: they do not say that Lintel runs there.
-        paired.chain(nearby).collect()
+        let cable = self.cable_strangers().into_iter().map(|id| LiveDevice {
+            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false, lanes: [false; 4],
+        });
+        paired.chain(cable).chain(nearby).collect()
     }
 
     fn peer_name(&self, key: Option<[u8; 32]>) -> String {
@@ -85,17 +94,21 @@ impl RuntimeActor {
         let prefs = self.store.prefs();
         let prefs = LivePrefs {
             trusted: prefs.trusted, background: prefs.background,
-            clipboard: prefs.clipboard, skip: prefs.skip,
+            clipboard: prefs.clipboard, skip: prefs.skip, arabic: prefs.arabic,
+            folder: self.inbox.display().to_string(), custom_folder: prefs.folder.is_some(),
         };
         self.model.live = Some(LiveView {
             peer_name: self.peer_name(self.selected_key()),
             devices, trusted, selected_device, tray, tray_total_bytes, sas, offer, prefs,
             prefs_rev: 1,
+            cable: self.cable_plugged(),
+            no_wifi: self.no_wifi,
             qr_payload: self.qr_payload.clone(),
             qr_remaining_secs: self.qr_expires.map(|d| d.saturating_duration_since(now).as_secs()).unwrap_or(0),
             portal: LivePortal {
                 active: ps.active, url: ps.url, fingerprint: ps.fingerprint,
-                pending: ps.pending, remaining_secs: ps.remaining_secs,
+                pending: ps.pending, remaining_secs: ps.remaining_secs, code: ps.code,
+                connected: ps.connected, received: ps.received,
             },
             history: self.history.rows(self.store.peers()),
             choice: self.choice.clone(),

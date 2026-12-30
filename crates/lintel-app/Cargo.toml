@@ -24,6 +24,8 @@ lintel-portal = { path = "../lintel-portal" }
 lintel-update = { path = "../lintel-update" }
 # Unpacks the Portable zip of an update; the PNG decoder brings it anyway.
 miniz_oxide = "0.9"
+# Screenshots from the phone; Slint brings it anyway.
+png = "0.18"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 socket2 = { version = "0.6", features = ["all"] }
 zeroize.workspace = true
@@ -40,6 +42,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security_Cryptography",

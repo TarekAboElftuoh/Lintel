@@ -1,7 +1,6 @@
 package online.ta13.lintel.ui.fibre
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,7 +53,7 @@ class FramePaceTest {
 }
 
 class FibreLoadTest {
-    private val load = FibreLoad()
+    private val load = FibreLoad().apply { on(listOf(60f, 120f)) }
     private var now = 1L
 
     private fun frames(count: Int, late: (Int) -> Boolean) = repeat(count) {
@@ -68,10 +67,14 @@ class FibreLoadTest {
         assertEquals(0, load.tier)
         frames(1) { true }
         assertEquals(1, load.tier)
+        frames(30) { true }
+        assertEquals(2 to 120f, load.tier to load.ceiling)
+        frames(30) { true }
+        assertEquals("120 of a 120 Hz display is followed by 60", 2 to 60, load.tier to rate(120f))
         frames(60) { true }
-        assertEquals(2 to 2, load.tier to load.every)
-        frames(3 * 2_410) { false }
-        assertEquals(0 to 1, load.tier to load.every)
+        assertEquals("and no lower than 30", 2 to 30, load.tier to rate(120f))
+        frames(4 * 2_410) { false }
+        assertEquals(0 to 120f, load.tier to load.ceiling)
     }
 
     @Test
@@ -85,11 +88,36 @@ class FibreLoadTest {
     @Test
     fun aHotPhoneDrawsLessUntilItIsCool() {
         load.heat(2)
-        assertEquals(1 to 1, load.tier to load.every)
+        assertEquals(1 to 60f, load.tier to load.ceiling)
         load.heat(4)
-        assertEquals(2 to 2, load.tier to load.every)
+        assertEquals(2 to 30f, load.tier to load.ceiling)
         load.heat(0)
-        assertFalse(load.every > 1)
-        assertEquals(0, load.tier)
+        assertEquals(0 to 120f, load.tier to load.ceiling)
     }
+
+    @Test
+    fun aWeakPhoneStaysAt60() {
+        val weak = FibreLoad().apply { weak = true; on(listOf(120f)) }
+        assertEquals(60f, weak.ceiling, 0f)
+    }
+
+    @Test
+    fun everyDisplayStepsDownThroughItsOwnRates() {
+        fun steps(vararg modes: Float) = modes.toList().let { all -> FramePace.ceilings(all).map { FramePace.wish(all, it).toInt() } }
+        assertEquals("never 120 or 90 at 60 Hz", listOf(60, 30), steps(60f))
+        assertEquals(listOf(90, 45, 30), steps(90f))
+        assertEquals(listOf(120, 60, 30), steps(120f))
+        assertEquals(listOf(72, 48, 28), steps(144f))
+        assertEquals("a real 90 where the display has one", listOf(120, 90, 60, 30), steps(60f, 90f, 120f))
+    }
+
+    @Test
+    fun aDisplayThatCalmsDownKeepsTheLoadLevel() {
+        frames(120) { true }
+        val before = load.ceiling
+        load.on(listOf(60f, 120f))
+        assertEquals(before, load.ceiling, 0f)
+    }
+
+    private fun rate(hz: Float) = (hz / FramePace.refreshesPerFrame(hz, load.ceiling)).toInt()
 }

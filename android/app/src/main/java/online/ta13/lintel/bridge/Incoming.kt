@@ -1,12 +1,8 @@
 package online.ta13.lintel.bridge
 
-import android.net.Uri
 import online.ta13.lintel.NativeBridge
-import online.ta13.lintel.saf.LintelFileWriter
 import online.ta13.lintel.saf.ReceiveTarget
 import online.ta13.lintel.saf.ReceiveWriter
-import online.ta13.lintel.saf.SafWriter
-import online.ta13.lintel.saf.StorageAccess
 import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.ConflictPolicy
 import online.ta13.lintel.ui.IncomingOffer
@@ -34,31 +30,20 @@ internal fun EngineController.onOffered(session: EngineSession, e: JniEvent.Offe
     // The offer replaces the pairing screen, which then has to close.
     if (ui.sheet is ActiveSheet.Connect && pairState.dial == null) cancelPairing()
     val name = session.peerId?.let { store?.peer(it)?.name }.orEmpty()
-    val offer = IncomingOffer(name, e.title, e.entries.toInt(), e.bytes, if (ui.receiveSettings.skipExisting) ConflictPolicy.Skip else ConflictPolicy.KeepBoth)
+    val policy = if (ui.receiveSettings.skipExisting) ConflictPolicy.Skip else ConflictPolicy.KeepBoth
+    val offer = IncomingOffer(name, e.title, e.entries.toInt(), e.bytes, policy)
+    // Without a place to save, or with a card on screen that needs an answer, it asks.
+    if (ui.receiveSettings.autoAccept && !ui.sheet.needsAnswer && hasReceiveDestination()) {
+        ui = ui.copy(activePeerName = name)
+        return acceptOffer(policy)
+    }
     ui = ui.copy(sheet = ActiveSheet.Offer(offer), activePeerName = name)
 }
-
-/** The stored destination, only while its write grant still holds. */
-internal fun EngineController.destination(): Uri? {
-    val tree = store?.tree?.let(Uri::parse) ?: return null
-    val held = context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
-    return tree.takeIf { held }
-}
-
-/** True if we can write directly to `/storage/emulated/0/Lintel` or a persisted SAF tree. */
-internal fun EngineController.hasReceiveDestination(): Boolean =
-    StorageAccess.ensureLintelDir(context) != null || destination() != null
 
 internal fun EngineController.acceptOffer(policy: ConflictPolicy) {
     val receive = incoming?.takeIf { it.writer == null } ?: return
     val session = paired ?: return
-    val lintelDir = StorageAccess.ensureLintelDir(context)
-    val writer: ReceiveWriter = if (lintelDir != null) {
-        LintelFileWriter(context, lintelDir, policy)
-    } else {
-        val tree = destination() ?: return
-        SafWriter(context, tree, policy)
-    }
+    val writer = receiveWriter(policy) ?: return
     receive.writer = writer
     startTelemetry()
     if (!session.command(JniCodec.acceptDocuments(receive.transfer))) {
@@ -67,7 +52,8 @@ internal fun EngineController.acceptOffer(policy: ConflictPolicy) {
     }
     activated()
     ui = ui.copy(
-        sheet = ActiveSheet.None,
+        // Settings, History and a device's own card stay open: nobody asked to leave them.
+        sheet = ui.sheet.takeIf { it.staysOpen } ?: ActiveSheet.None,
         phase = TransferPhase.Active,
         receiving = true,
         paused = false,

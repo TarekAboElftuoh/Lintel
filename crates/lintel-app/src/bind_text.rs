@@ -34,9 +34,10 @@ pub fn left(done: u64, total: u64, bytes_per_sec: u64, arabic: bool) -> String {
     fill("dock.done.left", arabic, &[("done", &moved), ("total", &all), ("left", &left)])
 }
 
-/// Second line of a node: its route, and whether copied text is shared.
-pub fn device_hint(channel: Channel, synced: bool, arabic: bool) -> String {
-    let hint = tr(channel.key(), arabic);
+/// Second line of a node: the lanes that are up, and whether copied text is shared.
+pub fn device_hint(lanes: &[bool; 4], synced: bool, arabic: bool) -> String {
+    let up = Channel::ALL.iter().zip(lanes).filter(|(_, up)| **up);
+    let hint = up.map(|(channel, _)| tr(channel.key(), arabic)).collect::<Vec<_>>().join(" · ");
     if synced { fill("device.clip", arabic, &[("hint", &hint)]) } else { hint }
 }
 

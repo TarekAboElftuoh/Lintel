@@ -21,7 +21,7 @@ use crate::wire::{Body, Hello, Message};
 
 /// Capabilities advertised by a v2 endpoint on this CPU.
 pub fn local_caps() -> u32 {
-    caps::PATHS | caps::CADENCE | if has_aes_hw() { caps::AES_HW } else { 0 }
+    caps::PATHS | caps::CADENCE | caps::PICTURE | if has_aes_hw() { caps::AES_HW } else { 0 }
 }
 
 /// What this side says about itself in `HELLO`.
@@ -91,8 +91,8 @@ fn halves(io: Box<dyn Transport>, channel: Channel, kind: TransportChannel) -> P
     let channel = Arc::new(channel);
     let (r, w) = tokio::io::split(io);
     Parts {
-        reader: LinkReader { io: r, channel: Arc::clone(&channel), kind },
-        writer: LinkWriter { io: w, channel, kind },
+        reader: LinkReader::new(r, Arc::clone(&channel), kind),
+        writer: LinkWriter::new(w, channel, kind),
     }
 }
 

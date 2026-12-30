@@ -148,6 +148,6 @@ impl RuntimeActor {
         let Ok(mut slot) = self.ctx.qr_offer.lock() else { return };
         let Some(psk) = slot.as_mut().and_then(|o| o.psk(Instant::now()).ok()) else { return };
         self.qr_payload =
-            build_qr_payload(self.ctx.keys.public(), psk, &self.net.listening(), self.tcp_port);
+            build_qr_payload(self.ctx.keys.public(), psk, &self.net.listening(), self.tcp_port, self.own_net.as_ref().map(|n| &n.ticket));
     }
 }

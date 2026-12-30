@@ -43,6 +43,8 @@ pub(super) fn line(step: &Step, arabic: bool) -> (UpdateStep, String) {
             (UpdateStep::Loading, with("update.loading", version, &[("percent", &ltr(&format!("{percent}%")))]))
         }
         Step::Ready { version, .. } => (UpdateStep::Ready, with("update.ready", version, &[])),
+        // Nothing went wrong, so no other way is offered.
+        Step::Failed(fault @ Fault::Refused(Refused::UpToDate)) => (UpdateStep::Idle, tr(fault_key(*fault), arabic)),
         Step::Failed(fault) => (UpdateStep::Failed, tr(fault_key(*fault), arabic)),
     }
 }

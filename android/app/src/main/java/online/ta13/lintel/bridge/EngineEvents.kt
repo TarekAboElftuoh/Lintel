@@ -1,5 +1,6 @@
 package online.ta13.lintel.bridge
 
+import online.ta13.lintel.net.oneEach
 import online.ta13.lintel.ui.PeerDevice
 import online.ta13.lintel.ui.TransferPhase
 import online.ta13.lintel.ui.fibre.RouteKind
@@ -73,6 +74,7 @@ private fun EngineController.linkChanged(change: () -> Unit) {
     pump()
     // Text copied while nothing was connected is still worth sending.
     clipboard.offer()
+    screenshots.offer()
 }
 
 /** Active, degraded or stalled, for a transfer that is moving. */
@@ -103,7 +105,8 @@ internal fun EngineController.refreshPeers() {
         val online = paired?.peerId == it.id && links.isNotEmpty()
         PeerDevice(id = it.id, paired = true, authenticatedName = it.name, online = online)
     }
-    val anonymous = nearby.filterNot { links.reaches(it.address.hostAddress) }.map {
+    // All of a device goes with any of it: the PC that is linked is no stranger elsewhere.
+    val anonymous = oneEach(nearby.filterNot { links.reaches(it.address.hostAddress) || links.peerPaths().any { p -> p.host == it.address.hostAddress } }).map {
         PeerDevice(id = it.id, paired = false, transport = routeKind(it.channel))
     }
     val peers = known + anonymous

@@ -32,6 +32,7 @@ import java.io.IOException
 object ZxingQrDecoder : QrDecoder {
     private const val MAX_PAYLOAD_BYTES = 4096
     private const val MAX_IMAGE_DIM = 2048
+    private const val SMALLEST_CUT = 400
 
     private val hints: Map<DecodeHintType, Any> = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
@@ -44,8 +45,34 @@ object ZxingQrDecoder : QrDecoder {
             return null
         }
         val source = RGBLuminanceSource(width, height, argb)
-        val result = tryDecode(source) ?: tryDecode(InvertedLuminanceSource(source)) ?: return null
+        val result = looks(source).firstNotNullOfOrNull(::tryDecode) ?: tryDecode(InvertedLuminanceSource(source)) ?: return null
         return extractAndWipe(result)
+    }
+
+    /**
+     * A photo as it is, its middle, and at half size. From afar the code is small among much
+     * else; from near, noise and the grid of the screen show, which half the size evens out.
+     */
+    private fun looks(whole: LuminanceSource): Sequence<LuminanceSource> = sequence {
+        yield(whole)
+        if (minOf(whole.width, whole.height) < SMALLEST_CUT) return@sequence
+        yield(whole.crop(whole.width / 4, whole.height / 4, whole.width / 2, whole.height / 2))
+        yield(HalfSource(whole))
+    }
+
+    /** Each pixel is the mean of four. */
+    private class HalfSource(from: LuminanceSource) : LuminanceSource(from.width / 2, from.height / 2) {
+        private val light = from.matrix.let { full ->
+            ByteArray(width * height) { i ->
+                val at = (i / width * from.width + i % width) * 2
+                fun lit(j: Int) = full[j].toInt() and 0xff
+                ((lit(at) + lit(at + 1) + lit(at + from.width) + lit(at + from.width + 1)) / 4).toByte()
+            }
+        }
+
+        override fun getMatrix(): ByteArray = light
+        override fun getRow(y: Int, row: ByteArray?): ByteArray =
+            (row?.takeIf { it.size >= width } ?: ByteArray(width)).also { light.copyInto(it, 0, y * width, (y + 1) * width) }
     }
 
     /** Decodes a picked or captured QR image off-main and deletes [tempFile] on [Dispatchers.IO]. */
@@ -123,6 +150,8 @@ object ZxingQrDecoder : QrDecoder {
     }
 
     private fun extractAndWipe(result: Result): ByteArray? {
+        // A link is text throughout, and only a part of it is written as bytes.
+        result.text?.takeIf(PairingLink::isOne)?.let { return it.toByteArray(Charsets.US_ASCII) }
         val segments = result.resultMetadata?.get(ResultMetadataType.BYTE_SEGMENTS) as? List<*>
         var out: ByteArray? = null
         var ok = false
@@ -159,7 +188,7 @@ object ZxingQrDecoder : QrDecoder {
             ) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val largest = maxOf(info.size.width, info.size.height)
-                if (largest > MAX_IMAGE_DIM) decoder.setTargetSampleSize(largest / 1024)
+                if (largest > MAX_IMAGE_DIM) decoder.setTargetSampleSize((largest + MAX_IMAGE_DIM - 1) / MAX_IMAGE_DIM)
             }
             if (decoded.config == Bitmap.Config.ARGB_8888) {
                 decoded

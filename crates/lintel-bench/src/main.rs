@@ -1,8 +1,10 @@
 //! `lintel-bench crypto|disk|loopback|failover|idle [DIR]`
 //! `lintel-bench keygen FILE`, then `recv FILE ADDR KIND DIR` on one device and
 //! `send FILE ADDR KIND PATH` on the other, to time one real lane.
+//! `bond FILE DIR KIND@ADDR...` receives over several lanes at once.
 //! Run one command at a time: they compete for the same cores and disk.
 
+mod bond;
 mod crypto;
 mod disk;
 mod failover;
@@ -33,8 +35,11 @@ fn run(args: &[String]) -> Outcome {
         (Some("send"), Some(keys), Some(addr), Some(kind), Some(path)) => {
             remote::send(keys.as_ref(), addr, kind, path.as_ref())
         }
+        (Some("bond"), Some(keys), Some(dir), Some(_), _) => {
+            bond::recv(keys.as_ref(), dir.as_ref(), &args[3..])
+        }
         _ => Err(
-            "usage: lintel-bench crypto|disk|loopback|failover|idle [DIR], or keygen|recv|send"
+            "usage: lintel-bench crypto|disk|loopback|failover|idle [DIR], or keygen|recv|send|bond"
                 .into(),
         ),
     }

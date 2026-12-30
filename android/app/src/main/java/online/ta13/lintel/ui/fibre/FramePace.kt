@@ -2,7 +2,10 @@ package online.ta13.lintel.ui.fibre
 
 import kotlin.math.ceil
 
-/** The display's own rate up to 120 frames a second, or an even part of it: as `fibre/clock.rs`. */
+/**
+ * `fps = refresh / n`, the smallest whole n under a ceiling of 120, 90, 60 or 30 that load
+ * and heat choose: as `fibre/clock.rs`.
+ */
 internal object FramePace {
     /** 2 % room for displays that run a little fast. */
     private const val ROOM = 1.02f
@@ -13,8 +16,16 @@ internal object FramePace {
     /** The smallest whole number of refreshes that gives at most [most] frames a second. */
     fun refreshesPerFrame(hz: Float, most: Float = MOST): Int = ceil(hz / (most * ROOM)).toInt().coerceAtLeast(1)
 
-    /** The best even rate among the display's modes: 120 rather than half of 144. */
-    fun wish(modes: List<Float>): Float = modes.maxOfOrNull { it / refreshesPerFrame(it) } ?: 0f
+    /** The ceilings that make a difference on a display with [modes]: at 60 Hz only 120, which is 60 there, and 30. */
+    fun ceilings(modes: List<Float>): List<Float> = CEILINGS.distinctBy { wish(modes, it) }
+
+    private val CEILINGS = listOf(MOST, 90f, 60f, 30f)
+
+    /**
+     * The best even rate among the display's modes under [most]: 120 rather than half of 144,
+     * and a real 90 from a display that has it, which no part of 120 is.
+     */
+    fun wish(modes: List<Float>, most: Float = MOST): Float = modes.maxOfOrNull { it / refreshesPerFrame(it, most) } ?: 0f
 
     /**
      * The rate while strands only drift: the display's slowest from about 60 up. The
@@ -28,24 +39,44 @@ internal object FramePace {
 }
 
 /**
- * What gives way when the phone cannot keep up or gets hot: strands first, then
- * every second frame. It comes back after a calm while.
+ * What gives way when the phone cannot keep up or gets hot: strands first, then frames,
+ * from the display's own rate down to 30 a second. It comes back after a calm while.
  */
 internal class FibreLoad {
+    /** A phone that calls itself weak never goes above 60. */
+    var weak = false
     private var level = 0
     private var strain = 0
     private var calmSince = 0L
     private var calm = CALM_NS
     private var climbed = false
-    private var floor = 0
+    private var hot = 0
+    private var modes = emptyList<Float>()
+    private var rates = listOf(FramePace.MOST)
 
-    private val now: Int get() = maxOf(level, floor)
-    val tier: Int get() = now.coerceAtMost(TIERS - 1)
-    val every: Int get() = if (now < TIERS) 1 else 2
+    val tier: Int get() = maxOf(level, if (hot >= SEVERE) TIERS - 1 else if (hot >= MODERATE) 1 else 0).coerceAtMost(TIERS - 1)
 
-    /** Thermal status of the system: MODERATE costs strands, SEVERE half of the frames too. */
+    /** Most frames a second now. */
+    val ceiling: Float
+        get() {
+            val load = rates[(level - (TIERS - 1)).coerceIn(0, rates.size - 1)]
+            val cool = if (hot >= SEVERE) 30f else if (hot >= MODERATE || weak) 60f else FramePace.MOST
+            return minOf(load, cool)
+        }
+
+    /** The rates the display can run at, not the one of now: that changes with what it shows. */
+    fun on(display: List<Float>) {
+        if (display == modes) return
+        modes = display
+        rates = FramePace.ceilings(display)
+        level = level.coerceAtMost(lowest)
+    }
+
+    private val lowest: Int get() = TIERS - 1 + rates.size - 1
+
+    /** Thermal status of the system: MODERATE caps the rate at 60, SEVERE at 30. */
     fun heat(status: Int) {
-        floor = if (status >= SEVERE) TIERS else if (status >= MODERATE) 1 else 0
+        hot = status
     }
 
     /** One frame at [time]; [late] when it was dropped or took too long. */
@@ -54,7 +85,7 @@ internal class FibreLoad {
         if (strain >= LIMIT) {
             strain = 0
             calmSince = 0L
-            if (level < TIERS) {
+            if (level < lowest) {
                 level++
                 // A step back up that failed is tried again later and later.
                 if (climbed) calm = (calm * 2).coerceAtMost(CALM_NS * 16)

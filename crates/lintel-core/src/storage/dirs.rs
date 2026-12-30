@@ -139,6 +139,10 @@ impl Inbox {
     /// Creates, checks and holds each folder. Cached ones are checked again.
     fn ensure(&mut self, parts: &[&str]) -> io::Result<Pins> {
         let mut path = self.root.clone();
+        // Never made yet on a new install, or deleted since.
+        if !path.is_dir() {
+            fs::create_dir_all(&path)?;
+        }
         let mut pins = Pins::with_capacity(parts.len());
         for part in parts {
             path.push(part);

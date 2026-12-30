@@ -168,7 +168,7 @@ private fun EndDock(ui: LintelUiState, actions: LintelActions) {
         PrimaryButton(LintelStrings.get(lang, "error.5.button"), true, actions::grantStorageAccess)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
-        PrimaryButton(LintelStrings.get(lang, "dock.again"), true, actions::resetToIdle)
+        PrimaryButton(LintelStrings.get(lang, "dock.again"), true, { actions.resetToIdle(); actions.openUnifiedPicker() })
         SecondaryButton(LintelStrings.get(lang, "nav.history")) { actions.openSheet(ActiveSheet.History) }
     }
 }

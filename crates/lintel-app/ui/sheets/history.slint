@@ -2,9 +2,8 @@
 import { Theme } from "../theme.slint";
 import { Tr, AppState, HistoryRow, Sheet } from "../model.slint";
 import { FocusRing, Label, QuietButton } from "../widgets.slint";
-import { ArmButton } from "../arm.slint";
 import { Icon, Icons } from "../icons.slint";
-import { Hairline, SheetFrame } from "frame.slint";
+import { SheetFrame } from "frame.slint";
 
 component Entry inherits Rectangle {
     in property <HistoryRow> item;
@@ -77,6 +76,8 @@ component Entry inherits Rectangle {
 export component HistorySheet inherits SheetFrame {
     title: Tr.t("history.title");
     card-width: 560px;
+    ending: AppState.history.length > 0 ? Tr.t("history.clear") : "";
+    ended => { AppState.history-clear(); }
 
     if AppState.history.length == 0: Label {
         text: Tr.t("history.empty");
@@ -86,10 +87,5 @@ export component HistorySheet inherits SheetFrame {
     }
     if AppState.history.length > 0: VerticalLayout {
         for row in AppState.history: Entry { item: row; }
-    }
-    if AppState.history.length > 0: Hairline { }
-    if AppState.history.length > 0: HorizontalLayout {
-        alignment: center;
-        ArmButton { label: Tr.t("history.clear"); confirmed => { AppState.history-clear(); } }
     }
 }

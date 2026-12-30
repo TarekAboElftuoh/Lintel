@@ -9,8 +9,9 @@ pub const UNIT: u64 = 64 * 1024;
 /// Receive window granted per link.
 pub const RECV_WINDOW: u64 = 8 << 20;
 const RECV_WINDOW_RFCOMM: u64 = 128 * 1024;
-/// §7 gives Android 8 MiB of receive buffers: three fast links and RFCOMM.
-const RECV_WINDOW_ANDROID: u64 = 2 << 20;
+/// §7 gives Android 16 MiB of receive buffers: three fast links and RFCOMM. Not
+/// 8 MiB each: at 40 MB/s that is a queue of 200 ms, where senders back off.
+const RECV_WINDOW_ANDROID: u64 = 4 << 20;
 /// Unspent pacing time that may be caught up, so coarse timers cost nothing.
 const BURST_NS: u64 = 20_000_000;
 

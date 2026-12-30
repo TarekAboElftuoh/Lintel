@@ -47,7 +47,9 @@ class Ticker(private val engine: EngineController) {
                 bluetoothAt = now
                 engine.bluetooth.dialBonded()
             }
-            schedule(now + period())
+            // Away, listening comes and goes with the clock.
+            if (!engine.foreground && !engine.links.hasIpLink()) engine.activated()
+            if (running) schedule(now + period())
         }
     }
 

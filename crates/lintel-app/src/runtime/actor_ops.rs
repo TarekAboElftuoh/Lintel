@@ -4,6 +4,7 @@ use lintel_core::Event;
 use lintel_core::storage::Conflict;
 use lintel_core::Engine;
 use lintel_core::error::CoreError;
+use lintel_proto::TransportChannel;
 
 use crate::Sheet;
 use crate::drop::Payload;
@@ -47,6 +48,7 @@ impl RuntimeActor {
             Event::LinkUp { link, channel } => {
                 p.routes.push((from_transport(*channel), *link));
                 self.lanes.changed(peer_key, from_transport(*channel));
+                if *channel == TransportChannel::Usb { self.cable_due.remove(&peer_key); }
             }
             Event::RekeyNeeded { link, channel } => {
                 self.renew_lane(peer_key, from_transport(*channel), *link);
@@ -87,7 +89,8 @@ impl RuntimeActor {
             Event::TransferComplete { transfer } => {
                 p.active_transfer = None;
                 let name = self.store.peer_name(&peer_key).unwrap_or_default();
-                self.history.finish(peer_key, *transfer, name);
+                // What could not be saved is no received file.
+                if self.model.fault().is_none() { self.history.finish(peer_key, *transfer, name) } else { self.history.drop_running(peer_key, *transfer) }
             }
             Event::TransferFailed { transfer, .. } => {
                 self.history.drop_running(peer_key, *transfer);
@@ -102,9 +105,7 @@ impl RuntimeActor {
         }
         if let Event::Clip { kind, bytes } = ev {
             // Only the device chosen here, as for text that leaves.
-            if prefs.clipboard && self.clip_peer() == Some(peer_key) {
-                self.clipboard.apply_remote(&peer_key, kind, &bytes);
-            }
+            if prefs.clipboard && self.clip_peer() == Some(peer_key) { self.clipboard.take(&peer_key, kind, &bytes); }
             return;
         }
         apply_core_event(&mut self.model, &ev);
@@ -129,7 +130,7 @@ impl RuntimeActor {
     pub(crate) fn present_offer(&mut self) {
         let free = matches!(
             self.active_sheet,
-            Sheet::None | Sheet::History | Sheet::Receive
+            Sheet::None | Sheet::History | Sheet::Settings
         );
         if free && !self.offers.is_empty() {
             self.request_sheet(Sheet::Offer);

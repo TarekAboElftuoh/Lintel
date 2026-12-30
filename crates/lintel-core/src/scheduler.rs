@@ -200,8 +200,7 @@ impl Scheduler {
     /// The next span `link` should carry, already marked as in flight on it.
     pub fn pull(&mut self, link: LinkId, now: u64) -> Option<Span> {
         let lane = self.lanes.get(&link)?;
-        // RFCOMM carries control only while a faster link is healthy (§8.3).
-        if lane.suspect || (lane.is_rfcomm() && self.fast_link_up()) {
+        if lane.suspect || !self.may_help(lane) {
             return None;
         }
         let next = |s: &Span| !self.paused.contains(&s.transfer);

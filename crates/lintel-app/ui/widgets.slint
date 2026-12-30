@@ -126,6 +126,7 @@ export component QuietButton inherits Rectangle {
     in property <string> text;
     in property <string> name: root.text;
     in property <color> hover-tint: Theme.text;
+    in property <string> tip;
     // Set for the one action in a row that adds something.
     in property <bool> accent;
     in property <length> side: root.text == "" ? 12px : 11px;
@@ -182,4 +183,13 @@ export component QuietButton inherits Rectangle {
         }
     }
     if scope.has-focus: FocusRing { radius: Theme.radius-chip; }
+    // What an icon alone means, for a pointer that rests on it.
+    if root.tip != "" && touch.has-hover: Text {
+        x: (parent.width - self.width) / 2;
+        y: parent.height;
+        text: root.tip;
+        color: Theme.text-dim;
+        font-family: Theme.font-ui;
+        font-size: Theme.type-small;
+    }
 }

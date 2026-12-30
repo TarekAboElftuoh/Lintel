@@ -107,9 +107,9 @@ object LintelType {
     fun headline(live: Boolean = false, color: Color = LintelColors.Text): TextStyle = TextStyle(
         fontFamily = LintelFonts.Cairo,
         fontWeight = FontWeight.Bold,
-        fontSize = if (live) 19.sp else 24.sp,
+        fontSize = if (live) 19.sp else 20.sp,
         lineBreak = LineBreak.Heading,
-        lineHeight = if (live) 25.sp else 31.sp,
+        lineHeight = if (live) 25.sp else 26.sp,
         lineHeightStyle = ExactLines,
         color = color,
     )

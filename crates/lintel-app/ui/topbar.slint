@@ -36,8 +36,6 @@ component Lockup inherits Rectangle {
 export component TopBar inherits Rectangle {
     height: Theme.bar;
     property <int> way: Theme.rtl ? -1 : 1;
-    // Icons alone where the words would reach the name.
-    property <bool> words: root.width >= 800px;
     // Devices in reach that the stage has no place for.
     property <int> more: AppState.devices.length - 3;
 
@@ -45,13 +43,14 @@ export component TopBar inherits Rectangle {
         x: Theme.space-xs;
         width: self.preferred-width;
         // RTL mirrors a row by negating each child's `layout-order`.
-        // Lit while a device that is not paired yet is on this network.
+        // Lit while a device that is not paired yet is near. It opens on the
+        // devices that are there, or else on the QR code.
         QuietButton {
             layout-order: 1 * root.way;
             accent: AppState.nearby.length > 0;
             icon: Icons.connect;
             name: Tr.t("nav.connect");
-            text: (root.words ? Tr.t("nav.connect") : "") + (root.more > 0 ? " \u{2066}+" + root.more + "\u{2069}" : "");
+            text: Tr.t("nav.connect") + (root.more > 0 ? " \u{2066}+" + root.more + "\u{2069}" : "");
             clicked => {
                 AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
                 AppState.sheet = Sheet.connect;
@@ -59,25 +58,17 @@ export component TopBar inherits Rectangle {
         }
         QuietButton {
             layout-order: 2 * root.way;
-            icon: Icons.receive;
-            name: Tr.t("nav.receive");
-            text: root.words ? self.name : "";
-            clicked => { AppState.sheet = Sheet.receive; }
+            icon: Icons.history;
+            name: Tr.t("nav.history");
+            tip: self.name;
+            clicked => { AppState.sheet = Sheet.history; }
         }
         QuietButton {
             layout-order: 3 * root.way;
-            icon: Icons.history;
-            name: Tr.t("nav.history");
-            text: root.words ? self.name : "";
-            clicked => { AppState.sheet = Sheet.history; }
-        }
-        // A device that is not here yet: straight to the QR code.
-        QuietButton {
-            layout-order: 4 * root.way;
-            icon: Icons.plus;
-            name: Tr.t("nav.add");
-            text: root.words ? self.name : "";
-            clicked => { AppState.connect-nearby = false; AppState.sheet = Sheet.connect; }
+            icon: Icons.settings;
+            name: Tr.t("nav.settings");
+            tip: self.name;
+            clicked => { AppState.sheet = Sheet.settings; }
         }
     }
     property <length> nav-end: nav.x + nav.width;

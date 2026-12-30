@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import online.ta13.lintel.net.LocalNet
+import online.ta13.lintel.net.oneEach
 import online.ta13.lintel.qr.QrPayload
 import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.PairingMode
@@ -16,11 +17,14 @@ internal class PairState {
     var dial: Int? = null
     var paired: String? = null
     var qr: QrPayload? = null
+    /** The PC is on its way into the network that this phone opened for it. */
+    var awaitsPc = false
     val targets = ArrayDeque<Pair<Int, String>>()
 
     fun reset() {
         attempt = null
         dial = null
+        awaitsPc = false
         qr?.wipe()
         qr = null
         targets.clear()
@@ -42,6 +46,7 @@ internal fun EngineController.openPairing(): Boolean {
 
 internal fun EngineController.cancelPairing() {
     val session = pairing ?: return
+    if (pairState.awaitsPc) ownNetwork.close()
     pairState.attempt?.let { session.command(JniCodec.sasNoMatch(it)) }
     pairState.reset()
     close(session)
@@ -51,7 +56,7 @@ internal fun EngineController.cancelPairing() {
 /** Dials a nearby, unpaired device for a six-digit comparison. */
 internal fun EngineController.pairNearby(peerId: String) {
     // The "6-digit code" row names no device: only an unambiguous one is dialed.
-    val only = nearby.singleOrNull().takeIf { peerId == "nearby-sas" }
+    val only = oneEach(nearby).singleOrNull().takeIf { peerId == "nearby-sas" }
     val peer = nearby.firstOrNull { it.id == peerId } ?: only ?: return
     if (busy() || pairState.attempt != null) return
     val iface = LocalNet.interfaces().firstOrNull { it.reaches(peer.address) } ?: return
@@ -83,12 +88,13 @@ internal fun EngineController.pairQr(bytes: ByteArray): Boolean {
         }
     }
     ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Qr, sheet = ActiveSheet.None)
-    nextQrTarget()
+    val own = payload.network
+    if (own == null) nextQrTarget() else pairOnOwnNetwork(own.first, own.second) { nextQrTarget() }
     return true
 }
 
 /** One address at a time: three failures burn the PC's PSK. */
-private fun EngineController.nextQrTarget() {
+internal fun EngineController.nextQrTarget() {
     val payload = pairState.qr ?: return
     val target = pairState.targets.removeFirstOrNull()
     val request = nextRequest()
@@ -98,6 +104,7 @@ private fun EngineController.nextQrTarget() {
     if (sent) {
         pairState.dial = request
     } else {
+        ownNetwork.close()
         cancelPairing()
         ui = ui.copy(phase = TransferPhase.Failed, errorCode = 14)
     }

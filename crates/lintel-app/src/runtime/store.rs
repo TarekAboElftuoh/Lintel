@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::runtime::dpapi::{protect, unprotect};
+pub use crate::runtime::prefs::ReceivePrefs;
 
 /// Vault key mode (D3): passphrase-first for portable USB sticks, or DPAPI for this PC only.
 /// Plaintext storage is never permitted.
@@ -43,25 +44,6 @@ pub struct StoredPeer {
 
 fn yes() -> bool {
     true
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReceivePrefs {
-    pub trusted: bool,
-    pub background: bool,
-    pub clipboard: bool,
-    pub skip: bool,
-}
-
-impl Default for ReceivePrefs {
-    fn default() -> Self {
-        Self {
-            trusted: true,
-            background: true,
-            clipboard: false,
-            skip: true,
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize)]

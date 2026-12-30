@@ -1,7 +1,6 @@
 //! `XX` + Vaudenay commit-reveal SAS pairing (protocol §4).
 //! Never exposes peer name before mutual Match confirmation.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -78,16 +77,16 @@ pub async fn accept_sas(
     finish_sas(io, kind, preface.session_id, false, pending, ctx, sas_tx).await
 }
 
-/// Dials an unpaired peer using `XX` + Vaudenay commit-reveal SAS.
-pub async fn dial_sas(
-    addr: SocketAddr,
+/// Pairs over the stream that `connect` opens, using `XX` + Vaudenay
+/// commit-reveal SAS.
+pub async fn dial_sas<S: Transport>(
+    connect: impl Future<Output = Result<S, CoreError>>,
     kind: TransportChannel,
     ctx: Arc<PairingContext>,
     sas_tx: mpsc::UnboundedSender<SasPrompt>,
 ) -> Result<(SecureLink, u64), CoreError> {
     let _turn = ctx.sas_gate.try_acquire().map_err(|_| CryptoError::Busy)?;
-    let stream = lintel_core::net::connect(addr).await?;
-    let mut io: Box<dyn Transport> = Box::new(stream);
+    let mut io: Box<dyn Transport> = Box::new(connect.await?);
     let session_id = *Secret::<16>::random()?.expose();
     let preface = Preface {
         pattern: Pattern::Xx,

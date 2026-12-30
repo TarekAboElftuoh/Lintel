@@ -45,6 +45,8 @@ pub enum Command {
     /// Something is held over the window, or no longer is.
     Hold(bool),
     AddFiles(Vec<std::path::PathBuf>),
+    /// Files from Explorer's menu.
+    Handoff(Vec<std::path::PathBuf>),
     AddText(String),
     RemoveItem(usize),
     SelectDevice(Option<DeviceId>),
@@ -62,12 +64,22 @@ pub enum Command {
         allow: bool,
     },
     NewQr,
+    /// The code should also open a network of its own: "No router" is chosen.
+    OwnNetwork(bool),
     ReceiveSettings {
         trusted: bool,
         background: bool,
         clipboard: bool,
         skip: bool,
     },
+    Language {
+        arabic: bool,
+    },
+    /// Where received files go; `None` is the usual folder.
+    Folder(Option<std::path::PathBuf>),
+    OpenFolder,
+    /// Lintel was started again: show the window of this one.
+    Show,
     Rename {
         peer_key: [u8; 32],
         name: String,

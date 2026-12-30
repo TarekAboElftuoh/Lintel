@@ -25,6 +25,7 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
     app.on_pause(send(Command::PauseToggle));
     app.on_cancel(send(Command::Abort));
     app.on_qr_new(send(Command::NewQr));
+    app.on_own_network({ let run = run.clone(); move |on| run(Command::OwnNetwork(on)) });
     app.on_peer_unpair({
         let run = run.clone();
         move |id| {
@@ -86,6 +87,26 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
             });
         }
     });
+
+    app.on_folder_pick({
+        let ui = ui.as_weak();
+        move || {
+            let ui = ui.clone();
+            // The system's window blocks until the user has chosen.
+            std::thread::spawn(move || {
+                let Some(folder) = lintel_app::update::pick::folder() else { return };
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    ui.global::<AppState>().invoke_folder_chosen(folder.to_string_lossy().as_ref().into());
+                });
+            });
+        }
+    });
+    app.on_folder_chosen({
+        let run = run.clone();
+        move |folder| run(Command::Folder(Some(folder.as_str().into())))
+    });
+    app.on_folder_reset(send(Command::Folder(None)));
+    app.on_open_site(lintel_app::runtime::reveal::open_site);
 
     // Each answer quotes the prompt that is on screen right now.
     let answer = |ui: &MainWindow| {

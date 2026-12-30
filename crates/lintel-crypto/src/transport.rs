@@ -148,6 +148,19 @@ impl Channel {
     }
 
     pub fn seal(&self, plaintext: &[u8], now: Instant) -> Result<Record, CryptoError> {
+        let mut ciphertext = Vec::new();
+        let nonce = self.seal_into(plaintext, now, &mut ciphertext)?;
+        Ok(Record { nonce, ciphertext })
+    }
+
+    /// Appends the ciphertext to `out` and returns its nonce. On an error `out`
+    /// is as it was.
+    pub fn seal_into(
+        &self,
+        plaintext: &[u8],
+        now: Instant,
+        out: &mut Vec<u8>,
+    ) -> Result<u64, CryptoError> {
         self.check_usable(now)?;
         if plaintext.len() > self.transport.max_plaintext() {
             return Err(CryptoError::TooLarge);
@@ -158,24 +171,43 @@ impl Channel {
             .tx_nonce
             .try_update(Relaxed, Relaxed, |n| (n < max).then(|| n + 1))
             .map_err(|_| self.fail(CryptoError::CapReached))?;
-        let mut ciphertext = vec![0u8; plaintext.len() + TAG_LEN];
-        let n = self
+        let start = out.len();
+        out.resize(start + plaintext.len() + TAG_LEN, 0);
+        match self
             .state
-            .write_message(nonce, plaintext, &mut ciphertext)
-            .map_err(|_| self.fail(CryptoError::Auth))?;
-        ciphertext.truncate(n);
-        Ok(Record { nonce, ciphertext })
+            .write_message(nonce, plaintext, &mut out[start..])
+        {
+            Ok(n) => out.truncate(start + n),
+            Err(_) => {
+                out.truncate(start);
+                return Err(self.fail(CryptoError::Auth));
+            }
+        }
+        Ok(nonce)
     }
 
-    /// Opens a record. A repeated nonce is refused without touching the keys;
-    /// the window moves only after authentication succeeds.
     pub fn open(&self, record: &Record, now: Instant) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+        let mut plaintext = Zeroizing::new(Vec::new());
+        self.open_into(record.nonce, &record.ciphertext, now, &mut plaintext)?;
+        Ok(plaintext)
+    }
+
+    /// Opens a record into `plaintext`, which it replaces. A repeated nonce is
+    /// refused without touching the keys; the window moves only after
+    /// authentication succeeds. After an error `plaintext` holds nothing of use.
+    pub fn open_into(
+        &self,
+        nonce: u64,
+        ciphertext: &[u8],
+        now: Instant,
+        plaintext: &mut Zeroizing<Vec<u8>>,
+    ) -> Result<(), CryptoError> {
         self.check_usable(now)?;
-        let len = record.ciphertext.len();
+        let len = ciphertext.len();
         if len < TAG_LEN || len - TAG_LEN > self.transport.max_plaintext() {
             return Err(self.fail(CryptoError::TooLarge));
         }
-        if record.nonce >= self.limits.hard_records {
+        if nonce >= self.limits.hard_records {
             return Err(self.fail(CryptoError::CapReached));
         }
         let mut window = self
@@ -185,19 +217,23 @@ impl Channel {
         if self.is_closed() {
             return Err(CryptoError::Closed);
         }
-        if !window.is_fresh(record.nonce) {
+        if !window.is_fresh(nonce) {
             return Err(CryptoError::Replay);
         }
+        // Growing by itself would leave the old bytes behind, unwiped.
+        if plaintext.capacity() < len {
+            *plaintext = Zeroizing::new(Vec::with_capacity(len));
+        }
         // snow may want room for the whole input in the output buffer.
-        let mut plaintext = Zeroizing::new(vec![0u8; len]);
+        plaintext.resize(len, 0);
         let n = self
             .state
-            .read_message(record.nonce, &record.ciphertext, &mut plaintext)
+            .read_message(nonce, ciphertext, plaintext)
             .map_err(|_| self.fail(CryptoError::Auth))?;
         plaintext.truncate(n);
         self.reserve(&self.rx_bytes, n)?;
-        window.commit(record.nonce);
-        self.rx_top.fetch_max(record.nonce + 1, Relaxed);
-        Ok(plaintext)
+        window.commit(nonce);
+        self.rx_top.fetch_max(nonce + 1, Relaxed);
+        Ok(())
     }
 }

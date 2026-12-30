@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,12 +7,13 @@
 <title>Lintel</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/app.css">
+<script src="/light.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body data-state="wait">
 <div id="stage">
 <canvas id="gl" aria-hidden="true"></canvas>
-<header><svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h3l5 5h6M1 8h8M1 13h3l5-5"/></svg><b>Lintel</b><button id="lang" type="button"></button><span class="off"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.657 5.615a9 9 0 1 0 12.717 12.739M20.046 16.032a9 9 0 0 0 -12.066 -12.084M3.6 9h5.4M13 9h7.4M3.6 15h11.4M19 15h1.4M11.5 3a17 17 0 0 0 -1.493 3.022M9.16 9.167c-.68 4.027 .1 8.244 2.34 11.833M12.5 3a16.98 16.98 0 0 1 2.549 8.005M14.842 14.823a16.98 16.98 0 0 1 -2.342 6.177M3 3l18 18"/></svg><span id="offline"></span></span></header>
+<header><svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="#7fffd4" d="M1 12L1 6L3 4L3 4L3 6L3 6L3 12ZM7 4L8 4L8 6L7 6ZM15 12L15 6L13 4L8 4L8 6L13 6L13 12ZM4 13L6 13L6 15L4 15ZM12 13L10 13L10 15L12 15Z"/><path fill="#e0fff6" d="M1 13L3 13L3 15L1 15ZM15 13L13 13L13 15L15 15ZM4 12L4 3L6 1L8 1L8 3L6 3L6 12ZM12 3L12 3L10 1L8 1L8 3L10 3L10 3ZM12 7L10 7L10 12L12 12Z"/></svg><b>Lintel</b><button id="lang" type="button"></button></header>
 <main>
 <div id="pc"><i><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1z"/></svg></i><b id="pcName"></b></div>
 <div id="speed" dir="ltr" aria-hidden="true"><b id="num">0</b><span>MB/s<small id="pct">0%</small></span></div>
@@ -21,6 +22,7 @@
 </div>
 <footer>
 <div id="rail" role="progressbar" aria-labelledby="status" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+<div id="typed" hidden><input id="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000"></div>
 <div id="portal" hidden>
 <label id="drop"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2zM12 11v6M9 14h6"/></svg><span id="pickLabel"></span><input id="pick" type="file" multiple></label>
 <h2 id="offered" hidden></h2><ul id="files"></ul>

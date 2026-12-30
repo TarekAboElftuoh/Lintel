@@ -102,7 +102,7 @@ export component Stage inherits Rectangle {
         calm-x: (root.width - root.quiet) / 2,
         calm-y: root.absolute-position.y + (root.fast ? figure.y : words.y),
         calm-width: root.quiet,
-        calm-height: root.height - (root.fast ? figure.y : words.y),
+        calm-height: words.y + words.height - (root.fast ? figure.y : words.y),
     };
     property <length> quiet: max(headline.ink, sub.ink, root.fast ? figure.ink : 0px);
 
@@ -117,8 +117,12 @@ export component Stage inherits Rectangle {
     words := Rectangle {
         property <string> second: AppState.screen == Screen.active || AppState.screen == Screen.degraded
             ? (AppState.eta != "" ? AppState.eta : AppState.subline) : AppState.subline;
+        // With nothing picked yet the words stand right over the button, and
+        // the fibres get the room.
+        property <length> down: !root.live && !root.ended && AppState.tray.length == 0 ? 58px : 0px;
+        animate down { duration: Theme.fade-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         x: (root.width - self.width) / 2;
-        y: root.height - self.height - 6px;
+        y: root.height - self.height - 6px + self.down;
         width: min(root.width - 48px, 620px);
         height: headline.height + 4px + sub.height;
         accessible-role: text;
@@ -144,7 +148,7 @@ export component Stage inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: headline.height + 4px;
             // The room stays when there is nothing to add, so nothing jumps.
-            height: max(self.preferred-height, 22px);
+            height: self.text == "" && !root.live ? 0px : max(self.preferred-height, 22px);
             horizontal-alignment: center;
             text: parent.second;
             color: Theme.text-dim;

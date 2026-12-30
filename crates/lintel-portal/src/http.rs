@@ -8,17 +8,18 @@ use std::time::{Duration, Instant};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_rustls::TlsAcceptor;
 use zeroize::Zeroizing;
 
-use crate::auth::{ApprovalGate, Auth, HARD_CAP, IDLE_TIMEOUT, hex, random_secret};
+use crate::bind::{is_local_bind_ip, listen};
+use crate::auth::{ApprovalGate, Auth, HARD_CAP, IDLE_TIMEOUT, hex, random_code, random_secret};
 use crate::conn::{IDLE_KEEP_ALIVE, SlotPool, TimedIo, WRITE_STALL_TIMEOUT};
-use crate::download::offers;
+use crate::download::Offers;
+use crate::landing::verify_inbox_dir;
 use crate::routes::{Context, handle};
-use crate::upload::{Inbox, verify_inbox_dir};
+use crate::upload::Inbox;
 use crate::{PortalError, PortalTls};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -51,38 +52,14 @@ impl PortalConfig {
     }
 }
 
-/// RFC 1918, IPv4 link-local or IPv6 unique-local. IPv6 link-local is refused:
-/// a browser URL cannot carry its zone.
-pub fn is_local_bind_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
-        IpAddr::V6(v6) => v6.is_unique_local(),
-    }
-}
-
 /// A running portal. Dropping it closes every connection and wipes secrets.
 pub struct Portal {
     address: SocketAddr,
     url: Zeroizing<String>,
+    code: Zeroizing<String>,
     tls: PortalTls,
     context: Arc<Context>,
     accept: JoinHandle<()>,
-}
-
-/// Binds an ephemeral port exclusively. `SO_REUSEADDR` is never set.
-fn listen(ip: IpAddr) -> std::io::Result<TcpListener> {
-    let address = SocketAddr::new(ip, 0);
-    let socket = Socket::new(
-        Domain::for_address(address),
-        Type::STREAM,
-        Some(Protocol::TCP),
-    )?;
-    #[cfg(windows)]
-    socket.set_exclusive_address(true)?;
-    socket.bind(&address.into())?;
-    socket.listen(16)?;
-    socket.set_nonblocking(true)?;
-    TcpListener::from_std(socket.into())
 }
 
 impl Portal {
@@ -103,10 +80,11 @@ impl Portal {
     ) -> Result<Self, PortalError> {
         verify_inbox_dir(&config.inbox)?;
         let tls = PortalTls::mint(config.bind_ip)?;
-        let offers = offers(config.offered)?;
+        let offers = Offers::new(config.offered)?;
         let listener = listen(config.bind_ip)?;
         let address = listener.local_addr()?;
-        let token = random_secret()?;
+        let (token, digits) = (random_secret()?, random_code()?);
+        let code = Zeroizing::new(digits.expose().iter().map(|d| char::from(*d)).collect());
         let host = address.to_string();
         let origin = format!("https://{host}");
         // Exact capacity: a growing string would leave unwiped copies.
@@ -117,7 +95,7 @@ impl Portal {
         let context = Arc::new(Context {
             host,
             origin,
-            auth: Auth::new(token, Instant::now()),
+            auth: Auth::with_code(token, Some(digits), Instant::now()),
             gate,
             approval_timeout: config.approval_timeout.min(IDLE_TIMEOUT),
             inbox: Inbox::new(
@@ -132,6 +110,7 @@ impl Portal {
         Ok(Self {
             address,
             url,
+            code,
             tls,
             context,
             accept,
@@ -147,8 +126,33 @@ impl Portal {
         &self.url
     }
 
+    /// Six digits that do the same as the token, for typing.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
     pub fn tls(&self) -> &PortalTls {
         &self.tls
+    }
+
+    /// The browser that the user has let in.
+    pub fn connected(&self) -> Option<IpAddr> {
+        self.context.auth.approved_ip(Instant::now())
+    }
+
+    /// False once the code ran out unused, or the last browser is gone for good.
+    pub fn is_open(&self) -> bool {
+        self.context.auth.is_open(Instant::now())
+    }
+
+    /// Files that arrived since the start.
+    pub fn received(&self) -> u32 {
+        self.context.inbox.landed.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Offers these files from now on, also to a browser that is already there.
+    pub fn offer(&self, files: Vec<PathBuf>) {
+        self.context.offers.replace(files);
     }
 }
 

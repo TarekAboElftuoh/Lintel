@@ -21,6 +21,8 @@ class QrPayload private constructor(
     val pcStatic: ByteArray,
     val psk: ByteArray,
     val addresses: List<Pair<InetAddress, Int>>,
+    /** Name and passphrase of a network that this phone should open; the PC joins it. */
+    val network: Pair<String, String>?,
 ) {
     fun wipe() {
         psk.fill(0)
@@ -28,7 +30,7 @@ class QrPayload private constructor(
     }
 
     companion object {
-        /** Strict: null for anything outside §3. Network credentials are checked, not kept. */
+        /** Strict: null for anything outside §3. */
         fun parse(bytes: ByteArray): QrPayload? = try {
             read(ByteBuffer.wrap(bytes))
         } catch (_: RuntimeException) {
@@ -59,13 +61,16 @@ class QrPayload private constructor(
                 }
                 val ssid = b.get().toInt() and 0xff
                 if (ssid > 32) return null
-                b.position(b.position() + ssid)
+                val name = String(ByteArray(ssid).also { b.get(it) }, Charsets.UTF_8)
                 val pass = b.get().toInt() and 0xff
                 if (pass != 0 && pass !in 16..63) return null
-                repeat(pass) { if (b.get().toInt() !in 0x20..0x7e) return null }
+                val secret = ByteArray(pass).also { b.get(it) }
+                if (secret.any { it.toInt() !in 0x20..0x7e }) return null
                 if ((ssid == 0) != (pass == 0) || b.hasRemaining()) return null
                 ok = true
-                return QrPayload(pcStatic, psk, addresses)
+                val network = (name to String(secret, Charsets.US_ASCII)).takeIf { ssid > 0 }
+                secret.fill(0)
+                return QrPayload(pcStatic, psk, addresses, network)
             } finally {
                 if (!ok) {
                     psk.fill(0)

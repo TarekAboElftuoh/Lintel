@@ -51,6 +51,8 @@ pub mod caps {
     pub const PATHS: u32 = 1 << 1;
     /// Peer understands frame 16 (`CADENCE`).
     pub const CADENCE: u32 = 1 << 2;
+    /// Peer takes a picture of up to 16 MiB in `CLIP`, not only 1 MiB.
+    pub const PICTURE: u32 = 1 << 3;
 }
 
 wire_enum!(

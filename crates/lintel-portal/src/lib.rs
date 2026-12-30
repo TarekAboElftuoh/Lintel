@@ -6,16 +6,19 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+mod bind;
 mod conn;
 mod download;
 mod headers;
 mod http;
+mod landing;
 mod routes;
 mod tls;
 mod upload;
 
 pub use auth::ApprovalGate;
-pub use http::{Portal, PortalConfig, is_local_bind_ip};
+pub use bind::is_local_bind_ip;
+pub use http::{Portal, PortalConfig};
 pub use tls::PortalTls;
 
 #[derive(Debug, thiserror::Error)]

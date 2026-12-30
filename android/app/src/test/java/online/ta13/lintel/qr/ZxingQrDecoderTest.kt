@@ -58,6 +58,7 @@ class ZxingQrDecoderTest {
         assertArrayEquals(raw, decoded)
 
         val parsed = QrPayload.parse(decoded!!)
+        assertEquals("Lintel-Direct" to "0123456789abcdef", parsed!!.network)
         decoded.fill(0)
         assertNotNull("Expected valid protocol §3 payload", parsed)
         assertArrayEquals(pcStatic, parsed!!.pcStatic)
@@ -67,6 +68,24 @@ class ZxingQrDecoderTest {
         parsed.wipe()
         assertTrue(parsed.pcStatic.all { it == 0.toByte() })
         assertTrue(parsed.psk.all { it == 0.toByte() })
+    }
+
+    /** A screen seen through a camera: a small code among noise, its pixels split by a dark grid. */
+    @Test
+    fun findsASmallCodeInAGrainyPhoto() {
+        val raw = ByteArray(100) { (it * 7 + 1).toByte() }
+        val (code, size) = renderByteModeQr(raw, size = 360, inverted = false)
+        val (w, h) = 1600 to 1200
+        val noise = java.util.Random(4)
+        val photo = IntArray(w * h) { i ->
+            val x = i % w - (w - size) / 2
+            val y = i / w - (h - size) / 2
+            val inside = x in 0 until size && y in 0 until size
+            val light = if (inside) (if (code[y * size + x] and 0xff > 128) 190 else 40) - (if (x % 3 == 0 || y % 3 == 0) 45 else 0) else 90
+            val grey = (light + noise.nextInt(61) - 30).coerceIn(0, 255)
+            (0xff shl 24) or (grey shl 16) or (grey shl 8) or grey
+        }
+        assertArrayEquals(raw, ZxingQrDecoder.decode(photo, w, h))
     }
 
     @Test

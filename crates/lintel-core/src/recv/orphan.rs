@@ -1,18 +1,32 @@
-//! Leases, and transfers whose sender app restarted. Such a transfer may still
-//! be resumed, but it must not block a new one.
+//! Leases, and transfers whose sender app restarted. A sender that still wants
+//! one says so at once; what it does not mention has ended, and must neither
+//! block a new one nor look as if it went on.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::Receiver;
 use crate::error::Code;
 use crate::events::Events;
 use crate::session::Outbox;
 
+/// A live sender repeats its open frames as soon as a link is up. This leaves
+/// Bluetooth time enough.
+const MENTION: Duration = Duration::from_secs(3);
+
 impl Receiver {
     /// The peer app restarted: nothing running is known to be wanted.
     pub fn orphan_all(&mut self) {
         for rx in self.active.values_mut() {
-            rx.orphaned = true;
+            rx.orphaned = Some(Instant::now());
+        }
+    }
+
+    /// Ends the transfers that the restarted peer had time to mention.
+    pub fn expire_orphans(&mut self, events: &mut Events) {
+        let over = |rx: &super::slot::Rx| rx.orphaned.is_some_and(|at| at.elapsed() >= MENTION);
+        let ids: Vec<u32> = self.active.iter().filter(|(_, rx)| over(rx)).map(|(id, _)| *id).collect();
+        for id in ids {
+            self.close(id, Some(Code::Timeout as u16), events);
         }
     }
 
@@ -22,7 +36,7 @@ impl Receiver {
         let ids: Vec<u32> = self
             .active
             .iter()
-            .filter(|(_, rx)| rx.orphaned)
+            .filter(|(_, rx)| rx.orphaned.is_some())
             .map(|(id, _)| *id)
             .collect();
         for &id in &ids {
@@ -37,7 +51,7 @@ impl Receiver {
         let ids: Vec<u32> = self
             .active
             .iter()
-            .filter(|(_, rx)| !rx.orphaned)
+            .filter(|(_, rx)| rx.orphaned.is_none())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -63,7 +77,7 @@ impl Receiver {
 
     pub fn renew_leases(&self) {
         for (&id, rx) in &self.active {
-            if !rx.orphaned {
+            if rx.orphaned.is_none() {
                 self.leases.renew(self.lease_owner(id), Instant::now());
             }
         }

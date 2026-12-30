@@ -17,7 +17,8 @@ use crate::events::Notice;
 use crate::pairing;
 use crate::spool::Spool;
 
-const MAX_LISTENERS: usize = 4;
+/// Four adapters and the USB cable.
+const MAX_LISTENERS: usize = 5;
 /// Dials and sends running at once.
 const MAX_TASKS: usize = 32;
 
@@ -101,12 +102,16 @@ impl Context {
             | Command::DialBound { request, .. }
             | Command::QrPair { request, .. }
             | Command::Send(request, ..) => self.report(Notice::RequestFailed(request)),
-            Command::Listen(request, kind, addr) => {
+            Command::Listen(request, ..) | Command::ListenUsb(request, _) => {
                 listeners.retain(|_, task| !task.is_finished());
                 if listeners.len() >= MAX_LISTENERS || listeners.contains_key(&request) {
                     return self.report(Notice::RequestFailed(request));
                 }
-                let task = tasks.spawn(this.listen(request, kind, addr));
+                let task = match command {
+                    Command::Listen(_, kind, addr) => tasks.spawn(this.listen(request, kind, addr)),
+                    Command::ListenUsb(_, name) => tasks.spawn(this.listen_usb(request, name)),
+                    _ => return,
+                };
                 listeners.insert(request, task);
             }
             Command::StopListen(request) => {

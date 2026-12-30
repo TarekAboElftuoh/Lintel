@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 
 use super::support::connect;
-use super::{Pair, command, text, wait_for};
+use super::{Pair, command, text, wait_any, wait_for};
 use crate::session;
 
 fn offer(request: u32, names: &[&str]) -> Vec<u8> {
@@ -45,7 +45,16 @@ fn descriptors_cross_both_ways() {
 
     let mut saved = 0;
     while saved < contents.len() {
-        let ready = wait_for(pair.b, 20);
+        // Both files may be ready before the first one is saved.
+        let (tag, ready) = wait_any(pair.b, &[20, 21]);
+        if tag == 21 {
+            let file = u32_at(&ready, 4);
+            assert_eq!(ready[8], 1);
+            let target = pair.dir.join(format!("document{file}"));
+            assert_eq!(fs::read(target).unwrap(), contents[file as usize]);
+            saved += 1;
+            continue;
+        }
         let (file, size) = (u32_at(&ready, 4), u32_at(&ready, 12) as usize);
         assert_eq!(size, contents[file as usize].len());
         let target = pair.dir.join(format!("document{file}"));
@@ -53,10 +62,6 @@ fn descriptors_cross_both_ways() {
         fs::write(&target, vec![9; 300_000]).unwrap();
         let to = File::options().write(true).open(&target).unwrap();
         assert!(session::open_file(pair.b, transfer, file, to, true));
-        let done = wait_for(pair.b, 21);
-        assert_eq!((u32_at(&done, 4), done[8]), (file, 1));
-        assert_eq!(fs::read(target).unwrap(), contents[file as usize]);
-        saved += 1;
     }
 }
 

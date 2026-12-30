@@ -1,18 +1,17 @@
 //! Sheet transitions, QR/SAS pairing lifecycle, links, rename and unpair.
 
-use std::path::PathBuf;
+use std::net::IpAddr;
 use std::time::Instant;
 
 use lintel_core::{Config, Engine, SecureLink};
 use lintel_crypto::handshake::{QR_TTL, QrOffer};
 
 use crate::Sheet;
-use crate::drop::data::expand_paths;
 use crate::port::{Channel, DeviceId, PortEvent, State};
-use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession, TraySource};
-use crate::runtime::net_if::pick_portal_ip;
-use crate::runtime::pairing::{LinkOrigin, from_transport, to_transport};
-use crate::runtime::sas::{SasPrompt, dial_sas};
+use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession};
+use crate::runtime::own_net::{OwnNet, is_group};
+use crate::runtime::pairing::{LinkOrigin, from_transport};
+use crate::runtime::sas::SasPrompt;
 
 /// As long as a name in `HELLO` may be on the phone.
 const MAX_NAME: usize = 64;
@@ -23,6 +22,7 @@ impl RuntimeActor {
         if std::mem::replace(&mut self.active_sheet, sheet) == sheet {
             return;
         }
+        if sheet != Sheet::Connect { self.own_network(false); }
         match sheet {
             Sheet::Connect => {
                 self.drop_attempt();
@@ -32,15 +32,7 @@ impl RuntimeActor {
             Sheet::Sas => self.open_pairing_mode(),
             Sheet::Portal => {
                 self.end_pairing();
-                let picked: Vec<PathBuf> = self.tray.iter().filter_map(|t| match t {
-                    TraySource::File(p, ..) => Some(p.clone()),
-                    TraySource::Text(..) => None,
-                }).collect();
-                // The page lists files, so a folder is offered as its files.
-                let files = move || expand_paths(picked).into_iter().filter(|p| p.is_file()).collect();
-                let offered: Vec<PathBuf> = tokio::task::spawn_blocking(files).await.unwrap_or_default();
-                self.portal.set_offered(offered);
-                if let Some(ip) = pick_portal_ip() { let _ = self.portal.start(ip).await; }
+                self.open_portal().await;
             }
             Sheet::None => {
                 self.end_pairing();
@@ -51,7 +43,7 @@ impl RuntimeActor {
         }
     }
 
-    fn open_pairing_mode(&mut self) {
+    pub(crate) fn open_pairing_mode(&mut self) {
         if let Ok(mut m) = self.ctx.mode.lock() && !m.is_open() { let _ = m.open(Instant::now()); }
     }
 
@@ -69,6 +61,8 @@ impl RuntimeActor {
 
     pub(crate) fn refresh_qr(&mut self) {
         let now = Instant::now();
+        // A new code names a new network, too. One in use carries a live link.
+        if !self.on_own_net() && self.own_net.take().is_some() { self.own_network(true); }
         {
             let Ok(mode) = self.ctx.mode.lock() else { return };
             let Ok(offer) = QrOffer::new(&mode, now) else { return };
@@ -80,29 +74,21 @@ impl RuntimeActor {
         self.qr_expires = Some(now + QR_TTL);
     }
 
-    fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
-
-    pub(crate) fn pair_with(&mut self, nearby_id: [u8; 16]) {
-        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else { return };
-        let dialing = self.sas_dial.as_ref().is_some_and(|d| !d.is_finished());
-        let Some(local_ip) = self.ifaces.iter().find(|i| i.on_link(disc.addr.ip())).map(|i| i.ip) else { return };
-        if dialing || self.sas_pending() { return; }
-        (self.sas, self.active_sheet) = (None, Sheet::Sas);
-        self.open_pairing_mode();
-        let (seen, ctx, sas_tx, link_tx) = (self.ctx.clone(), self.ctx.clone(), self.sas_tx.clone(), self.link_tx.clone());
-        self.dial_seq += 1;
-        let dial = self.dial_seq;
-        self.sas_dial = Some(tokio::spawn(async move {
-            let kind = to_transport(disc.channel);
-            match dial_sas(disc.addr, kind, ctx, sas_tx.clone()).await {
-                Ok((link, id)) => {
-                    seen.remember(disc.addr.ip(), link.peer_static);
-                    let _ = link_tx.send((link, LinkOrigin::Sas(id), Some(local_ip)));
-                }
-                Err(_) => { let _ = sas_tx.send(SasPrompt::Unreachable { dial }); }
-            }
-        }));
+    fn on_own_net(&self) -> bool {
+        self.ifaces.iter().any(|i| is_group(i.ip))
     }
+
+    /// Another way of connecting was chosen, or the sheet is gone. A network that
+    /// is in use stays until the phone closes it.
+    pub(crate) fn own_network(&mut self, on: bool) {
+        let in_use = self.on_own_net();
+        if !on && self.own_net.is_some() && !in_use { self.own_net = None; }
+        if on && !in_use { self.own_net = OwnNet::open(); }
+        self.no_wifi = on && !in_use && self.own_net.is_none();
+        if self.active_sheet == Sheet::Connect { self.rebuild_qr(); }
+    }
+
+    pub(crate) fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
 
     pub(crate) fn on_sas_prompt(&mut self, prompt: SasPrompt) {
         match prompt {
@@ -150,7 +136,7 @@ impl RuntimeActor {
         self.on_link_from(link, origin, None).await;
     }
 
-    pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<std::net::IpAddr>) {
+    pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<IpAddr>) {
         let (peer_key, peer_name, channel) = (link.peer_static, link.peer.name.clone(), from_transport(link.reader.kind));
         let peer_aes = link.peer.caps & lintel_proto::message::caps::AES_HW != 0;
         match origin {
@@ -166,6 +152,8 @@ impl RuntimeActor {
                 self.trust(peer_key, &peer_name);
                 let id = DeviceId::Paired(peer_key);
                 (self.choice, self.selected) = ((self.choice.0.wrapping_add(1), id.encode()), Some(id));
+                // The code did its work: the device on the stage says so.
+                if self.active_sheet == Sheet::Connect { self.end_pairing(); self.request_sheet(Sheet::None); }
             }
         }
         self.save_failed |= self.store.set_peer_aes_hw(&peer_key, peer_aes).is_err();

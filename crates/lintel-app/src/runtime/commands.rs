@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use crate::drop::Payload;
 use crate::drop::data::tree_size;
 use crate::port::{Command, DeviceId, State};
+use crate::raise;
 use crate::runtime::actor::{RuntimeActor, TraySource};
-use crate::runtime::store::ReceivePrefs;
 
 pub(crate) fn items(payload: Payload) -> Vec<TraySource> {
     match payload {
@@ -33,15 +33,18 @@ impl RuntimeActor {
                 (false, State::Held) => self.model.state = State::Idle,
                 _ => {}
             },
-            Command::AddFiles(paths) => self.add_files(paths),
+            Command::AddFiles(paths) => { self.add_files(paths); self.sync_offered().await; }
+            Command::Handoff(paths) => self.take_handoff(paths).await,
             Command::AddText(text) => self.tray.extend(items(Payload::Text(text))),
             Command::SendTo { peer_key, payload } => self.send_to(peer_key, items(payload)).await,
-            Command::RemoveItem(idx) if idx < self.tray.len() => { self.tray.remove(idx); }
+            Command::RemoveItem(idx) if idx < self.tray.len() => { self.tray.remove(idx); self.sync_offered().await; }
             Command::RemoveItem(_) => {}
             Command::SelectDevice(id) => self.selected = id,
             Command::SheetChanged(sheet) => self.on_sheet_changed(sheet).await,
             Command::PairWith { nearby_id } => self.pair_with(nearby_id),
+            Command::NewQr if self.portal.is_running() => self.renew_portal().await,
             Command::NewQr => self.refresh_qr(),
+            Command::OwnNetwork(on) => self.own_network(on),
             Command::Send { peer_key } => self.start_send(peer_key).await,
             Command::PauseToggle => self.toggle_pause().await,
             Command::Abort => self.abort_active().await,
@@ -53,16 +56,14 @@ impl RuntimeActor {
             }
             Command::SasAnswer { attempt_id, matched } => self.answer_sas(attempt_id, matched),
             Command::PortalAnswer { request_id, allow } => self.portal.answer(request_id, allow),
-            Command::ReceiveSettings { trusted, background, clipboard, skip } => {
-                let was_clip = self.store.prefs().clipboard;
-                self.clipboard.set_enabled(clipboard);
-                let prefs = ReceivePrefs { trusted, background, clipboard, skip };
-                self.save_failed = self.store.set_prefs(prefs).is_err();
-                if was_clip != clipboard {
-                    self.held = None;
-                    self.sync_consent();
-                }
-            }
+            Command::ReceiveSettings { trusted, background, clipboard, skip } => self.change_prefs(|prefs| {
+                (prefs.trusted, prefs.background) = (trusted, background);
+                (prefs.clipboard, prefs.skip) = (clipboard, skip);
+            }),
+            Command::Language { arabic } => self.change_prefs(|prefs| prefs.arabic = arabic),
+            Command::Folder(folder) => self.choose_folder(folder),
+            Command::OpenFolder => self.open_folder(),
+            Command::Show => raise::ask(raise::Call::Show),
             Command::Rename { peer_key, name } => self.rename(peer_key, name),
             Command::Unpair { peer_key } => self.unpair(peer_key),
             Command::Reveal { id } => self.reveal(id),
@@ -70,6 +71,23 @@ impl RuntimeActor {
             Command::ClearHistory => self.history.clear(),
         }
         self.publish();
+    }
+
+    /// "Send with Lintel" in Explorer. With one device connected and free, that is
+    /// where it goes; else the files wait in the window for a choice.
+    pub(crate) async fn take_handoff(&mut self, paths: Vec<PathBuf>) {
+        let mut here = self.peers.iter().filter(|(_, p)| !p.routes.is_empty());
+        // What ended is over: its result on screen is no reason to wait.
+        let free = matches!(self.model.state, State::Idle | State::Done | State::Failed);
+        let only = match (here.next(), here.next()) {
+            (Some((&key, peer)), None) if free && peer.active_transfer.is_none() => Some(key),
+            _ => None,
+        };
+        match only {
+            Some(key) => self.send_to(key, items(Payload::Files(paths))).await,
+            None => { self.add_files(paths); self.sync_offered().await; }
+        }
+        raise::ask(raise::Call::Show);
     }
 
     pub(crate) fn add_files(&mut self, paths: Vec<PathBuf>) {

@@ -167,7 +167,7 @@ async fn pc_first_match_waits_for_the_phone_and_pairs() {
             accept_connection(stream, TransportChannel::WifiLan, ctx, sas_tx).await
         });
         let dial = tokio::spawn(dial_sas(
-            addr, TransportChannel::WifiLan, pc.ctx.clone(), pc.sas_tx.clone(),
+            lintel_core::net::connect(addr), TransportChannel::WifiLan, pc.ctx.clone(), pc.sas_tx.clone(),
         ));
         pc.on_sas_prompt(pc_rx.sas.recv().await.unwrap());
         phone.on_sas_prompt(phone_rx.sas.recv().await.unwrap());
@@ -208,7 +208,7 @@ async fn pc_first_match_waits_for_the_phone_and_pairs() {
         accept_connection(stream, TransportChannel::WifiLan, ctx, sas_tx).await
     });
     let dial = tokio::spawn(dial_sas(
-        addr, TransportChannel::WifiLan, pc.ctx.clone(), pc.sas_tx.clone(),
+        lintel_core::net::connect(addr), TransportChannel::WifiLan, pc.ctx.clone(), pc.sas_tx.clone(),
     ));
     pc.on_sas_prompt(pc_rx.sas.recv().await.unwrap());
     let id = pc.sas.as_ref().unwrap().id;

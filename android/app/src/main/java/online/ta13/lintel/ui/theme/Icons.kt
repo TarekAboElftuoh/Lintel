@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import online.ta13.lintel.ui.fibre.RouteKind
 
 /** Draws a 24-unit outline with 2-unit round strokes. Never mirrored. */
 @Composable
@@ -106,6 +107,18 @@ object LintelIcons {
      * Peers do not announce what they are. A phone pairs with the Windows app,
      * so a paired device is a computer; an unpaired one gets no claim.
      */
+    const val Settings =
+        "M14 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 6h10M18 6h2M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 12h2M10 12h10M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M4 18h11M19 18h1"
+    const val Refresh =
+        "M20 11a8.1 8.1 0 0 0 -15.5 -2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"
+
+    fun route(kind: RouteKind): String = when (kind) {
+        RouteKind.WIFI -> Wifi
+        RouteKind.USB -> Usb
+        RouteKind.DIRECT -> Direct
+        RouteKind.BLUETOOTH -> Bluetooth
+    }
+
     fun device(paired: Boolean): String = if (paired) Laptop else Nearby
 
     fun item(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {

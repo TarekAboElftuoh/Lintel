@@ -112,6 +112,12 @@ impl UiModel {
         self.routes.iter_mut().for_each(|r| r.severed = false);
     }
 
+    /// Why a file of this transfer is not there. One that was skipped because it
+    /// exists already (10) is no fault.
+    pub fn fault(&self) -> Option<u16> {
+        self.failed.iter().map(|(_, code)| *code).find(|code| *code != 10)
+    }
+
     pub fn apply(&mut self, event: PortEvent) {
         match event {
             PortEvent::LinkUp { link, channel } => {
@@ -140,7 +146,10 @@ impl UiModel {
             }
             // Progress may be dropped, so it never implies `done`.
             PortEvent::Progress { done, total } => (self.done, self.total) = (done, total),
-            PortEvent::TransferComplete => self.state = State::Done,
+            PortEvent::TransferComplete => match self.fault() {
+                None => self.state = State::Done,
+                Some(code) => (self.state, self.error) = (State::Failed, Some(code)),
+            },
             // 1 cancelled and 2 declined are not failures.
             PortEvent::TransferFailed {
                 code: code @ (1 | 2),

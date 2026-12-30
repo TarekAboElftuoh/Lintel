@@ -21,10 +21,19 @@ fn scheduler(kinds: &[TransportChannel]) -> Scheduler {
 }
 
 #[test]
-fn bluetooth_carries_data_only_while_no_faster_link_is_healthy() {
+fn bluetooth_helps_a_healthy_link_only_with_a_backlog() {
     let mut s = scheduler(&[WifiLan, BluetoothRfcomm]);
-    s.push(span(1 << 30));
-    assert!(s.pull(1, 0).is_none(), "whatever the backlog");
+    s.push(span(rescue::BACKLOG));
+    assert!(s.pull(1, 0).is_some());
+    assert!(s.pull(1, 0).is_none(), "one unit less is too little");
+    assert!(s.pull(0, 0).is_some());
+}
+
+#[test]
+fn bluetooth_takes_small_work_only_while_no_faster_link_is_healthy() {
+    let mut s = scheduler(&[WifiLan, BluetoothRfcomm]);
+    s.push(span(4 << 20));
+    assert!(s.pull(1, 0).is_none());
     assert!(s.pull(0, 0).is_some());
     // Silent is enough: the fast link need not be closed first.
     const MS: u64 = 1_000_000;

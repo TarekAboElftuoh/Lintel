@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
+#[cfg(windows)]
+use crate::runtime::clip_picture;
+
 pub const CLIP_TEXT: u8 = 1;
 /// UTF-8 bytes. The same on Android, where a longer text may not fit through Binder.
 pub const MAX_CLIP_BYTES: usize = 128 * 1024;
@@ -111,6 +114,23 @@ impl ClipboardBridge {
             if let Ok(rt) = tokio::runtime::Handle::try_current() { rt.spawn_blocking(write); } else { write(); }
         }
         true
+    }
+
+    /// Whatever the chosen device sent.
+    pub fn take(&mut self, peer: &[u8; 32], kind: u8, bytes: &Zeroizing<Vec<u8>>) -> bool {
+        if kind == lintel_core::clip::PNG { self.apply_picture(bytes) } else { self.apply_remote(peer, kind, bytes) }
+    }
+
+    /// A screenshot from the phone, ready for Ctrl+V. What it replaces is gone, as
+    /// with any copy; it is never sent back, for pictures leave from the phone only.
+    pub fn apply_picture(&self, png: &Zeroizing<Vec<u8>>) -> bool {
+        if !self.enabled.load(Ordering::SeqCst) { return false; }
+        #[cfg(windows)]
+        if !cfg!(test) && let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let png = png.clone();
+            rt.spawn_blocking(move || clip_picture::to_dib(&png).is_some_and(|dib| win::write_picture(&png, &dib)));
+        }
+        !png.is_empty()
     }
 
     fn start_watcher(&mut self) {

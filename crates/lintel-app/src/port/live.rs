@@ -10,6 +10,8 @@ pub struct LiveDevice {
     pub label: String,
     pub channel: Channel,
     pub paired: bool,
+    /// Lanes that are up, in protocol order.
+    pub lanes: [bool; 4],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -66,14 +68,23 @@ pub struct LivePortal {
     /// `(request_id, ip)` of the browser being asked about.
     pub pending: Option<(u64, String)>,
     pub remaining_secs: u64,
+    /// Six digits for a device without a camera.
+    pub code: String,
+    /// Address of the browser that was let in, and how many files it sent.
+    pub connected: Option<String>,
+    pub received: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LivePrefs {
     pub trusted: bool,
     pub background: bool,
     pub clipboard: bool,
     pub skip: bool,
+    pub arabic: bool,
+    /// Where received files go now, and whether the user chose it.
+    pub folder: String,
+    pub custom_folder: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +105,10 @@ pub struct LiveView {
     pub selected_device: Option<usize>,
     pub tray: Vec<LiveTrayItem>,
     pub tray_total_bytes: u64,
+    /// A phone is on the USB cable, whether or not Lintel is open on it.
+    pub cable: bool,
+    /// "No router" was chosen on a PC without Wi-Fi.
+    pub no_wifi: bool,
     pub qr_payload: Option<Vec<u8>>,
     pub qr_remaining_secs: u64,
     pub sas: Option<LiveSas>,

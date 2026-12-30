@@ -1,6 +1,6 @@
 //! Background Tokio actor coordinating Engine, TCP listener, pairing, discovery, and portal.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use crate::Sheet;
 use crate::port::{Alert, Channel, Command, DeviceId, LiveView, UiModel};
 pub(crate) use crate::runtime::actor_parts::{Inbound, PeerHandle, PendingOffer, SasSession, TraySource};
 use crate::runtime::bluetooth;
+use crate::runtime::own_net::OwnNet;
 use crate::runtime::clip_sync::HeldClip;
 use crate::runtime::clipboard::ClipboardBridge;
 use crate::runtime::discovery::DiscoveredPeer;
@@ -28,14 +29,18 @@ use crate::runtime::net_if::{LocalInterface, pick_portal_ip};
 use crate::runtime::net_watch::{Network, scan_interfaces};
 use crate::runtime::pairing::PairingContext;
 use crate::runtime::portal::PortalManager;
+use crate::runtime::prefs::landing_folder;
 use crate::runtime::sas::SasPrompt;
 use crate::runtime::store::IdentityStore;
+use crate::runtime::usb::Cable;
 
 pub struct RuntimeActor {
     pub(crate) store: IdentityStore,
     pub(crate) ctx: Arc<PairingContext>,
     pub(crate) leases: Arc<LeaseTable>,
+    /// Where received files go, and where they go by default.
     pub(crate) inbox: PathBuf,
+    pub(crate) home: PathBuf,
     pub(crate) ifaces: Vec<LocalInterface>,
     pub(crate) tcp_port: u16,
     pub(crate) net: Network,
@@ -71,8 +76,16 @@ pub struct RuntimeActor {
     pub(crate) sas_tx: mpsc::UnboundedSender<SasPrompt>,
     pub(crate) dialed_tx: mpsc::UnboundedSender<(Job, Outcome)>,
     pub(crate) sized_tx: mpsc::UnboundedSender<(PathBuf, u64)>,
-    /// Paired peers in use but not on Bluetooth, for the RFCOMM dialer.
-    pub(crate) bt_wanted: watch::Sender<Vec<[u8; 32]>>,
+    /// Paired peers that are not on Bluetooth, for the RFCOMM dialer.
+    pub(crate) bt_wanted: watch::Sender<bluetooth::Wanted>,
+    /// The network that the code on screen promises.
+    pub(crate) own_net: Option<OwnNet>,
+    /// It was asked for, and this PC has no Wi-Fi.
+    pub(crate) no_wifi: bool,
+    /// Lanes through `adb`. `None` until the runtime runs.
+    pub(crate) cable: Option<Cable>,
+    /// Peers whose cable lane needs new keys.
+    pub(crate) cable_due: HashSet<[u8; 32]>,
 }
 
 impl RuntimeActor {
@@ -108,17 +121,19 @@ impl RuntimeActor {
         let (dialed_tx, dialed) = mpsc::unbounded_channel();
         let mut clipboard = ClipboardBridge::new(clip_tx);
         clipboard.set_enabled(store.prefs().clipboard);
+        let home = inbox;
+        let inbox = landing_folder(store.prefs().folder.as_deref(), &home);
         let portal = PortalManager::new(inbox.clone(), notify.clone());
         let history = History::load(store.beside("history.dpapi"));
         let actor = Self {
-            store, ctx, leases: Arc::default(), inbox, ifaces, tcp_port: 0, net: Network::default(), lanes: Lanes::default(),
+            store, ctx, leases: Arc::default(), inbox, home, ifaces, tcp_port: 0, net: Network::default(), lanes: Lanes::default(),
             peers: HashMap::new(), discovered: Vec::new(), clipboard,
             selected: None, tray: Vec::new(), history, held: None,
             regroup: false, choice: Default::default(), qr_payload: None,
             qr_expires: None, sas: None, sas_dial: None, dial_seq: 0, offers: VecDeque::new(), portal,
             active_sheet: Sheet::None, sheet_request: None, sheet_seq: 0, save_failed: false,
             model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx, dialed_tx,
-            bt_wanted: watch::channel(Vec::new()).0,
+            bt_wanted: watch::channel(Default::default()).0, own_net: None, no_wifi: false, cable: None, cable_due: HashSet::new(),
         };
         (actor, Inbound { core, link, sas, clip, sized, dialed })
     }
@@ -151,6 +166,10 @@ impl RuntimeActor {
         bluetooth::start(
             actor.ctx.clone(), actor.link_tx.clone(), actor.sas_tx.clone(), actor.bt_wanted.subscribe(),
         );
+        let cable = Cable::start(actor.ctx.clone(), actor.link_tx.clone());
+        let (mut phones, mut pairable) = (cable.phones.clone(), cable.pairable.clone());
+        actor.cable = Some(cable);
+        actor.settle_startup(actor.store.prefs().background);
         actor.publish();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
@@ -165,6 +184,8 @@ impl RuntimeActor {
                     actor.dial_lanes();
                     actor.publish();
                 }
+                Ok(()) = phones.changed() => { actor.sync_cable(); actor.publish(); }
+                Ok(()) = pairable.changed() => actor.publish(),
                 Some((k, b)) = rx.clip.recv() => actor.on_local_clip(k, b),
                 Some((job, outcome)) = rx.dialed.recv() => actor.on_dialed(job, outcome),
                 Some((path, bytes)) = rx.sized.recv() => actor.on_sized(&path, bytes),
@@ -174,20 +195,21 @@ impl RuntimeActor {
         actor.portal.stop();
     }
 
-    pub(crate) fn bluetooth_wanted(&self) -> Vec<[u8; 32]> {
-        // Not first, unless a transfer has lost every lane and waits.
-        let wants = |key: &[u8; 32]| {
-            self.peers.get(key).is_some_and(|p| {
-                let radio = |r: &(Channel, u32)| r.0 == Channel::Bluetooth;
-                !p.routes.iter().any(radio) && (!p.routes.is_empty() || p.active_transfer.is_some())
-            })
-        };
-        self.store.peers().iter().map(|p| p.static_key).filter(|k| wants(k)).collect()
+    pub(crate) fn bluetooth_wanted(&self) -> bluetooth::Wanted {
+        let radio = |p: &PeerHandle| p.routes.iter().any(|r| r.0 == Channel::Bluetooth);
+        let near = |p: &PeerHandle| !p.routes.is_empty() || p.active_transfer.is_some();
+        let lacks = |key: &[u8; 32]| !self.peers.get(key).is_some_and(radio);
+        let mut keys: Vec<_> = self.store.peers().iter().map(|p| p.static_key).filter(lacks).collect();
+        // Those that are here go first: the others may be anywhere.
+        keys.sort_by_key(|key| !self.peers.get(key).is_some_and(near));
+        let rush = keys.first().is_some_and(|key| self.peers.get(key).is_some_and(near));
+        bluetooth::Wanted { keys, rush }
     }
 
     async fn on_tick(&mut self) {
         self.expire_clip();
         self.dial_lanes();
+        self.sync_cable();
         let relinking = self.sync_consent();
         let wanted = self.bluetooth_wanted();
         self.bt_wanted.send_if_modified(|old| {

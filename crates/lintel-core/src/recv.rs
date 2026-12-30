@@ -172,7 +172,7 @@ impl Receiver {
             return Ok(());
         }
         if let Some(rx) = self.active.get_mut(&id)
-            && std::mem::take(&mut rx.orphaned)
+            && rx.orphaned.take().is_some()
             && !self.reacquire(id, out, events)
         {
             return Ok(());

@@ -1,90 +1,61 @@
-// Offline browser portal panel (blueprint 2.1).
+// A device without Lintel: it scans, this PC says yes, and files go both ways.
 import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
-import { ActionButton, Label } from "../widgets.slint";
-import { SheetFrame, Hairline, QrPlate } from "frame.slint";
+import { ActionButton, Label, QuietButton } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+import { SheetFrame, Hairline } from "frame.slint";
+import { QrPlate } from "plate.slint";
+
+// Something to read or type exactly: never mirrored.
+component Exact inherits Text {
+    color: Theme.main;
+    font-family: Theme.font-numeric;
+    font-weight: Theme.numeric-weight;
+    font-size: 20px;
+    horizontal-alignment: Theme.rtl ? right : left;
+    wrap: word-wrap;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+component Quiet inherits Label {
+    color: Theme.text-dim;
+    font-size: Theme.type-small-large;
+}
 
 export component PortalPanel inherits SheetFrame {
     title: Tr.t("portal.title");
     backdrop-closes: false;
     property <int> way: Theme.rtl ? -1 : 1;
+    property <bool> asked: AppState.portal-request != "";
+    property <bool> up: AppState.portal-address != "";
 
-    // Browser approval prompt when an incoming request is pending.
-    if AppState.portal-request != "": Rectangle {
-        border-radius: Theme.radius-control;
-        background: Theme.pick;
-        border-width: Theme.edge-width;
-        border-color: Theme.main;
-
-        VerticalLayout {
-            padding: Theme.space-m;
-            spacing: Theme.space-m;
-
-            Label {
-                text: AppState.portal-request;
-                font-weight: Theme.bold;
-            }
-
-            HorizontalLayout {
-                spacing: Theme.space-s;
-                ActionButton {
-                    layout-order: 1 * root.way;
-                    horizontal-stretch: 1;
-                    preferred-width: 200px;
-                    min-height: Theme.primary-height;
-                    primary: true;
-                    enter-activates: false;
-                    text: Tr.t("portal.allow");
-                    clicked => { AppState.portal-answer(true); }
-                }
-                ActionButton {
-                    layout-order: 2 * root.way;
-                    horizontal-stretch: 1;
-                    preferred-width: 200px;
-                    min-height: Theme.primary-height;
-                    enter-activates: false;
-                    text: Tr.t("portal.deny");
-                    clicked => { AppState.portal-answer(false); }
-                }
-            }
-        }
+    if !root.up: Label {
+        text: Tr.t("portal.none");
+        color: Theme.text-dim;
+        horizontal-alignment: center;
+        height: 160px;
+        vertical-alignment: center;
     }
 
-    // What to check on one side, what to scan on the other.
-    HorizontalLayout {
+    if root.up: HorizontalLayout {
         spacing: Theme.space-xxl;
 
         VerticalLayout {
             layout-order: Theme.rtl ? 2 : 1;
-            horizontal-stretch: 1.15;
+            horizontal-stretch: 1.25;
             preferred-width: 0px;
             alignment: center;
             spacing: 14px;
 
-            Text {
-                text: AppState.portal-link;
-                color: Theme.main;
-                font-family: Theme.font-numeric;
-                font-size: 18px;
-                font-weight: Theme.numeric-weight;
-                horizontal-alignment: Theme.rtl ? right : left;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: AppState.portal-link;
-            }
+            Label { text: Tr.t("portal.scan"); font-size: 20px; font-weight: Theme.bold; }
+            Quiet { text: Tr.t("portal.warn"); }
             Hairline { }
-            Label { text: Tr.t("portal.warn"); color: Theme.warn; }
-            // SHA-256 fingerprint in groups of 4; never mirrored.
-            Text {
-                text: AppState.portal-fingerprint;
-                color: Theme.text;
-                font-family: Theme.font-numeric;
-                font-size: Theme.type-body-large;
-                font-weight: Theme.numeric-weight;
-                horizontal-alignment: Theme.rtl ? right : left;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: AppState.portal-fingerprint;
+            Quiet { text: Tr.t("portal.type"); }
+            HorizontalLayout {
+                spacing: Theme.space-l;
+                Exact { layout-order: 1 * root.way; text: AppState.portal-address; font-size: 17px; vertical-alignment: center; }
+                Exact { layout-order: 2 * root.way; text: AppState.portal-code; vertical-alignment: center; }
             }
         }
 
@@ -93,16 +64,64 @@ export component PortalPanel inherits SheetFrame {
             horizontal-stretch: 1;
             preferred-width: 0px;
             alignment: center;
-            spacing: 14px;
+            spacing: Theme.space-s;
             HorizontalLayout {
                 alignment: center;
                 QrPlate { source: AppState.qr-image; }
             }
-            Label {
-                text: AppState.portal-time;
-                color: Theme.text-dim;
-                horizontal-alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                QuietButton { icon: Icons.history; text: Tr.t("qr.new"); clicked => { AppState.qr-new(); } }
             }
         }
+    }
+
+    // One line that always says where things stand; the question takes its place.
+    if root.up: Rectangle {
+        height: 64px;
+        border-radius: Theme.radius-control;
+        background: root.asked ? Theme.pick : Theme.well;
+        border-width: Theme.edge-width;
+        border-color: root.asked || AppState.portal-on ? Theme.main : Theme.edge-quiet;
+
+        HorizontalLayout {
+            padding-left: Theme.space-l;
+            padding-right: Theme.space-m;
+            spacing: Theme.space-m;
+            cross-axis-alignment: center;
+            Icon {
+                layout-order: 1 * root.way;
+                commands: Icons.browser;
+                tint: root.asked || AppState.portal-on ? Theme.main : Theme.text-dim;
+            }
+            Label {
+                layout-order: 2 * root.way;
+                horizontal-stretch: 1;
+                text: root.asked ? AppState.portal-request : AppState.portal-state;
+                font-weight: root.asked || AppState.portal-on ? Theme.label : Theme.regular;
+                color: root.asked || AppState.portal-on ? Theme.text : Theme.text-dim;
+            }
+            if root.asked: ActionButton {
+                layout-order: 3 * root.way;
+                enter-activates: false;
+                text: Tr.t("portal.deny");
+                clicked => { AppState.portal-answer(false); }
+            }
+            if root.asked: ActionButton {
+                layout-order: 4 * root.way;
+                primary: true;
+                enter-activates: false;
+                text: Tr.t("portal.allow");
+                clicked => { AppState.portal-answer(true); }
+            }
+        }
+    }
+    if root.up: Quiet { text: Tr.t("portal.files"); horizontal-alignment: center; }
+    // For whoever wants to be sure of the page before going past the warning.
+    if root.up: Quiet {
+        text: Tr.t("portal.print") + " " + AppState.portal-fingerprint;
+        color: Theme.unlit;
+        font-size: Theme.type-small;
+        horizontal-alignment: center;
     }
 }

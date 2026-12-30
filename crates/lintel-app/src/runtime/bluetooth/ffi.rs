@@ -6,6 +6,8 @@ use std::io;
 use socket2::SockAddr;
 #[cfg(windows)]
 pub(crate) use windows_impl::{Server, connect, paired_devices, server, wait_readable};
+#[cfg(all(windows, test))]
+pub(crate) use windows_impl::connect_to;
 
 pub(crate) const AF_BTH: u16 = 32;
 /// Asks Windows for any free RFCOMM server channel.
@@ -159,8 +161,12 @@ mod windows_impl {
     /// Blocking. Port 0 with a service class makes Windows look the channel up
     /// in the peer's SDP records.
     pub(crate) fn connect(address: u64) -> io::Result<Socket> {
+        connect_to(address, SERVICE_UUID)
+    }
+
+    pub(crate) fn connect_to(address: u64, service: u128) -> io::Result<Socket> {
         let socket = socket()?;
-        socket.connect(&sockaddr(address, SERVICE_UUID, 0)?)?;
+        socket.connect(&sockaddr(address, service, 0)?)?;
         Ok(socket)
     }
 

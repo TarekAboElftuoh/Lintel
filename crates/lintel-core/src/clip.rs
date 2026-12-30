@@ -1,4 +1,4 @@
-//! Clipboard frames (protocol §6 `CLIP`): 1 byte to 1 MiB of text or PNG.
+//! Clipboard frames (protocol §6 `CLIP`): up to 1 MiB of text, 16 MiB of PNG.
 
 use zeroize::Zeroizing;
 
@@ -6,10 +6,17 @@ use crate::error::CoreError;
 use crate::session::Ranges;
 use crate::wire::{Body, Message};
 
+/// Text, and all that a peer without `caps::PICTURE` takes.
 pub const MAX_CLIP: usize = 1 << 20;
+/// A screenshot of a large phone is 2 to 6 MiB as PNG.
+pub const MAX_PICTURE: usize = 16 << 20;
 pub const TEXT: u8 = 1;
 pub const PNG: u8 = 2;
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+pub const fn max_len(kind: u8) -> usize {
+    if kind == PNG { MAX_PICTURE } else { MAX_CLIP }
+}
 
 fn valid_content(kind: u8, bytes: &[u8]) -> bool {
     match kind {
@@ -21,7 +28,7 @@ fn valid_content(kind: u8, bytes: &[u8]) -> bool {
 
 /// Splits a clipboard into frames of at most `chunk` bytes.
 pub fn split(id: u32, kind: u8, bytes: &[u8], chunk: usize) -> Result<Vec<Message>, CoreError> {
-    if id == 0 || bytes.is_empty() || bytes.len() > MAX_CLIP || !valid_content(kind, bytes) {
+    if id == 0 || bytes.is_empty() || bytes.len() > max_len(kind) || !valid_content(kind, bytes) {
         return Err(CoreError::Violation("clipboard content"));
     }
     let total = bytes.len() as u32;
@@ -89,7 +96,7 @@ impl ClipReceiver {
         let size = total as usize;
         let start = usize::try_from(offset).map_err(|_| BAD)?;
         let end = start.checked_add(data.len()).ok_or(BAD)?;
-        if id == 0 || size == 0 || size > MAX_CLIP || end > size || ![TEXT, PNG].contains(&kind) {
+        if id == 0 || size == 0 || size > max_len(kind) || end > size || ![TEXT, PNG].contains(&kind) {
             return Err(BAD);
         }
         if !self.enabled {

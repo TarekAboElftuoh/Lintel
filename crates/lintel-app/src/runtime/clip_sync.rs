@@ -93,6 +93,7 @@ impl RuntimeActor {
         if all {
             if !self.ctx.regroup() { return false; }
             self.regroup = false;
+            self.adopt_folder();
         }
         let mut dropped = false;
         for key in idle {

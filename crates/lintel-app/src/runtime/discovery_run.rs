@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use crate::runtime::discovery::{
     DISCOVERY_PORT, DiscoveredPeer, PeerTable, decode_beacon, encode_beacon,
 };
+use crate::runtime::nearby::FAMILY;
 use crate::runtime::net_if::LocalInterface;
 use crate::runtime::net_watch::Listening;
 
@@ -49,7 +50,7 @@ fn bind_udp(ip: Ipv4Addr) -> Option<UdpSocket> {
     UdpSocket::from_std(sock.into()).ok()
 }
 
-fn open(ip: Ipv4Addr, iface: LocalInterface, tx: mpsc::Sender<Datagram>) -> Option<Beacon> {
+fn open(ip: Ipv4Addr, iface: LocalInterface, family: Family, tx: mpsc::Sender<Datagram>) -> Option<Beacon> {
     let socket = Arc::new(bind_udp(ip)?);
     let rx = socket.clone();
     let reader = tokio::spawn(async move {
@@ -64,11 +65,11 @@ fn open(ip: Ipv4Addr, iface: LocalInterface, tx: mpsc::Sender<Datagram>) -> Opti
             }
         }
     });
-    Some(Beacon { ip, iface, id: random_id(), socket, reader })
+    Some(Beacon { ip, iface, id: random_id(family), socket, reader })
 }
 
 /// Opens and closes sockets to match `wanted`. A failed bind is retried later.
-fn reconcile(beacons: &mut Vec<Beacon>, wanted: &[LocalInterface], tx: &mpsc::Sender<Datagram>) {
+fn reconcile(beacons: &mut Vec<Beacon>, wanted: &[LocalInterface], family: Family, tx: &mpsc::Sender<Datagram>) {
     let same = |a: &LocalInterface, b: &LocalInterface| {
         (a.ip, a.prefix, a.channel) == (b.ip, b.prefix, b.channel)
     };
@@ -76,7 +77,7 @@ fn reconcile(beacons: &mut Vec<Beacon>, wanted: &[LocalInterface], tx: &mpsc::Se
     for iface in wanted {
         let IpAddr::V4(ip) = iface.ip else { continue };
         if is_local(iface.ip) && !ip.is_loopback() && !beacons.iter().any(|b| b.ip == ip) {
-            beacons.extend(open(ip, iface.clone(), tx.clone()));
+            beacons.extend(open(ip, iface.clone(), family, tx.clone()));
         }
     }
 }
@@ -90,6 +91,7 @@ pub(crate) async fn run_discovery(
     let (datagram_tx, mut datagrams) = mpsc::channel(64);
     let mut beacons: Vec<Beacon> = Vec::new();
     let mut rotated_at = Instant::now();
+    let mut family = new_family();
     let mut peers = PeerTable::default();
     let mut dirty = false;
     let mut flush = tokio::time::interval(PUBLISH_INTERVAL);
@@ -105,15 +107,16 @@ pub(crate) async fn run_discovery(
                     return;
                 }
                 let wanted = net.borrow_and_update().1.clone();
-                reconcile(&mut beacons, &wanted, &datagram_tx);
+                reconcile(&mut beacons, &wanted, family, &datagram_tx);
                 dirty |= peers.retain_on_link(&wanted);
             }
             _ = interval.tick() => {
                 let now = Instant::now();
                 let (port, wanted) = net.borrow().clone();
-                reconcile(&mut beacons, &wanted, &datagram_tx);
+                reconcile(&mut beacons, &wanted, family, &datagram_tx);
                 if now.saturating_duration_since(rotated_at) >= ID_ROTATE {
-                    beacons.iter_mut().for_each(|b| b.id = random_id());
+                    family = new_family();
+                    beacons.iter_mut().for_each(|b| b.id = random_id(family));
                     rotated_at = now;
                 }
                 for b in &beacons {
@@ -144,8 +147,15 @@ pub(crate) async fn run_discovery(
     }
 }
 
-fn random_id() -> [u8; 16] {
-    Secret::<16>::random()
-        .map(|s| *s.expose())
-        .unwrap_or([0x42; 16])
+/// The half that this PC's beacons share, so that it shows up once elsewhere.
+type Family = [u8; FAMILY];
+
+fn new_family() -> Family {
+    Secret::random().map_or([0x42; FAMILY], |s| *s.expose())
+}
+
+fn random_id(family: Family) -> [u8; 16] {
+    let mut id = Secret::<16>::random().map_or([0x42; 16], |s| *s.expose());
+    id[..FAMILY].copy_from_slice(&family);
+    id
 }

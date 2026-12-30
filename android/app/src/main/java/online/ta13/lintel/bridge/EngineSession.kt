@@ -37,6 +37,9 @@ class EngineSession(
     val listeners = HashMap<Int, LocalIface>()
     val ports = HashMap<Int, Int>()
 
+    /** Waits for the USB cable already. */
+    var onCable = false
+
     fun command(bytes: ByteArray): Boolean = NativeBridge.command(native, bytes) == 0
 
     fun poll() {

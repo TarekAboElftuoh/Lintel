@@ -4,6 +4,7 @@
 //! radio both stay idle and the other channels are unaffected.
 
 pub(crate) mod ffi;
+mod plan;
 pub(crate) mod pump;
 #[cfg(test)]
 mod tests;
@@ -24,16 +25,14 @@ use tokio::task::JoinSet;
 use crate::runtime::listen::{LinkSender, blameless};
 use crate::runtime::pairing::{LinkOrigin, PairingContext, accept_connection};
 use crate::runtime::sas::SasPrompt;
+#[cfg(test)]
+pub(crate) use plan::{LIST_AGAIN, REDIAL_MIN};
+pub(crate) use plan::{AWAY_MAX, DialPlan, REDIAL_MAX, Wanted};
 use pump::off_runtime;
 
 const KIND: TransportChannel = TransportChannel::BluetoothRfcomm;
 /// The radio may be switched on later.
 const LISTEN_RETRY: Duration = Duration::from_secs(15);
-const DIAL_TICK: Duration = Duration::from_secs(1);
-/// Protocol §8.6: redial jittered 250 ms to 8 s.
-pub(crate) const REDIAL_MIN: Duration = Duration::from_millis(250);
-pub(crate) const REDIAL_MAX: Duration = Duration::from_secs(8);
-
 /// Open sockets by device address.
 type Live = Arc<Mutex<HashMap<u64, Weak<Socket>>>>;
 
@@ -48,13 +47,13 @@ fn keep(live: &Live, address: u64, socket: Weak<Socket>) {
     live.insert(address, socket);
 }
 
-/// Starts listening and dialing. `wanted` holds the paired peers that are on
-/// an IP link and not on Bluetooth.
+/// Starts listening and dialing. `wanted` holds the paired peers that are not
+/// on Bluetooth.
 pub(crate) fn start(
     ctx: Arc<PairingContext>,
     link_tx: LinkSender,
     sas_tx: mpsc::UnboundedSender<SasPrompt>,
-    wanted: watch::Receiver<Vec<[u8; 32]>>,
+    wanted: watch::Receiver<Wanted>,
 ) {
     let live = Live::default();
     tokio::spawn(listen(ctx.clone(), link_tx.clone(), sas_tx, live.clone()));
@@ -131,67 +130,19 @@ async fn listen(
     }
 }
 
-#[derive(Default)]
-struct Device {
-    busy: bool,
-    failures: u32,
-    not_before: Option<Instant>,
-    cursor: usize,
-    /// The peer that answered here last. Kept in memory only.
-    peer: Option<[u8; 32]>,
-}
-
-/// Which peer to try on which bonded device, and when. The vault has no device
-/// addresses, so peers are tried in turn until one answers.
-#[derive(Default)]
-pub(crate) struct DialPlan(HashMap<u64, Device>);
-
-impl DialPlan {
-    pub(crate) fn pick(&mut self, address: u64, wanted: &[[u8; 32]], now: Instant) -> Option<[u8; 32]> {
-        let device = self.0.entry(address).or_default();
-        if wanted.is_empty() || device.busy || device.not_before.is_some_and(|t| now < t) {
-            return None;
-        }
-        let key = match device.peer.filter(|p| wanted.contains(p)) {
-            Some(known) => known,
-            None => wanted[device.cursor % wanted.len()],
-        };
-        device.busy = true;
-        Some(key)
-    }
-
-    /// `jitter` spreads the delay over 75 % to 125 %.
-    pub(crate) fn done(&mut self, address: u64, key: [u8; 32], ok: bool, jitter: u8, now: Instant) {
-        let device = self.0.entry(address).or_default();
-        device.busy = false;
-        if ok {
-            (device.peer, device.failures) = (Some(key), 0);
-        } else {
-            device.failures = device.failures.saturating_add(1);
-            device.cursor = device.cursor.wrapping_add(1);
-            if device.peer == Some(key) {
-                device.peer = None;
-            }
-        }
-        let base = REDIAL_MIN * (1 << device.failures.min(5));
-        let spread = base * (192 + u32::from(jitter) / 2) / 256;
-        device.not_before = Some(now + spread.clamp(REDIAL_MIN, REDIAL_MAX));
-    }
-}
-
 async fn attempt(
     ctx: &PairingContext,
     address: u64,
     key: [u8; 32],
     live: &Live,
     link_tx: &LinkSender,
-    wanted: &watch::Receiver<Vec<[u8; 32]>>,
+    wanted: &watch::Receiver<Wanted>,
 ) -> bool {
     let Some(Ok(socket)) = off_runtime(move || ffi::connect(address)).await else {
         return false;
     };
     // Connecting is slow; the IP link may be gone by now.
-    if !wanted.borrow().contains(&key) {
+    if !wanted.borrow().keys.contains(&key) {
         return false;
     }
     let Ok((stream, alive)) = pump::bridge(socket) else { return false };
@@ -205,18 +156,25 @@ async fn attempt(
 async fn dial(
     ctx: Arc<PairingContext>,
     link_tx: LinkSender,
-    mut watched: watch::Receiver<Vec<[u8; 32]>>,
+    mut watched: watch::Receiver<Wanted>,
     live: Live,
 ) {
     let mut plan = DialPlan::default();
     let mut attempts = JoinSet::new();
-    let mut tick = tokio::time::interval(DIAL_TICK);
+    let due = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(due);
     loop {
         tokio::select! {
-            changed = watched.changed() => if changed.is_ok() { tick.reset_immediately() } else { return },
-            _ = tick.tick(), if !watched.borrow().is_empty() => {
-                let wanted = watched.borrow().clone();
-                for address in off_runtime(ffi::paired_devices).await.unwrap_or_default() {
+            changed = watched.changed() => {
+                if changed.is_err() { return }
+                if watched.borrow_and_update().rush { plan.hurry(); }
+                due.as_mut().reset(tokio::time::Instant::now());
+            }
+            () = &mut due, if !watched.borrow().keys.is_empty() => {
+                let wanted = watched.borrow().keys.clone();
+                let bonded = off_runtime(ffi::paired_devices).await.unwrap_or_default();
+                plan.keep(&bonded);
+                for address in bonded {
                     if is_live(&live, address) {
                         continue;
                     }
@@ -228,10 +186,13 @@ async fn dial(
                         (address, key, ok)
                     });
                 }
+                due.as_mut().reset(tokio::time::Instant::now() + plan.rest(Instant::now()));
             }
             Some(Ok((address, key, ok))) = attempts.join_next() => {
                 let jitter = Secret::<1>::random().map_or(128, |s| s.expose()[0]);
-                plan.done(address, key, ok, jitter, Instant::now());
+                let most = if watched.borrow().rush { REDIAL_MAX } else { AWAY_MAX };
+                plan.done(address, key, ok, jitter, most, Instant::now());
+                due.as_mut().reset(tokio::time::Instant::now() + plan.rest(Instant::now()));
             }
         }
     }

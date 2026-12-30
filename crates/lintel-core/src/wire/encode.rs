@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use lintel_proto::{Frame, TransportChannel};
 
 use super::{Body, Done, Message, paths};
@@ -18,7 +20,8 @@ fn str16(out: &mut Vec<u8>, s: &str) -> Result<(), CoreError> {
 }
 
 impl Message {
-    fn body_bytes(&self) -> Result<Vec<u8>, CoreError> {
+    /// File data is borrowed: it is most of what is ever sent.
+    fn body_bytes(&self) -> Result<Cow<'_, [u8]>, CoreError> {
         let mut o = Vec::new();
         match &self.body {
             Body::Hello(h) => {
@@ -51,7 +54,7 @@ impl Message {
                     }
                 }
             }
-            Body::Range(data) => o.extend_from_slice(data),
+            Body::Range(data) => return Ok(Cow::Borrowed(data)),
             Body::Ack { len, status } => {
                 o.extend_from_slice(&len.to_be_bytes());
                 o.push(*status);
@@ -81,7 +84,7 @@ impl Message {
             Body::Paths { seq, paths } => paths::encode_paths(*seq, paths, &mut o)?,
             Body::Cadence { max_silence_ms } => paths::encode_cadence(*max_silence_ms, &mut o)?,
         }
-        Ok(o)
+        Ok(Cow::Owned(o))
     }
 
     /// Appends this frame to a record plaintext for `channel`.

@@ -10,6 +10,10 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 use crate::error::CoreError;
 
+mod buffers;
+
+pub use buffers::widen;
+
 /// RFC1918, link-local, ULA (minus Tailscale) or loopback, after unmapping
 /// `::ffff:0:0/96`.
 pub fn is_local(ip: IpAddr) -> bool {
@@ -46,6 +50,8 @@ pub fn listen(addr: SocketAddr) -> Result<TcpListener, CoreError> {
     let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
     #[cfg(windows)]
     socket.set_exclusive_address(true)?;
+    // Before listening: accepted sockets inherit it, and so does the TCP window.
+    widen(&socket);
     socket.bind(&addr.into())?;
     socket.listen(16)?;
     socket.set_nonblocking(true)?;
@@ -63,11 +69,22 @@ pub async fn accept(listener: &TcpListener) -> Result<(TcpStream, SocketAddr), C
     }
 }
 
+/// A socket of the right family for `dest`, with room for a fast lane.
+pub fn tcp_socket(dest: SocketAddr) -> Result<TcpSocket, CoreError> {
+    let socket = match dest {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    widen(&socket);
+    Ok(socket)
+}
+
 pub async fn connect(addr: SocketAddr) -> Result<TcpStream, CoreError> {
     if !is_local(addr.ip()) {
         return Err(CoreError::NotLocal);
     }
-    let stream = TcpStream::connect(addr).await?;
+    let socket = tcp_socket(addr)?;
+    let stream = socket.connect(addr).await?;
     stream.set_nodelay(true)?;
     Ok(stream)
 }
@@ -77,10 +94,7 @@ pub async fn connect_from(source: IpAddr, dest: SocketAddr) -> Result<TcpStream,
     if !is_local(source) || !is_local(dest.ip()) || source.is_ipv4() != dest.is_ipv4() {
         return Err(CoreError::NotLocal);
     }
-    let socket = match dest {
-        SocketAddr::V4(_) => TcpSocket::new_v4()?,
-        SocketAddr::V6(_) => TcpSocket::new_v6()?,
-    };
+    let socket = tcp_socket(dest)?;
     socket.bind(SocketAddr::new(source, 0))?;
     let stream = socket.connect(dest).await?;
     stream.set_nodelay(true)?;

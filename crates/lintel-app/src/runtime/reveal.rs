@@ -51,3 +51,16 @@ fn browse(folder: &Path) {
 fn select(_: &Path) {}
 #[cfg(not(windows))]
 fn browse(_: &Path) {}
+
+/// The one web page Lintel links to. The browser goes there, not Lintel, and
+/// only on a click.
+pub fn open_site() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::w;
+        // SAFETY: constant strings only.
+        unsafe { ShellExecuteW(None, w!("open"), w!("https://ta13.online"), None, None, SW_SHOWNORMAL) };
+    }
+}

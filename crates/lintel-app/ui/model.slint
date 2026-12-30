@@ -6,12 +6,11 @@ export enum Screen {
     idle, held, pairing, waiting, active, degraded, stalled, verifying, done, failed,
 }
 
-// `text` has no sheet any more; main.rs still names it.
-export enum Sheet { none, connect, sas, offer, portal, history, receive, text, browse }
+export enum Sheet { none, connect, sas, offer, portal, history, settings, device, browse }
 
 // The signed updater (src/update). `failed` also says "you have the latest".
 export enum UpdateStep { idle, checking, found, loading, ready, failed }
-export enum UpdatePress { open, check, file, get, install }
+export enum UpdatePress { check, file, get, install }
 
 export struct DeviceInfo {
     // Stable identity; commands quote this, never the row index.
@@ -23,6 +22,8 @@ export struct DeviceInfo {
     kind: int,
     // The label without its direction marks, for editing.
     name: string,
+    // Lanes that are up.
+    wifi: bool, usb: bool, direct: bool, bluetooth: bool,
 }
 
 export struct RouteInfo {
@@ -151,9 +152,12 @@ export global AppState {
     in property <string> offer-summary;
     in property <image> qr-image;
     in property <string> qr-time;
-    in property <string> portal-link;
     in property <string> portal-fingerprint;
-    in property <string> portal-time;
+    // The address and the six digits, for a device that cannot scan.
+    in property <string> portal-address;
+    in property <string> portal-code;
+    in property <string> portal-state;
+    in property <bool> portal-on;
     // Empty when no browser is asking.
     in property <string> portal-request;
     in property <[HistoryRow]> history;
@@ -161,6 +165,21 @@ export global AppState {
     in-out property <bool> receive-background: true;
     in-out property <bool> receive-clipboard: false;
     in-out property <bool> receive-skip: true;
+
+    // Over everything while Lintel starts. `still`: Windows shows no animations.
+    in-out property <bool> splash;
+    in property <bool> still;
+    // Where received files go, and whether the user chose it.
+    in property <string> folder;
+    in property <bool> folder-custom;
+    callback folder-pick();
+    callback folder-chosen(string);
+    callback folder-reset();
+    callback language(bool);
+    callback open-site();
+    // A phone is on the USB cable.
+    in property <bool> cable;
+    in property <bool> no-wifi;
 
     // "Version 1.2.3", then what the updater has to say.
     in property <string> update-version;
@@ -181,6 +200,7 @@ export global AppState {
     callback peer-rename(string, string);
     callback peer-unpair(string);
     callback pair-with(string);
+    callback own-network(bool);
     // Unused by the stage: the fibre layer reads `MainWindow.fibre`.
     callback calm-moved(length, length, length, length);
     callback send();
@@ -189,7 +209,6 @@ export global AppState {
     // Opens the send browser.
     callback pick();
     callback remove-item(int);
-    callback toggle-language();
     callback sas-answer(bool);
     callback offer-answer(bool, int);
     // Live card bounds for the drop target's hit test (blueprint 2.3).

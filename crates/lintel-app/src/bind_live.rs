@@ -5,8 +5,9 @@ use std::rc::Rc;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::bind::text::{device_hint, device_kind, history_row, item_detail, item_kind};
-use crate::format::{ltr, own, size};
-use crate::port::{DeviceId, LiveDevice, LiveView, UiModel};
+use crate::format::{ltr, middle_ellipsis, own, size};
+use crate::port::{Channel, DeviceId, LiveDevice, LiveView, UiModel};
+use crate::bind_portal;
 use crate::runtime::qr;
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, MainWindow, Sheet, TrayItem};
@@ -36,17 +37,25 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         DeviceInfo {
             id: d.id.as_str().into(),
             label: own(&d.label).into(),
-            transport: device_hint(d.channel, synced, arabic).into(),
+            transport: device_hint(&d.lanes, synced, arabic).into(),
             paired: true,
             kind: device_kind(true, &d.label),
             name: d.label.as_str().into(),
+            wifi: d.lanes[0], usb: d.lanes[1], direct: d.lanes[2], bluetooth: d.lanes[3],
         }
     }).collect()));
     // Not paired: no name to show, so the row says what it does.
-    app.set_nearby(rows(live.devices.iter().filter(|d| !d.paired).map(|d| DeviceInfo {
+    let new: Vec<_> = live.devices.iter().filter(|d| !d.paired).collect();
+    app.set_nearby(rows(new.iter().enumerate().map(|(at, d)| DeviceInfo {
         id: d.id.as_str().into(),
-        label: fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]).into(),
+        label: {
+            // Two that look the same are told apart by their number.
+            let twins = new.iter().filter(|other| other.channel == d.channel).count() > 1;
+            let label = fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]);
+            if twins { format!("{label} {}", ltr(&(at + 1).to_string())) } else { label }.into()
+        },
         kind: device_kind(false, ""),
+        usb: d.channel == Channel::Usb,
         ..Default::default()
     }).collect()));
     let trusted = live.trusted.iter().map(|(id, name)| DeviceInfo {
@@ -133,7 +142,8 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_offer_peer(DeviceId::Paired(offer.peer_key).encode().into());
         app.set_offer_transfer(offer.transfer_id.to_string().into());
         app.set_offer_name(fill("offer.title", arabic, &[("name", &own(&offer.peer_name))]).into());
-        app.set_offer_summary(fill("offer.summary", arabic, &vals).into());
+        let summary = if offer.entries == 1 { "offer.one" } else { "offer.summary" };
+        app.set_offer_summary(fill(summary, arabic, &vals).into());
     }
 
     // Read once: re-reading on every snapshot would undo a fresh toggle.
@@ -145,24 +155,18 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_receive_skip(live.prefs.skip);
     }
 
+    app.set_folder(ltr(&middle_ellipsis(&live.prefs.folder, 46)).into());
+    app.set_folder_custom(live.prefs.custom_folder);
+    app.set_cable(live.cable);
+    app.set_no_wifi(live.no_wifi);
     app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
-    app.set_portal_link(ltr(&live.portal.url).into());
-    app.set_portal_fingerprint(ltr(&live.portal.fingerprint).into());
-    app.set_portal_time(ltr(&mmss(live.portal.remaining_secs)).into());
-    let (request_id, request) = live
-        .portal
-        .pending
-        .as_ref()
-        .map(|(id, ip)| (id.to_string(), fill("portal.request", arabic, &[("ip", &ltr(ip))])))
-        .unwrap_or_default();
-    app.set_portal_request_id(request_id.into());
-    app.set_portal_request(request.into());
+    bind_portal::apply(&app, &live.portal, arabic);
 
     let qr_img = if app.get_sheet() == Sheet::Portal && live.portal.active {
         qr::render_image(live.portal.url.as_bytes()).unwrap_or_default()
     } else if let Some(bytes) = &live.qr_payload {
-        qr::render_image(bytes).unwrap_or_default()
+        qr::render_pairing(bytes).unwrap_or_default()
     } else {
         Image::default()
     };

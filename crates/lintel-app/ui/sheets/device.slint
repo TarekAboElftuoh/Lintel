@@ -1,0 +1,61 @@
+// One connected device: what it is linked by, and what can be done with it.
+import { Theme } from "../theme.slint";
+import { Tr, AppState, DeviceInfo, Sheet } from "../model.slint";
+import { ActionButton, Label } from "../widgets.slint";
+import { Icon, Icons } from "../icons.slint";
+import { SheetFrame } from "frame.slint";
+import { ClipboardRow } from "clipboard.slint";
+import { DeviceRow } from "device_row.slint";
+
+component Lane inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> up;
+    horizontal-stretch: 1;
+    spacing: 4px;
+    accessible-role: text;
+    accessible-label: root.name + ". " + (root.up ? Tr.t("lane.up") : Tr.t("lane.down"));
+    HorizontalLayout { alignment: center; Icon { size: 22px; commands: root.icon; tint: root.up ? Theme.main : Theme.edge; } }
+    Label {
+        text: root.name;
+        horizontal-alignment: center;
+        font-size: Theme.type-small;
+        color: root.up ? Theme.text : Theme.unlit;
+    }
+}
+
+export component DeviceSheet inherits SheetFrame {
+    property <DeviceInfo> device: AppState.selected-row >= 0 ? AppState.devices[AppState.selected-row] : { };
+    property <int> way: Theme.rtl ? -1 : 1;
+    title: root.device.label;
+    card-width: 440px;
+    // It left while the sheet was open: nothing here is true any more.
+    property <bool> here: AppState.selected-row >= 0;
+    changed here => { if (!root.here) { AppState.sheet = Sheet.none; } }
+
+    VerticalLayout {
+        spacing: Theme.space-m;
+        HorizontalLayout {
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-s;
+            Lane { layout-order: 1 * root.way; icon: Icons.wifi; name: Tr.t("route.wifi"); up: root.device.wifi; }
+            Lane { layout-order: 2 * root.way; icon: Icons.usb; name: Tr.t("route.usb"); up: root.device.usb; }
+            if root.device.direct: Lane { layout-order: 3 * root.way; icon: Icons.direct; name: Tr.t("route.direct"); up: true; }
+            Lane { layout-order: 4 * root.way; icon: Icons.bluetooth; name: Tr.t("route.bluetooth"); up: root.device.bluetooth; }
+        }
+        ActionButton {
+            primary: true;
+            icon: Icons.send;
+            horizontal-stretch: 1;
+            text: AppState.tray.length > 0 ? AppState.send-label : Tr.t("device.send");
+            clicked => {
+                AppState.sheet = Sheet.none;
+                if (AppState.tray.length > 0) { AppState.send(); } else { AppState.pick(); }
+            }
+        }
+        VerticalLayout {
+            ClipboardRow { }
+            DeviceRow { device: root.device; }
+        }
+    }
+}

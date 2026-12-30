@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
-import online.ta13.lintel.ui.ReceiveSettings
 
 /**
  * Opt-in clipboard sync with the paired session, the counterpart of
@@ -102,38 +101,6 @@ internal class ClipboardSync(private val engine: EngineController) {
         /** An old clip is not something the user just copied. */
         const val RECENT_MS = 5 * 60_000L
     }
-}
-
-/** The two switches that outlive the app: consent as the time it was given, never any text. */
-internal class ReceivePrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("lintel_receive", Context.MODE_PRIVATE)
-
-    var clipboardSince: Long?
-        get() = prefs.getLong("clipboard_since", 0L).takeIf { it > 0L }
-        set(value) = prefs.edit().putLong("clipboard_since", value ?: 0L).apply()
-
-    var background: Boolean
-        get() = prefs.getBoolean("background", false)
-        set(value) = prefs.edit().putBoolean("background", value).apply()
-}
-
-/** At start: what the user allowed before, off for everything else. */
-internal fun EngineController.loadReceiveSettings() {
-    val since = receivePrefs.clipboardSince
-    ui = ui.copy(receiveSettings = ui.receiveSettings.copy(clipboard = since != null, background = receivePrefs.background))
-    clipboard.setEnabled(since)
-}
-
-internal fun EngineController.applyReceiveSettings(settings: ReceiveSettings) {
-    if (settings.clipboard != ui.receiveSettings.clipboard) {
-        val since = if (settings.clipboard) System.currentTimeMillis() else null
-        receivePrefs.clipboardSince = since
-        clipboard.setEnabled(since)
-    }
-    receivePrefs.background = settings.background
-    ui = ui.copy(receiveSettings = settings)
-    syncConsent()
-    activated()
 }
 
 /**

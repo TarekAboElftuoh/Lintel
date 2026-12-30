@@ -127,6 +127,7 @@ impl Actor {
                         self.report((now - reported).min(2 * REPORT_NS));
                         reported = now;
                     }
+                    self.receiver.expire_orphans(&mut self.events);
                     self.receiver.retry_commits(&mut self.out, &mut self.events);
                     self.events.flush();
                     ticked = true;

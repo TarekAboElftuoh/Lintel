@@ -80,3 +80,19 @@ fn built_in_and_third_party_vpns_are_never_listed() {
         assert!(!eligible(ETHERNET, true, "Ethernet 9", desc), "{desc}");
     }
 }
+
+#[test]
+fn the_phones_own_network_and_the_cable_are_dialed_side_by_side() {
+    use crate::runtime::lanes::{Lanes, Peer};
+    let at = |text: &str| -> std::net::SocketAddr { text.parse().unwrap() };
+    let key = [9; 32];
+    for (seen, has, want) in [
+        (vec![(at("192.168.49.1:9"), Channel::Direct), (at("192.168.42.129:9"), Channel::Usb)], vec![], 2),
+        (vec![(at("192.168.49.1:9"), Channel::Direct)], vec![Channel::Usb], 1),
+        (vec![(at("192.168.42.129:9"), Channel::Usb)], vec![Channel::Direct], 1),
+    ] {
+        let known = seen.iter().map(|s| (s.0.ip(), key)).collect();
+        let jobs = Lanes::default().next(&seen, &known, &[Peer { key, lanes: has }], true, std::time::Instant::now());
+        assert_eq!(jobs.len(), want);
+    }
+}

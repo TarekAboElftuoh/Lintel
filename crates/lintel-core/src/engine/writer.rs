@@ -9,7 +9,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use super::links::Inbound;
 use crate::session::LinkId;
-use crate::transport::LinkWriter;
+use crate::transport::{BATCH, LinkWriter};
 use crate::wire::{Body, Message};
 
 /// Longest silence with nothing going on, for a peer that can be told of it.
@@ -44,6 +44,35 @@ async fn announce(writer: &mut LinkWriter, pace: Duration, faster: bool) -> bool
         return false;
     }
     !faster || writer.send(&Message::bare(Body::Ping([0; 8]))).await.is_ok()
+}
+
+/// Writes `first` together with what waits behind it, control frames first. It
+/// never waits for more, so a lone frame leaves as soon as it always did.
+async fn write_with_waiting(
+    writer: &mut LinkWriter,
+    first: Message,
+    queues: &mut Queues,
+    wake: &Notify,
+) -> bool {
+    let mut next = Some(first);
+    while let Some(message) = next.take() {
+        if writer.queue(&message).is_err() {
+            return false;
+        }
+        // A slow radio gets one record at a time: control must not wait behind more.
+        if writer.kind != TransportChannel::BluetoothRfcomm && writer.queued() < BATCH {
+            next = queues.control.try_recv().ok();
+            if next.is_none() {
+                next = queues.data.try_recv().ok();
+                if next.is_some() {
+                    wake.notify_one();
+                }
+            } else if queues.control.is_empty() {
+                wake.notify_one();
+            }
+        }
+    }
+    writer.flush().await.is_ok()
 }
 
 /// Control frames preempt queued data. An idle writer sends `PING` by itself,
@@ -90,7 +119,7 @@ pub(super) async fn write_loop(
         let Some(message) = message else {
             break;
         };
-        if writer.send(&message).await.is_err() {
+        if !write_with_waiting(&mut writer, message, &mut queues, &wake).await {
             let _ = down.send(Inbound::Down(id, false)).await;
             break;
         }

@@ -120,6 +120,8 @@ object JniCodec {
     fun discardFile(transfer: Int, file: Int) = op(20) { u32(transfer).u32(file) }
     /** Renames a ready file to [path]; refused across filesystems. */
     fun moveFile(transfer: Int, file: Int, path: String) = op(23) { u32(transfer).u32(file).str(path) }
+    /** Waits on the abstract socket [name], which only `adbd` may connect to. */
+    fun listenUsb(request: Int, name: String) = op(24, 160) { u32(request).str(name, MAX_NAME) }
     fun setPaths(paths: List<AdvertisedPath>): ByteArray {
         val capped = paths.take(8)
         return op(21, 16 + capped.size * 21) {

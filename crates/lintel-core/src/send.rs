@@ -184,6 +184,16 @@ impl Sender {
         });
     }
 
+    /// The receiver's app restarted and knows nothing of what it had accepted.
+    /// An offer without an answer is simply made again. True if this ended.
+    pub fn receiver_restarted(&mut self, events: &mut crate::events::Events) -> bool {
+        let lost = !matches!(self.phase, Phase::Offering | Phase::Closed);
+        if lost {
+            self.fail(Code::Timeout as u16, events);
+        }
+        lost
+    }
+
     /// Cancels locally and tells the receiver.
     pub fn abort(&mut self, out: &mut Outbox, events: &mut crate::events::Events) {
         out.push((
