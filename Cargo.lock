@@ -3022,6 +3022,7 @@ dependencies = [
  "lintel-crypto",
  "lintel-proto",
  "lintel-update",
+ "socket2",
  "tokio",
  "zeroize",
 ]

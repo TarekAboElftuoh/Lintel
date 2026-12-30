@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use lintel_proto::Manifest;
 
@@ -29,8 +30,8 @@ pub(super) struct Rx {
     pub(super) unfinished: usize,
     pub(super) manifest_complete: bool,
     pub(super) transfer_done: bool,
-    /// Not mentioned since the peer app restarted.
-    pub(super) orphaned: bool,
+    /// When the peer app restarted, if it has not mentioned this since.
+    pub(super) orphaned: Option<Instant>,
     /// `OFFER.bytes`; 0 means unknown, so the manifest says.
     pub(super) offered: u64,
     pub(super) done: u64,

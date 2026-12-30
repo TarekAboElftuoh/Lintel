@@ -101,6 +101,11 @@ impl Actor {
             self.clip.reset();
             self.receiver.orphan_all();
             self.paths.reset_remote();
+            for (&id, sender) in &mut self.senders {
+                if sender.receiver_restarted(&mut self.events) {
+                    self.sched.cancel_transfer(id);
+                }
+            }
         }
         for old in replaced {
             self.remove_port(old, false);

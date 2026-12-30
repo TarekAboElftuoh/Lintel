@@ -48,7 +48,7 @@ impl Receiver {
                 unfinished: 0,
                 manifest_complete: false,
                 transfer_done: false,
-                orphaned: false,
+                orphaned: None,
                 offered: bytes,
                 done: 0,
             },

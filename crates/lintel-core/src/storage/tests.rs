@@ -12,6 +12,24 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// A new install has no receive folder yet, and the user may delete it later.
+#[test]
+fn a_missing_receive_folder_is_made() {
+    let dir = scratch("fresh");
+    let root = dir.join("Downloads/Lintel");
+    let mut inbox = Inbox::new(root.clone());
+    for name in ["a.bin", "sub/b.bin"] {
+        let mut part = PartFile::new(&inbox, RelPath::parse(name).unwrap(), 1, 0);
+        part.write_at(&mut inbox, 0, b"abc").unwrap();
+        assert!(part.commit(&mut inbox, Conflict::KeepBoth).unwrap());
+        assert_eq!(fs::read(root.join(name)).unwrap(), b"abc");
+        drop(part);
+        inbox.release();
+        fs::remove_dir_all(&root).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// Eviction of the handle cache must not unpin a file being written.
 #[test]
 fn eviction_keeps_the_folders_of_an_open_file() {

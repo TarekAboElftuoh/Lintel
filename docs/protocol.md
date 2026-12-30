@@ -194,9 +194,9 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 
 ## 8. Multi-channel bonding and failover
 
-1. Channels bond on **authenticated peer static key** + received `HELLO` `group_id` (random per
-   app run, non-zero). `session_id` never groups. When the same `remote_static` authenticates a
-   new `group_id`, close all channels of its stale `group_id`.
+1. Channels bond on **authenticated peer static key** + received `HELLO` `group_id` (random per app
+   run, non-zero), never on `session_id`. A new `group_id` of the same `remote_static` closes all
+   channels of the old one, and ends (14) sends past their OFFER and receives not mentioned for 3 s.
 2. Each channel handshakes independently. One active channel per `channel_type` per group;
    newer authenticated channel replaces it. Initial CREDIT is 0.
 3. Sender cuts files into 64 KiB units; channels **pull** work when credited and only if faster

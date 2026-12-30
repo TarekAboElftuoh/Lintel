@@ -78,17 +78,22 @@ impl Drop for Pair {
     }
 }
 
-/// The body of the next event with `tag`.
+/// The body of the next event with `tag`. Drops all others.
 fn wait_for(id: u64, tag: u8) -> Vec<u8> {
+    wait_any(id, &[tag]).1
+}
+
+/// The next event with one of `tags`, for those that come in any order.
+fn wait_any(id: u64, tags: &[u8]) -> (u8, Vec<u8>) {
     let until = Instant::now() + Duration::from_secs(20);
     while Instant::now() < until {
         if let Some(event) = poll::poll(id, Duration::from_millis(100))
-            && event[1] == tag
+            && tags.contains(&event[1])
         {
-            return event[2..].to_vec();
+            return (event[1], event[2..].to_vec());
         }
     }
-    panic!("no event {tag}");
+    panic!("no event {tags:?}");
 }
 
 fn command(op: u8, body: &[u8]) -> Vec<u8> {

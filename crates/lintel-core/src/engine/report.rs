@@ -62,10 +62,14 @@ impl Actor {
             let mut row = |direction, bytes, total, at| {
                 rows.push((link, port.kind, direction, per_sec(bytes), total, idle(at)));
             };
-            if sent > 0 || received == 0 {
+            // A link that has carried both ways reports the way that moves, or
+            // moved last: a zero for the other one would hide its speed.
+            let both = !idle(m.sent_at) && !idle(m.received_at);
+            let sends = received == 0 || (sent > 0 && m.sent_at >= m.received_at);
+            if both || sends {
                 row(Direction::Send, new_sent, sent, m.sent_at);
             }
-            if received > 0 {
+            if both || !sends {
                 row(Direction::Receive, new_received, received, m.received_at);
             }
         }

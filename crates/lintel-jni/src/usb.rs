@@ -31,6 +31,7 @@ mod socket {
 
     use lintel_crypto::limits::MAX_HANDSHAKES;
     use lintel_proto::TransportChannel;
+    use socket2::SockRef;
     use tokio::net::UnixListener;
     use tokio::task::JoinSet;
 
@@ -40,6 +41,11 @@ mod socket {
     /// The session before this one lets go of the name a moment after it ends.
     const FIRST_WAIT: Duration = Duration::from_millis(200);
     const LAST_WAIT: Duration = Duration::from_secs(10);
+
+    /// What `adbd` finds waiting goes over the cable in one piece, and then it
+    /// waits for an answer. The kernel's usual 224 KiB keeps the cable idle a
+    /// quarter of the time (measured: 28 of 37 MB/s).
+    const SEND_BUFFER: usize = 1 << 20;
 
     fn bind(name: &str) -> std::io::Result<UnixListener> {
         let listener = StdListener::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
@@ -68,6 +74,7 @@ mod socket {
                     if !trusted || handshakes.len() >= MAX_HANDSHAKES {
                         continue;
                     }
+                    let _ = SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER);
                     let this = this.clone();
                     handshakes.spawn(async move {
                         let io = Box::new(stream);
