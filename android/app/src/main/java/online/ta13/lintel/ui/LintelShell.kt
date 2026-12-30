@@ -2,40 +2,28 @@ package online.ta13.lintel.ui
 
 import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
-import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.addDocuments
 import online.ta13.lintel.bridge.addFolder
 import online.ta13.lintel.bridge.chooseFolder
-import online.ta13.lintel.bridge.pairQr
-import online.ta13.lintel.bridge.scanUnread
 import online.ta13.lintel.bridge.refreshStorageAccess
 import online.ta13.lintel.bridge.setDestination
-import online.ta13.lintel.qr.QrDecoders
-import online.ta13.lintel.qr.ZxingQrDecoder
 import online.ta13.lintel.saf.StorageAccess
 
 /** Activity entrypoint: binds the engine, the system pickers and the Share Sheet review. */
@@ -50,16 +38,11 @@ fun LintelShell(
 ) {
     val context = LocalContext.current
     val engine = remember(context) { EngineController.get(context) }
-    val scope = rememberCoroutineScope()
     // The sheets make room for the keyboard; panning the window as well would move them twice.
     val window = LocalActivity.current?.window
     LaunchedEffect(window) { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
-    val pendingCapturePath = rememberSaveable { mutableStateOf<String?>(null) }
-
     LaunchedEffect(Unit) {
         engine.refreshStorageAccess(promptIfMissing = true)
-        val keep = pendingCapturePath.value
-        withContext(Dispatchers.IO) { ZxingQrDecoder.sweepCaptureCache(context.cacheDir, keep) }
     }
 
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
@@ -74,22 +57,7 @@ fun LintelShell(
     val keep = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         it?.let(engine::chooseFolder)
     }
-    val image = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        it?.let { uri -> decodeQrAsync(scope, engine, uri) }
-    }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
-        val path = pendingCapturePath.value
-        pendingCapturePath.value = null
-        if (path != null) {
-            val file = File(path)
-            val uri = if (captured) ZxingQrDecoder.captureUriFor(context, file) else null
-            if (uri != null) {
-                decodeQrAsync(scope, engine, uri, tempFile = file)
-            } else {
-                scope.launch(Dispatchers.IO) { file.delete() }
-            }
-        }
-    }
+    val scan = rememberScanner(engine)
     val bluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) engine.bluetooth.listen()
     }
@@ -126,44 +94,6 @@ fun LintelShell(
     val send = rememberUpdatedState(onSend)
     val discard = rememberUpdatedState(onDiscard)
     val actions = remember(engine) {
-        val launchImage = {
-            if (QrDecoders.current != null) {
-                image.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-        }
-        val launchCamera = {
-            if (QrDecoders.current != null) {
-                val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
-                if (hasCamera) {
-                    val previousPath = pendingCapturePath.value
-                    pendingCapturePath.value = null
-                    scope.launch {
-                        val target = withContext(Dispatchers.IO) {
-                            previousPath?.let { File(it).delete() }
-                            ZxingQrDecoder.createCaptureTarget(context)
-                        }
-                        if (target != null) {
-                            pendingCapturePath.value = target.first.absolutePath
-                            try {
-                                camera.launch(target.second)
-                            } catch (_: ActivityNotFoundException) {
-                                pendingCapturePath.value = null
-                                withContext(Dispatchers.IO) { target.first.delete() }
-                                launchImage()
-                            } catch (_: SecurityException) {
-                                pendingCapturePath.value = null
-                                withContext(Dispatchers.IO) { target.first.delete() }
-                                launchImage()
-                            }
-                        } else {
-                            launchImage()
-                        }
-                    }
-                } else {
-                    launchImage()
-                }
-            }
-        }
         val launchAllFiles: () -> Unit = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
@@ -181,8 +111,7 @@ fun LintelShell(
             destination = { destination.launch(null) },
             keep = { keep.launch(null) },
             allFilesAccess = launchAllFiles,
-            qrCamera = launchCamera,
-            qrImage = launchImage,
+            qrCamera = scan,
             bluetooth = {
                 if (engine.bluetooth.permitted()) {
                     engine.bluetooth.listen()
@@ -202,26 +131,4 @@ fun LintelShell(
     // Once per launch: not after a turn of the screen or a change of theme.
     var splash by rememberSaveable { mutableStateOf(true) }
     if (splash) Splash { splash = false }
-}
-
-/** Decodes a captured or picked QR image on `Dispatchers.Default` and wipes secrets in `finally`. */
-private fun decodeQrAsync(
-    scope: CoroutineScope,
-    engine: EngineController,
-    uri: Uri,
-    tempFile: File? = null,
-) {
-    val decoder = QrDecoders.current ?: run {
-        tempFile?.let { file -> scope.launch(Dispatchers.IO) { file.delete() } }
-        return
-    }
-    scope.launch {
-        val bytes = ZxingQrDecoder.decodeUri(engine.context, uri, decoder, tempFile)
-            ?: return@launch engine.scanUnread()
-        try {
-            if (!engine.pairQr(bytes)) engine.scanUnread()
-        } finally {
-            bytes.fill(0)
-        }
-    }
 }

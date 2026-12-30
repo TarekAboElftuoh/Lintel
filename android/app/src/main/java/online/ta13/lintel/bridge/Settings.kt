@@ -18,17 +18,23 @@ internal class ReceivePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("lintel_receive", Context.MODE_PRIVATE)
 
     init {
-        // Updated from a version that always asked: it goes on asking. Only a new install
-        // stays connected behind other apps from the start, as the PC does.
+        // Updated from a version that always asked: it goes on asking.
         if (!prefs.contains(AUTO)) {
             val fresh = prefs.all.isEmpty()
-            prefs.edit().putBoolean(AUTO, fresh).putBoolean(BACKGROUND, fresh || prefs.getBoolean(BACKGROUND, false)).apply()
+            prefs.edit().putBoolean(AUTO, fresh).apply()
         }
+        // Since 2.1 Lintel stays and starts with the phone. Once: a later "off" holds.
+        if (!prefs.contains(ALWAYS)) prefs.edit().putBoolean(ALWAYS, true).putBoolean(BACKGROUND, true).apply()
     }
 
     var clipboardSince: Long?
         get() = prefs.getLong("clipboard_since", 0L).takeIf { it > 0L }
         set(value) = prefs.edit().putLong("clipboard_since", value ?: 0L).apply()
+
+    /** A consent of its own: who said yes to copied text has not said yes to pictures. */
+    var screenshotsSince: Long?
+        get() = prefs.getLong(SCREENSHOTS, 0L).takeIf { it > 0L }
+        set(value) = prefs.edit().putLong(SCREENSHOTS, value ?: 0L).apply()
 
     /** English until the user switches. */
     var lang: LintelLang
@@ -44,6 +50,7 @@ internal class ReceivePrefs(context: Context) {
         autoAccept = prefs.getBoolean(AUTO, false),
         background = prefs.getBoolean(BACKGROUND, false),
         clipboard = clipboardSince != null,
+        screenshots = clipboardSince != null && screenshotsSince != null,
         skipExisting = prefs.getBoolean("skip", false),
     )
 
@@ -56,12 +63,15 @@ internal class ReceivePrefs(context: Context) {
     private companion object {
         const val AUTO = "auto_accept"
         const val BACKGROUND = "background"
+        const val ALWAYS = "always_on"
+        const val SCREENSHOTS = "screenshots_since"
     }
 }
 
 internal fun EngineController.loadReceiveSettings() {
     ui = ui.copy(lang = receivePrefs.lang, receiveSettings = receivePrefs.load(), folder = folderName())
     clipboard.setEnabled(receivePrefs.clipboardSince)
+    screenshots.setEnabled(receivePrefs.screenshotsSince.takeIf { ui.receiveSettings.screenshots })
 }
 
 internal fun EngineController.applyReceiveSettings(settings: ReceiveSettings) {
@@ -70,16 +80,20 @@ internal fun EngineController.applyReceiveSettings(settings: ReceiveSettings) {
         receivePrefs.clipboardSince = since
         clipboard.setEnabled(since)
     }
+    if (settings.screenshots != ui.receiveSettings.screenshots) {
+        val since = if (settings.screenshots) System.currentTimeMillis() else null
+        receivePrefs.screenshotsSince = since
+        screenshots.setEnabled(since)
+    }
     receivePrefs.save(settings)
     ui = ui.copy(receiveSettings = settings)
     syncConsent()
-    settingsChanged()
+    activated()
 }
 
 internal fun EngineController.setLang(lang: LintelLang) {
     receivePrefs.lang = lang
     ui = ui.copy(lang = lang)
-    settingsChanged()
 }
 
 /** The folder picked in Settings, or null to go back to `Lintel/`. */
@@ -135,14 +149,6 @@ internal fun EngineController.receiveWriter(policy: ConflictPolicy): ReceiveWrit
     }
     StorageAccess.ensureLintelDir(context)?.let { return LintelFileWriter(context, it, policy) }
     return destination()?.let { SafWriter(context, it, policy) }
-}
-
-/** The way out: links go down and the service with them. The next start brings all back. */
-internal fun EngineController.quit() {
-    if (busy()) return
-    pairing?.let(::close)
-    paired?.let(::close)
-    activated()
 }
 
 private const val STORAGE = "com.android.externalstorage.documents"

@@ -93,6 +93,8 @@ data class ReceiveSettings(
     val autoAccept: Boolean = false,
     val background: Boolean = false,
     val clipboard: Boolean = false,
+    /** Goes with [clipboard]: a new screenshot lands on the PC's clipboard. */
+    val screenshots: Boolean = false,
     val skipExisting: Boolean = false,
 )
 

@@ -48,7 +48,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- No POST_NOTIFICATIONS: without it Android 13 and up keep the service's card out of the shade. -->
+    <!-- Lintel is there after a restart, without being opened. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Dedicated Lintel folder and unified file+folder picker (local transfer app) -->
     <uses-permission
@@ -64,6 +66,11 @@
 
     <!-- Installs a verified Lintel update; the system asks the user every time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Google's code scanner, asked by intent: its library would bring an uploader of usage data. -->
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
 
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
@@ -99,7 +106,7 @@
             </intent-filter>
         </activity>
 
-        <!-- "Send copied text" of the notification: unseen, and gone at once. -->
+        <!-- "Send copied text" in Quick Settings: unseen, and gone at once. -->
         <activity
             android:name=".ui.ClipActivity"
             android:excludeFromRecents="true"
@@ -112,6 +119,27 @@
             android:name=".service.TransferService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <service
+            android:name=".service.ClipTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_lintel"
+            android:label="@string/tile_clip"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Both are sent by the system alone. -->
+        <receiver
+            android:name=".service.StartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Hears from the system installer only. -->
         <receiver

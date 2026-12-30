@@ -34,11 +34,11 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
 
     /** [done] gets false if this phone cannot, or may not. */
     @SuppressLint("MissingPermission")
-    fun open(name: String, passphrase: String, done: (Boolean) -> Unit) {
+    fun open(name: String, passphrase: String, fast: Boolean = true, done: (Boolean) -> Unit) {
         if (channel != null) {
             // The system takes a moment to put the last one away, and has room for one.
             close()
-            main.postDelayed({ if (channel == null) open(name, passphrase, done) else done(false) }, SETTLE_MS)
+            main.postDelayed({ if (channel == null) open(name, passphrase, fast, done) else done(false) }, SETTLE_MS)
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || manager == null || !permitted(context)) return done(false)
@@ -47,7 +47,7 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
         made = false
         val config = try {
             WifiP2pConfig.Builder().setNetworkName(name).setPassphrase(passphrase)
-                .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO).build()
+                .setGroupOperatingBand(if (fast) WifiP2pConfig.GROUP_OWNER_BAND_5GHZ else WifiP2pConfig.GROUP_OWNER_BAND_AUTO).build()
         } catch (_: IllegalArgumentException) {
             channel = null
             release(mine)
@@ -67,7 +67,9 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
             override fun onFailure(reason: Int) {
                 if (channel === mine) channel = null else return release(mine)
                 release(mine)
-                done(false)
+                // "Auto" often means 2.4 GHz, a third of the speed. Where 5 GHz is not
+                // allowed or not there, any band is better than none.
+                if (fast) open(name, passphrase, false, done) else done(false)
             }
         })
     }

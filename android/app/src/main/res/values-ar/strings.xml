@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lintel</string>
-    <string name="channel_transfers">النقل المحلي</string>
+    <string name="channel_link">الاتصال</string>
+    <string name="tile_clip">ابعت اللي اتنسخ</string>
 </resources>

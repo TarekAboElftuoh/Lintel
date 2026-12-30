@@ -162,7 +162,19 @@ internal class LaneProbe {
     fun looksFor(links: LinkTable): Boolean =
         SystemClock.elapsedRealtime() < until && LocalNet.interfaces().any { !links.has(it.channel) }
 
+    /**
+     * Away and without a link: all the time after a change, then ten seconds of every
+     * minute. The PC calls out every second, and listening keeps the Wi-Fi awake.
+     */
+    fun listens(links: LinkTable): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return links.hasIpLink() || now < until || now % ROUND_MS < SLICE_MS
+    }
+
     companion object {
+        private const val ROUND_MS = 60_000L
+        private const val SLICE_MS = 10_000L
+
         /** The other device may first have to install a driver and get an address. */
         const val LASTS_MS = 60_000L
     }

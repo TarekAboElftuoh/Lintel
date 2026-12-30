@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import online.ta13.lintel.net.LocalNet
+import online.ta13.lintel.net.oneEach
 import online.ta13.lintel.qr.QrPayload
 import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.PairingMode
@@ -55,7 +56,7 @@ internal fun EngineController.cancelPairing() {
 /** Dials a nearby, unpaired device for a six-digit comparison. */
 internal fun EngineController.pairNearby(peerId: String) {
     // The "6-digit code" row names no device: only an unambiguous one is dialed.
-    val only = nearby.singleOrNull().takeIf { peerId == "nearby-sas" }
+    val only = oneEach(nearby).singleOrNull().takeIf { peerId == "nearby-sas" }
     val peer = nearby.firstOrNull { it.id == peerId } ?: only ?: return
     if (busy() || pairState.attempt != null) return
     val iface = LocalNet.interfaces().firstOrNull { it.reaches(peer.address) } ?: return

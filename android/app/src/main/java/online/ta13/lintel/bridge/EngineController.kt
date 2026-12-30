@@ -61,6 +61,7 @@ class EngineController private constructor(val context: Context) {
     internal val history = HistoryStore(File(context.noBackupFilesDir, "history.bin"))
     internal val receivePrefs = ReceivePrefs(context)
     internal val clipboard = ClipboardSync(this)
+    internal val screenshots = ScreenshotSync(this)
     internal var foreground = false
         private set
     /** Lets go of an idle session once the app is left, so no other device keeps showing it. */
@@ -68,6 +69,7 @@ class EngineController private constructor(val context: Context) {
     private val requests = AtomicInteger()
     @Volatile internal var beacons: List<Beacon> = emptyList()
     internal val netWatch = NetWatch(context, main) { onNetworkChanged() }
+    private val wakeUps = online.ta13.lintel.net.WakeUps(context) { if (!links.isNotEmpty()) probe() }
     private val discovery = Discovery({ beacons }, netWatch::networkFor) { peers -> main.post { onNearby(peers) } }
     private val service = ServiceBinding(context, ::shouldDiscover)
     val bluetooth = BluetoothLinks(context, ::nextRequest, { paired?.native }, { (pairing ?: paired)?.native })
@@ -122,9 +124,6 @@ class EngineController private constructor(val context: Context) {
     /** A late report after the end must not take the lock again. */
     internal fun renewWakeLock() { if (busy()) service.renewWakeLock() }
 
-    /** The notification speaks the app's language and follows the clipboard switch. */
-    internal fun settingsChanged() = activated().also { service.refresh() }
-
     /** The user asked for a link that outlives the screen. */
     private val stays: Boolean
         get() = paired != null && ui.receiveSettings.run { background || clipboard }
@@ -141,7 +140,7 @@ class EngineController private constructor(val context: Context) {
 
     private fun shouldDiscover(): Boolean {
         val missing = !links.hasIpLink() || (!links.peerHasPaths && laneProbe.looksFor(links))
-        val awake = foreground || ((stays || busy()) && missing)
+        val awake = foreground || (busy() && missing) || (stays && missing && laneProbe.listens(links))
         return awake && (pairing != null || (paired != null && (!busy() || missing)))
     }
 
@@ -199,18 +198,18 @@ class EngineController private constructor(val context: Context) {
     internal fun activated() {
         main.removeCallbacks(retire)
         paired?.busy = busy()
-        // A link that should stay gets a minute to come back; an idle one goes at once.
-        if (!foreground && !busy() && paired != null && !(stays && links.isNotEmpty())) {
-            main.postDelayed(retire, if (stays) LOST_MS else LEFT_MS)
-        }
+        // One that stays goes on listening for its device, also for days.
+        if (!foreground && !busy() && paired != null && !stays) main.postDelayed(retire, LEFT_MS)
         val hasSession = paired != null || pairing != null
         if (hasSession && (foreground || busy() || stays)) {
             netWatch.start()
+            wakeUps.start()
             if (shouldDiscover()) discovery.start() else stopDiscovery()
             ticker.start()
             service.ensure(busy())
         } else {
             netWatch.stop()
+            wakeUps.stop()
             stopDiscovery()
             ticker.stop()
             if (!hasSession) bluetooth.stop()
@@ -228,7 +227,6 @@ class EngineController private constructor(val context: Context) {
 
     companion object {
         private const val LEFT_MS = 2_000L
-        private const val LOST_MS = 60_000L
 
         @SuppressLint("StaticFieldLeak") // Holds the application context only.
         private var instance: EngineController? = null

@@ -38,7 +38,6 @@ class Pickers(
     val keep: () -> Unit,
     val allFilesAccess: () -> Unit,
     val qrCamera: () -> Unit,
-    val qrImage: () -> Unit,
     val bluetooth: () -> Unit,
 )
 

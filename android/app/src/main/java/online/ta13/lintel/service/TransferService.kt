@@ -19,9 +19,6 @@ import androidx.core.content.ContextCompat
 import online.ta13.lintel.MainActivity
 import online.ta13.lintel.R
 import online.ta13.lintel.bridge.EngineController
-import online.ta13.lintel.bridge.quit
-import online.ta13.lintel.ui.ClipActivity
-import online.ta13.lintel.ui.theme.LintelStrings
 
 /** Keeps transfers alive with the screen off. Wake and Wi-Fi locks only while bytes are due. */
 class TransferService : Service() {
@@ -35,10 +32,6 @@ class TransferService : Service() {
     /** In-process hook for the engine; the service is not exported. */
     inner class LocalBinder : Binder() {
         fun renewWakeLock() = this@TransferService.renewWakeLock()
-        /** After a change in Settings. */
-        fun refresh() {
-            if (!destroyed) enterForeground()
-        }
         fun setBusy(busy: Boolean) {
             synchronized(lockGuard) {
                 if (!destroyed) applyBusy(busy)
@@ -54,15 +47,14 @@ class TransferService : Service() {
     override fun onBind(intent: Intent?): IBinder = LocalBinder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_QUIT) {
-            EngineController.get(this).quit()
-            return START_NOT_STICKY
-        }
         if (!enterForeground() || !applyLocks(intent)) {
             stopSelf()
+            return START_NOT_STICKY
         }
-        // A transfer cannot resume without its peer, so the system must not restart us.
-        return START_NOT_STICKY
+        // Started again by the system, in a new process: the engine opens the last device,
+        // or ends this service if Lintel is not to stay.
+        if (intent == null) EngineController.get(this).activated()
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -111,29 +103,32 @@ class TransferService : Service() {
         false
     }
 
+    /**
+     * Android asks every service that stays for a notification. Since Android 13 this one
+     * is not shown, as Lintel does not ask for the permission; the system's own list of
+     * active apps still names Lintel. Before that it is the quietest there is: no button,
+     * no sound, no icon in the status bar, folded away under the others.
+     */
     private fun notification(): Notification {
-        val channel = NotificationChannelCompat
-            .Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
-            .setName(getString(R.string.channel_transfers))
-            .build()
-        NotificationManagerCompat.from(this).createNotificationChannel(channel)
-        val ui = EngineController.get(this).ui
-        val built = NotificationCompat.Builder(this, CHANNEL_ID)
+        val manager = NotificationManagerCompat.from(this)
+        // A channel can't be made quieter afterwards, so the old one goes.
+        manager.deleteNotificationChannel(OLD_CHANNEL)
+        manager.createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_MIN)
+                .setName(getString(R.string.channel_link)).setShowBadge(false).build(),
+        )
+        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_lintel)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(LintelStrings.get(ui.lang, "note.active"))
-            .setContentIntent(open(MainActivity::class.java, 1))
+            .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE))
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+            .setSilent(true)
+            .setShowWhen(false)
             .setOngoing(true)
-        // Copied text can only be read by an app in front: one tap puts one there, unseen.
-        if (ui.receiveSettings.clipboard) built.addAction(0, LintelStrings.get(ui.lang, "note.clip"), open(ClipActivity::class.java, 2))
-        val quit = Intent(this, TransferService::class.java).setAction(ACTION_QUIT)
-        built.addAction(0, LintelStrings.get(ui.lang, "note.quit"), PendingIntent.getService(this, 3, quit, PendingIntent.FLAG_IMMUTABLE))
-        return built.build()
-    }
-
-    private fun open(what: Class<*>, code: Int): PendingIntent {
-        val intent = Intent(this, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return PendingIntent.getActivity(this, code, intent, PendingIntent.FLAG_IMMUTABLE)
+            .build()
     }
 
     /** Call with [lockGuard] held. Waiting for a transfer costs no lock. */
@@ -194,12 +189,12 @@ class TransferService : Service() {
         applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
     companion object {
-        private const val CHANNEL_ID = "transfers"
+        private const val CHANNEL_ID = "link"
+        private const val OLD_CHANNEL = "transfers"
         private const val NOTIFICATION_ID = 1
         private const val WAKE_TIMEOUT_MS = 10 * 60 * 1000L
         private const val EXTRA_DISCOVERING = "discovering"
         private const val EXTRA_BUSY = "busy"
-        private const val ACTION_QUIT = "online.ta13.lintel.QUIT"
 
         /**
          * [discovering] null keeps the current discovery state. Returns false if the

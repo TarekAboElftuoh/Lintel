@@ -102,7 +102,7 @@ fun InWindowSheetHost(
             val title = sheetTitle(ui, shown)
             val shape = RoundedCornerShape(LintelRadius.Sheet)
             val isPicker = shown is ActiveSheet.UnifiedPicker
-            val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier.verticalScroll(rememberScrollState())
+            val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier
             Column(
                 modifier = Modifier
                     .animateEnterExit(
@@ -136,6 +136,10 @@ fun InWindowSheetHost(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
+                    // Here, above the list: it is reached without scrolling to the end.
+                    if (shown == ActiveSheet.History && ui.history.isNotEmpty()) {
+                        ArmButton(LintelStrings.get(ui.lang, "history.clear"), LintelStrings.get(ui.lang, "sure"), onConfirm = actions::clearHistory)
+                    }
                     // The cross, not its target, lines up with the edge below it.
                     Box(Modifier.offset(x = 14.dp)) {
                         IconButton(
@@ -148,7 +152,9 @@ fun InWindowSheetHost(
                     }
                 }
 
-                when (val sheet = shown) {
+                // The title and the way out stay while what is under them scrolls.
+                val body = if (isPicker) Modifier.weight(1f) else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                Column(body, verticalArrangement = Arrangement.spacedBy(LintelSpace.M)) { when (val sheet = shown) {
                     ActiveSheet.None -> Unit
                     is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
                     is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
@@ -160,7 +166,7 @@ fun InWindowSheetHost(
                     ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
                     ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
                     ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
-                }
+                } }
             }
         }
     }

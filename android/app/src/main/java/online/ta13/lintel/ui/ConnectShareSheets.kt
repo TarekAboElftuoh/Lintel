@@ -101,9 +101,11 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
                     if (OwnNetwork.permitted(context)) actions.scanQr() else ask.launch(OwnNetwork.PERMISSION)
                 })
             }
-            "connect.nearby", "connect.code" -> listed.forEach { peer ->
+            "connect.nearby", "connect.code" -> listed.forEachIndexed { index, peer ->
+                // Two that look the same are told apart by their number.
+                val twins = listed.count { !it.paired && it.transport == peer.transport } > 1 && !peer.paired
                 SecondaryButton(
-                    label = peer.displayName(lang),
+                    label = peer.displayName(lang) + if (twins) " " + LintelFormat.ltr("${index + 1}") else "",
                     modifier = Modifier.fillMaxWidth(),
                     icon = LintelIcons.device(peer.paired),
                 ) {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -44,7 +43,6 @@ private val Obsidian = Color(0xFF030607)
 private val Day = Color(0xFFA3B6B4)
 private val Shade = Color(0xFF5F7175)
 private val Light = Color(0xFF7FFFD4)
-private val NameInk = Color(0xFFECF4F2)
 private const val NAME = "Tarek AboElftouh"
 
 /**
@@ -75,25 +73,28 @@ internal fun Doorway(size: Dp, modifier: Modifier = Modifier, across: () -> Floa
     }
 }
 
-/** Shown once per launch over everything, for about two seconds: the kit's motion, then a moment to read it. A tap ends it. */
+/**
+ * Shown once per launch over everything: the mark alone, large, its light drawn slowly
+ * across the lintel and down to the threshold, then a moment of rest. A tap ends it.
+ */
 @Composable
 internal fun Splash(onDone: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val still = remember { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val start = if (still) 1f else 0f
+    val stone = remember { Animatable(start) }
     val across = remember { Animatable(start) }
     val fall = remember { Animatable(start) }
-    val named = remember { Animatable(start) }
     val veil = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         if (!still) {
-            launch { across.animateTo(1f, tween(440, 120, CubicBezierEasing(0.5f, 0f, 0.75f, 0.85f))) }
-            launch { fall.animateTo(1f, tween(960, 470, CubicBezierEasing(0.25f, 0.2f, 0.4f, 1f))) }
-            launch { named.animateTo(1f, tween(560, 900, LintelMotion.Ease)) }
+            launch { stone.animateTo(1f, tween(700, 0, LintelMotion.Ease)) }
+            launch { across.animateTo(1f, tween(760, 380, CubicBezierEasing(0.5f, 0f, 0.75f, 0.85f))) }
+            launch { fall.animateTo(1f, tween(1_300, 980, CubicBezierEasing(0.25f, 0.2f, 0.4f, 1f))) }
         }
-        delay(if (still) 900L else 1_860L)
+        delay(if (still) 900L else 2_700L)
         // Without animations this lands at once, and the app is simply there.
-        veil.animateTo(0f, tween(340))
+        veil.animateTo(0f, tween(500))
         onDone()
     }
     Box(
@@ -104,17 +105,7 @@ internal fun Splash(onDone: () -> Unit) {
             .pointerInput(Unit) { awaitPointerEventScope { awaitPointerEvent(); onDone() } },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Doorway(84.dp, across = { across.value }, fall = { fall.value })
-            BasicText(
-                NAME,
-                Modifier.graphicsLayer {
-                    alpha = named.value
-                    translationY = (1f - named.value) * 8.dp.toPx()
-                },
-                style = LintelType.numeric(18.sp, NameInk),
-            )
-        }
+        Doorway(168.dp, Modifier.graphicsLayer { alpha = stone.value }, across = { across.value }, fall = { fall.value })
     }
 }
 

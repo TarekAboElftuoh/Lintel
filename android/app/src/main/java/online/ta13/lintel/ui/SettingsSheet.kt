@@ -51,8 +51,8 @@ internal fun SettingsSheetBody(ui: LintelUiState, actions: LintelActions) {
             if (ui.folder != DEFAULT_FOLDER) IconButton(LintelIcons.History, text("settings.folder.reset"), actions::resetFolder)
             SecondaryButton(text("settings.folder.change"), onClick = actions::pickFolderForReceived)
         }
-        ClipboardRow(lang, settings, actions)
-        ToggleRow(text("receive.background"), LintelIcons.Bell, settings.background) {
+        ClipboardRow(lang, settings, actions, ui.hasAllFilesAccess)
+        ToggleRow(text("receive.background"), LintelIcons.Bell, settings.background, text("receive.background.hint")) {
             actions.updateReceiveSettings(settings.copy(background = !settings.background))
         }
         SheetRow(LintelIcons.Language, text("lang.title")) {

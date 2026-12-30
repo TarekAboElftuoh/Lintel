@@ -7,7 +7,7 @@ import android.os.Looper
 import online.ta13.lintel.bridge.EngineController
 
 /**
- * "Send copied text" of the notification. Android lets an app read the clipboard only
+ * "Send copied text" in Quick Settings. Android lets an app read the clipboard only
  * while it has the focus, so this takes it for a moment, unseen, and is gone.
  */
 class ClipActivity : Activity() {

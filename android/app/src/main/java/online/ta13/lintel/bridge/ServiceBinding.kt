@@ -45,10 +45,6 @@ internal class ServiceBinding(
         }
     }
 
-    fun refresh() {
-        binder?.refresh()
-    }
-
     fun renewWakeLock() {
         binder?.renewWakeLock()
     }

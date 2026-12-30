@@ -37,12 +37,6 @@ internal fun HistorySheetBody(lang: LintelLang, entries: List<HistoryEntry>, act
     }
     val now = System.currentTimeMillis()
     Column { entries.forEach { EntryRow(lang, it, now, actions) } }
-    ArmButton(
-        LintelStrings.get(lang, "history.clear"),
-        LintelStrings.get(lang, "sure"),
-        Modifier.fillMaxWidth(),
-        actions::clearHistory,
-    )
 }
 
 @Composable

@@ -30,14 +30,23 @@ import online.ta13.lintel.ui.theme.LintelType
  * the switch only opens the question; turning it off asks nothing.
  */
 @Composable
-internal fun ClipboardRow(lang: LintelLang, settings: ReceiveSettings, actions: LintelActions) {
+internal fun ClipboardRow(lang: LintelLang, settings: ReceiveSettings, actions: LintelActions, sees: Boolean = true) {
     var asking by remember { mutableStateOf(false) }
     fun set(on: Boolean) {
         asking = false
-        actions.updateReceiveSettings(settings.copy(clipboard = on))
+        actions.updateReceiveSettings(settings.copy(clipboard = on, screenshots = on))
     }
     ToggleRow(LintelStrings.get(lang, "receive.clipboard"), LintelIcons.Clipboard, settings.clipboard) {
         if (settings.clipboard) set(false) else asking = !asking
+    }
+    if (settings.clipboard) {
+        // Without access to files the pictures are not there to be sent.
+        val hint = if (sees || !settings.screenshots) "receive.screenshots.hint" else "receive.screenshots.access"
+        ToggleRow(LintelStrings.get(lang, "receive.screenshots"), LintelIcons.Photo, settings.screenshots, LintelStrings.get(lang, hint)) {
+            if (settings.screenshots && !sees) actions.requestAllFilesAccess() else {
+                actions.updateReceiveSettings(settings.copy(screenshots = !settings.screenshots))
+            }
+        }
     }
     if (asking && !settings.clipboard) {
         val shape = RoundedCornerShape(LintelRadius.Control)

@@ -138,10 +138,11 @@ internal fun SheetRow(
 }
 
 @Composable
-internal fun ToggleRow(label: String, icon: String, checked: Boolean, onToggle: () -> Unit) {
+internal fun ToggleRow(label: String, icon: String, checked: Boolean, hint: String = "", onToggle: () -> Unit) {
     SheetRow(
         icon = icon,
         label = label,
+        hint = hint,
         modifier = Modifier.toggleable(value = checked, role = Role.Switch) { onToggle() },
     ) {
         val at by animateFloatAsState(
