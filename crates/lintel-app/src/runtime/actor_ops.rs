@@ -89,7 +89,8 @@ impl RuntimeActor {
             Event::TransferComplete { transfer } => {
                 p.active_transfer = None;
                 let name = self.store.peer_name(&peer_key).unwrap_or_default();
-                self.history.finish(peer_key, *transfer, name);
+                // What could not be saved is no received file.
+                if self.model.fault().is_none() { self.history.finish(peer_key, *transfer, name) } else { self.history.drop_running(peer_key, *transfer) }
             }
             Event::TransferFailed { transfer, .. } => {
                 self.history.drop_running(peer_key, *transfer);

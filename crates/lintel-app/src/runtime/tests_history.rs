@@ -3,7 +3,7 @@
 use lintel_core::Event;
 
 use super::tests_routing::{A, B, actor, temp};
-use crate::port::{Channel, Command, DeviceId};
+use crate::port::{Channel, Command, DeviceId, State};
 use crate::runtime::history::{Entry, History, landing};
 
 fn offered(transfer: u32, title: &str) -> Event {
@@ -76,6 +76,22 @@ async fn only_finished_transfers_are_listed_and_a_sent_one_can_go_again() {
     a.tray.clear();
     a.on_command(Command::SendAgain { id: row.id }).await;
     assert!(a.tray.is_empty(), "a file that is gone is not queued");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_could_not_be_saved_did_not_arrive() {
+    let (mut a, _rx, dir) = actor("unsaved", &[A]);
+    a.ensure_engine(A, Channel::Wifi);
+    let lost = |code| Event::FileFailed { transfer: 1, file: 0, path: "a.bin".into(), code };
+    // Code 10: it is there already, and was skipped as asked.
+    for (code, state, listed) in [(7, State::Failed, 0), (4, State::Failed, 0), (10, State::Done, 1)] {
+        a.on_core_event(A, offered(1, "a.bin"));
+        a.on_core_event(A, Event::Accepted { transfer: 1 });
+        a.on_core_event(A, lost(code));
+        a.on_core_event(A, Event::TransferComplete { transfer: 1 });
+        assert_eq!((a.model.state, a.model.live.as_ref().unwrap().history.len()), (state, listed), "code {code}");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
