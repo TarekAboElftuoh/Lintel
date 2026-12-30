@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +43,9 @@ import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.ui.theme.LintelType
 
+/** Three devices, or an icon with two lines and a button. */
+private val TOP_HEIGHT = 200.dp
+
 private class Way(val key: String, val icon: String)
 
 private val Ways = listOf(
@@ -56,21 +62,31 @@ private val Ways = listOf(
 internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, actions: LintelActions) {
     val lang = ui.lang
     var chosen by remember { mutableIntStateOf(if (sheet.nearby) 0 else 1) }
+    val listed = when (Ways[chosen].key) {
+        "connect.nearby" -> stagePeers(ui) + unpairedPeers(ui)
+        "connect.code" -> unpairedPeers(ui)
+        else -> emptyList()
+    }
+    // Always as tall: devices come and go, and a way must not move from under a finger.
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp),
+        modifier = Modifier.fillMaxWidth().height(TOP_HEIGHT).verticalScroll(rememberScrollState()).heightIn(min = TOP_HEIGHT),
         verticalArrangement = Arrangement.spacedBy(LintelSpace.M, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val way = Ways[chosen]
         val context = LocalContext.current
         val cable = rememberCable()
-        LintelIcon(way.icon, LintelColors.Main, size = 48.dp)
+        if (listed.isEmpty()) LintelIcon(way.icon, LintelColors.Main, size = 48.dp)
         // With a device already listed, the row itself says what to do.
-        if (way.key != "connect.nearby" || (stagePeers(ui) + unpairedPeers(ui)).isEmpty()) {
-            val how = if (way.key == "connect.usb") "connect.usb.${cable.name.lowercase()}" else "${way.key}.how"
+        if (way.key != "connect.nearby" || listed.isEmpty()) {
+            val how = when {
+                way.key == "connect.usb" -> "connect.usb.${cable.name.lowercase()}"
+                sheet.unread && (way.key == "connect.qr" || way.key == "connect.norouter") -> "qr.unread"
+                else -> "${way.key}.how"
+            }
             BasicText(
                 text = LintelStrings.get(lang, how),
-                style = LintelType.body(color = LintelColors.TextDim).copy(textAlign = TextAlign.Center),
+                style = LintelType.body(color = if (how == "qr.unread") LintelColors.Warn else LintelColors.TextDim).copy(textAlign = TextAlign.Center),
             )
         }
         when (way.key) {
@@ -85,7 +101,7 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
                     if (OwnNetwork.permitted(context)) actions.scanQr() else ask.launch(OwnNetwork.PERMISSION)
                 })
             }
-            "connect.nearby", "connect.code" -> (if (way.key == "connect.nearby") stagePeers(ui) + unpairedPeers(ui) else unpairedPeers(ui)).forEach { peer ->
+            "connect.nearby", "connect.code" -> listed.forEach { peer ->
                 SecondaryButton(
                     label = peer.displayName(lang),
                     modifier = Modifier.fillMaxWidth(),

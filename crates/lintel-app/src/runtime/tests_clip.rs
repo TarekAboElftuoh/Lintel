@@ -11,10 +11,11 @@ use tokio::sync::mpsc::Receiver;
 use zeroize::Zeroizing;
 
 use super::tests_routing::actor;
+use crate::Sheet;
 use crate::port::Command;
 use crate::runtime::actor::{Inbound, RuntimeActor};
 use crate::runtime::clipboard::CLIP_TEXT;
-use crate::runtime::pairing::accept_connection;
+use crate::runtime::pairing::{LinkOrigin, accept_connection};
 
 const KIND: TransportChannel = TransportChannel::WifiLan;
 
@@ -50,6 +51,10 @@ impl Phone {
 
 /// Dials the PC as the phone does, and lets the PC hear that the link is up.
 async fn relink(pc: &mut RuntimeActor, rx: &mut Inbound, phone: &Phone) {
+    relink_as(pc, rx, phone, LinkOrigin::Ik).await;
+}
+
+async fn relink_as(pc: &mut RuntimeActor, rx: &mut Inbound, phone: &Phone, origin: LinkOrigin) {
     let server = lintel_core::net::listen("127.0.0.1:0".parse().unwrap()).unwrap();
     let addr = server.local_addr().unwrap();
     let (ctx, sas) = (pc.ctx.clone(), pc.sas_tx.clone());
@@ -61,7 +66,7 @@ async fn relink(pc: &mut RuntimeActor, rx: &mut Inbound, phone: &Phone) {
         let tcp = lintel_core::net::connect(addr).await.unwrap();
         dial_ik(Box::new(tcp), KIND, &phone.keys, *pc.ctx.keys.public(), &phone.me).await.unwrap()
     };
-    let ((link, origin), dialed) = tokio::join!(accept, dial);
+    let ((link, _), dialed) = tokio::join!(accept, dial);
     phone.engine.add_link(dialed).await.unwrap();
     pc.on_link(link, origin).await;
     heard(pc, rx, |e| matches!(e, Event::LinkUp { .. })).await;
@@ -123,5 +128,21 @@ async fn text_copied_while_the_phone_is_away_arrives_when_it_is_back() {
     relink(&mut pc, &mut rx, &phone).await;
     assert_eq!(phone.clip().await.as_deref(), Some("newest"));
     assert_eq!(phone.clip().await, None, "once, and only the newest");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The code on screen is used up, and the stage shows the device it brought.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scanned_code_closes_its_sheet() {
+    let (mut pc, mut rx, dir) = actor("scanned", &[]);
+    let phone = Phone::new(&pc, dir.join("phone"));
+    let key = *phone.keys.public();
+    pc.ctx.peers.lock().unwrap().add(key);
+    pc.on_command(Command::SheetChanged(Sheet::Connect)).await;
+    assert!(pc.ctx.mode.lock().unwrap().is_open());
+    relink_as(&mut pc, &mut rx, &phone, LinkOrigin::Qr).await;
+    let live = pc.model.live.clone().unwrap();
+    assert_eq!((live.open_sheet, live.selected_device), (Some(Sheet::None), Some(0)));
+    assert!(!pc.ctx.mode.lock().unwrap().is_open(), "nobody else can pair now");
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -101,6 +101,7 @@ internal val LintelStringsEn: Map<String, String> = mapOf(
     "connect.norouter.how" to "Choose No router on the PC, then scan its code",
     "connect.browser.how" to "The browser will warn about the certificate. Compare the fingerprint first.",
     "qr.scan" to "Scan the code",
+    "qr.unread" to "No code in that photo. Move closer and try again.",
     "lang.title" to "Language",
     "connect.qr.how" to "The code is on the PC screen",
     "storage.title" to "File access",

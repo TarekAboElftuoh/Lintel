@@ -31,6 +31,7 @@ import online.ta13.lintel.bridge.addDocuments
 import online.ta13.lintel.bridge.addFolder
 import online.ta13.lintel.bridge.chooseFolder
 import online.ta13.lintel.bridge.pairQr
+import online.ta13.lintel.bridge.scanUnread
 import online.ta13.lintel.bridge.refreshStorageAccess
 import online.ta13.lintel.bridge.setDestination
 import online.ta13.lintel.qr.QrDecoders
@@ -216,9 +217,9 @@ private fun decodeQrAsync(
     }
     scope.launch {
         val bytes = ZxingQrDecoder.decodeUri(engine.context, uri, decoder, tempFile)
-            ?: return@launch
+            ?: return@launch engine.scanUnread()
         try {
-            engine.pairQr(bytes)
+            if (!engine.pairQr(bytes)) engine.scanUnread()
         } finally {
             bytes.fill(0)
         }

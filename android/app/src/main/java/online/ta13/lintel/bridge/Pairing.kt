@@ -45,6 +45,7 @@ internal fun EngineController.openPairing(): Boolean {
 
 internal fun EngineController.cancelPairing() {
     val session = pairing ?: return
+    if (pairState.awaitsPc) ownNetwork.close()
     pairState.attempt?.let { session.command(JniCodec.sasNoMatch(it)) }
     pairState.reset()
     close(session)

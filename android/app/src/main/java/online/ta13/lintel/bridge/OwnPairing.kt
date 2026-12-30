@@ -1,6 +1,7 @@
 package online.ta13.lintel.bridge
 
 import online.ta13.lintel.net.LocalNet
+import online.ta13.lintel.ui.ActiveSheet
 
 /** Wi-Fi Direct, as in `docs/protocol.md`. */
 private const val DIRECT = 3
@@ -24,6 +25,12 @@ internal fun EngineController.pairOnOwnNetwork(name: String, passphrase: String,
         listenOnceUp(scan, (PATIENCE_MS / LOOK_MS).toInt())
         main.postDelayed({ if (pairState.qr === scan && pairState.awaitsPc) giveUp() }, PATIENCE_MS)
     }
+}
+
+/** Says that a photo was no use, where the next one is taken from. */
+internal fun EngineController.scanUnread() {
+    val sheet = ui.sheet as? ActiveSheet.Connect ?: if (ui.sheet == ActiveSheet.None) ActiveSheet.Connect() else return
+    ui = ui.copy(sheet = sheet.copy(unread = true))
 }
 
 /** The system reports no such network, so its interface is looked for. */

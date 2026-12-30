@@ -101,6 +101,7 @@ internal val LintelStringsAr: Map<String, String> = mapOf(
     "connect.norouter.how" to "اختار «بدون راوتر» على الكمبيوتر، وصوّر الكود",
     "connect.browser.how" to "المتصفح هيحذّرك من الشهادة. قارن البصمة الأول.",
     "qr.scan" to "صوّر الكود",
+    "qr.unread" to "الكود مش واضح في الصورة. قرّب وصوّر تاني.",
     "lang.title" to "اللغة",
     "connect.qr.how" to "الكود على شاشة الكمبيوتر",
     "storage.title" to "الوصول للملفات",

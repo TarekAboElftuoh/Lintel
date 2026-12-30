@@ -53,7 +53,7 @@ pub fn encode_matrix(data: &[u8]) -> Option<(usize, Vec<bool>)> {
 /// Renders raw bytes into a crisp Slint `Image` (dark modules on `Theme.main` plate).
 pub fn render_image(data: &[u8]) -> Option<Image> {
     let (size, grid) = encode_matrix(data)?;
-    let scale = (152 / size).max(3);
+    let scale = (448 / size).max(3);
     let px = (size * scale) as u32;
     let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(px, px);
     // `Theme.canvas` on `Theme.main`, the colour of the plate around it.

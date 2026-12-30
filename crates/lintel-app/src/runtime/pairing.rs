@@ -57,7 +57,7 @@ pub(crate) fn build_qr_payload(
         // The phone finds this PC on its own network. The code needs an address
         // all the same: with none, the phone's own, where nobody answers.
         addrs.retain(IpAddr::is_ipv4);
-        addrs.truncate(2);
+        addrs.truncate(1);
         if addrs.is_empty() { addrs.push(IpAddr::from([192, 168, 49, 1])); }
     }
     let port = if own.is_some() { port.max(1) } else { port };

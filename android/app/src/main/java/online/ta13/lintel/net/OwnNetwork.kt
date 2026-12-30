@@ -21,6 +21,8 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
     private val main = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
     private var channel: WifiP2pManager.Channel? = null
+    /** The group behind [channel] is there, and ours to remove. */
+    private var made = false
     private var idleLooks = 0
     private val watch = object : Runnable {
         override fun run() {
@@ -33,29 +35,38 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
     /** [done] gets false if this phone cannot, or may not. */
     @SuppressLint("MissingPermission")
     fun open(name: String, passphrase: String, done: (Boolean) -> Unit) {
-        close()
+        if (channel != null) {
+            // The system takes a moment to put the last one away, and has room for one.
+            close()
+            main.postDelayed({ if (channel == null) open(name, passphrase, done) else done(false) }, SETTLE_MS)
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || manager == null || !permitted(context)) return done(false)
-        val made = manager.initialize(context, Looper.getMainLooper(), null) ?: return done(false)
-        channel = made
+        val mine = manager.initialize(context, Looper.getMainLooper(), null) ?: return done(false)
+        channel = mine
+        made = false
         val config = try {
             WifiP2pConfig.Builder().setNetworkName(name).setPassphrase(passphrase)
                 .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO).build()
         } catch (_: IllegalArgumentException) {
-            close()
+            channel = null
+            release(mine)
             return done(false)
         }
-        manager.createGroup(made, config, object : WifiP2pManager.ActionListener {
+        manager.createGroup(mine, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                if (channel !== made) return
+                // Given up meanwhile: nobody else would remove it.
+                if (channel !== mine) return remove(mine)
+                made = true
                 idleLooks = 0
                 main.postDelayed(watch, LOOK_MS)
                 done(true)
             }
 
-            // Busy: another app has a group of its own.
+            // Busy: another app has a group of its own, which stays untouched.
             override fun onFailure(reason: Int) {
-                if (channel !== made) return
-                close()
+                if (channel === mine) channel = null else return release(mine)
+                release(mine)
                 done(false)
             }
         })
@@ -65,13 +76,26 @@ class OwnNetwork(private val context: Context, private val inUse: () -> Boolean)
         val open = channel ?: return
         channel = null
         main.removeCallbacks(watch)
-        manager?.removeGroup(open, null)
+        // Still being made or refused: the answer to that cleans up.
+        if (made) remove(open)
+        made = false
+    }
+
+    private fun remove(open: WifiP2pManager.Channel) {
+        manager?.removeGroup(open, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = release(open)
+            override fun onFailure(reason: Int) = release(open)
+        })
+    }
+
+    private fun release(open: WifiP2pManager.Channel) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) open.close()
     }
 
     companion object {
         private const val LOOK_MS = 10_000L
         private const val MOST_IDLE = 6
+        private const val SETTLE_MS = 700L
 
         /** What the system wants to be asked before it opens a group. */
         val PERMISSION: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

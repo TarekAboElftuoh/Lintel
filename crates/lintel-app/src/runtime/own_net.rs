@@ -9,9 +9,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use lintel_crypto::Secret;
 use zeroize::Zeroizing;
 
+/// This PC asked to join such a network, and has not left it.
+static JOINING: AtomicBool = AtomicBool::new(false);
+
 /// Android gives every group this subnet, and itself the first address.
-pub(crate) fn is_group(ip: IpAddr) -> bool {
+fn in_subnet(ip: IpAddr) -> bool {
     matches!(ip, IpAddr::V4(v4) if v4.octets()[..3] == [192, 168, 49])
+}
+
+/// An address on the phone's own network. A router may use the same numbers:
+/// there both ends call the lane Wi-Fi, and must go on agreeing.
+pub(crate) fn is_group(ip: IpAddr) -> bool {
+    JOINING.load(Ordering::Acquire) && in_subnet(ip)
 }
 
 /// What the code says about the network. New for each time the code is shown.
@@ -25,7 +34,8 @@ impl Ticket {
         let secret = Secret::<12>::random().ok()?;
         let hex = |bytes: &[u8]| Zeroizing::new(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>());
         // Android asks for `DIRECT-` and two characters. The name is no secret.
-        let ssid = format!("DIRECT-{}-Lintel", hex(&secret.expose()[..1]).as_str());
+        // Nothing more: each letter makes the code finer.
+        let ssid = format!("DIRECT-{}", hex(&secret.expose()[..1]).as_str());
         Some(Self { ssid, passphrase: hex(&secret.expose()[1..]) })
     }
 }
@@ -64,13 +74,23 @@ mod join {
     use windows::Win32::NetworkManagement::WiFi::*;
     use windows::core::{GUID, HSTRING, PCWSTR};
 
-    use super::{Arc, AtomicBool, Ordering, Ticket, Zeroizing, is_group};
+    use super::{Arc, AtomicBool, JOINING, Ordering, Ticket, Zeroizing, is_group};
     use crate::runtime::net_if::enumerate_local_interfaces;
 
     const LOOK: Duration = Duration::from_millis(500);
     /// A search takes Windows up to four seconds, joining about two.
     const SEARCH_EACH: u32 = 8;
     const JOIN_EACH: u32 = 12;
+    /// The code lives two minutes, and a phone that just scanned it needs a moment.
+    /// Searching slows the Wi-Fi, so it never goes on behind a forgotten sheet.
+    const LAST_TURN: u32 = 320;
+
+    /// However the thread ends, addresses mean what they always did.
+    struct Joining;
+
+    impl Drop for Joining {
+        fn drop(&mut self) { JOINING.store(false, Ordering::Release); }
+    }
 
     struct Wlan(HANDLE);
 
@@ -88,15 +108,15 @@ mod join {
             (unsafe { WlanOpenHandle(2, None, &mut version, &mut handle) } == 0).then_some(Self(handle))
         }
 
-        /// The first Wi-Fi adapter.
-        fn adapter(&self) -> Option<GUID> {
+        /// The first Wi-Fi adapter, and whether it is in a network now.
+        fn adapter(&self) -> Option<(GUID, bool)> {
             let mut list = std::ptr::null_mut();
             // SAFETY: on success `list` holds at least the counted items, and is freed once.
             unsafe {
                 if WlanEnumInterfaces(self.0, None, &mut list) != 0 || list.is_null() { return None; }
-                let first = ((*list).dwNumberOfItems > 0).then(|| (*list).InterfaceInfo[0].InterfaceGuid);
+                let first = ((*list).dwNumberOfItems > 0).then(|| (*list).InterfaceInfo[0]);
                 WlanFreeMemory(list.cast());
-                first
+                first.map(|i| (i.InterfaceGuid, i.isState == wlan_interface_state_connected))
             }
         }
 
@@ -132,7 +152,7 @@ mod join {
     }
 
     pub(super) fn start(ticket: &Ticket, stop: Arc<AtomicBool>) -> bool {
-        let Some(adapter) = Wlan::open().and_then(|wlan| wlan.adapter()) else { return false };
+        let Some((adapter, _)) = Wlan::open().and_then(|wlan| wlan.adapter()) else { return false };
         let mut name = DOT11_SSID { uSSIDLength: ticket.ssid.len() as u32, ..Default::default() };
         for (to, from) in name.ucSSID.iter_mut().zip(ticket.ssid.bytes()) { *to = from; }
         let xml = HSTRING::from(profile(ticket).as_str());
@@ -147,18 +167,22 @@ mod join {
             dot11BssType: dot11_BSS_type_infrastructure,
             ..Default::default()
         };
+        let _joining = Joining;
         let (mut turn, mut asked, mut was_in) = (0u32, None::<u32>, false);
         while !stop.load(Ordering::Acquire) {
             let inside = asked.is_some() && joined();
             // The phone closed it: that is the end of this network.
-            if was_in && !inside { return; }
+            if (was_in && !inside) || (!inside && turn > LAST_TURN) { return; }
             was_in |= inside;
             if !inside {
                 // SAFETY: all pointers are to values that outlive the calls.
                 if turn.is_multiple_of(SEARCH_EACH) { unsafe { WlanScan(wlan.0, adapter, Some(name), None, None) }; }
-                // Another network is only left for this one once it is there.
+                // Another network is only left for this one once it is there. Where
+                // Windows does not tell, only a free adapter is tried.
+                let free = || turn >= SEARCH_EACH && wlan.adapter().is_some_and(|(_, busy)| !busy);
                 let due = asked.is_none_or(|at| turn - at >= JOIN_EACH);
-                if due && wlan.sees(adapter, name).unwrap_or(turn >= SEARCH_EACH) {
+                if due && wlan.sees(adapter, name).unwrap_or_else(free) {
+                    JOINING.store(true, Ordering::Release);
                     // SAFETY: as above; `how` points at `xml`.
                     unsafe { WlanConnect(wlan.0, adapter, &how, None) };
                     asked = Some(turn);
@@ -188,6 +212,7 @@ mod tests {
         let code = build_qr_payload(&[1; 32], &Secret::random().unwrap(), &[], 0, Some(&a)).unwrap();
         assert_eq!((code[66], &code[68..72]), (1, &[192, 168, 49, 1][..]));
         assert!(code.ends_with(a.passphrase.as_bytes()));
-        assert!(is_group("192.168.49.7".parse().unwrap()) && !is_group("192.168.4.9".parse().unwrap()));
+        assert!(in_subnet("192.168.49.7".parse().unwrap()) && !in_subnet("192.168.4.9".parse().unwrap()));
+        assert!(!is_group("192.168.49.7".parse().unwrap()), "a router with these numbers is a router");
     }
 }

@@ -98,7 +98,8 @@ data class ReceiveSettings(
 
 sealed interface ActiveSheet {
     data object None : ActiveSheet
-    data class Connect(val showCheck: Boolean = false, val nearby: Boolean = false) : ActiveSheet
+    /** [unread]: the last photo showed no code of ours. */
+    data class Connect(val showCheck: Boolean = false, val nearby: Boolean = false, val unread: Boolean = false) : ActiveSheet
     data class Sas(val session: SasSession) : ActiveSheet
     data class Offer(val offer: IncomingOffer) : ActiveSheet
     data object Settings : ActiveSheet

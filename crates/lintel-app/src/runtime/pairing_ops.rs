@@ -72,6 +72,8 @@ impl RuntimeActor {
 
     pub(crate) fn refresh_qr(&mut self) {
         let now = Instant::now();
+        // A new code names a new network, too. One in use carries a live link.
+        if !self.on_own_net() && self.own_net.take().is_some() { self.own_network(true); }
         {
             let Ok(mode) = self.ctx.mode.lock() else { return };
             let Ok(offer) = QrOffer::new(&mode, now) else { return };
@@ -83,10 +85,14 @@ impl RuntimeActor {
         self.qr_expires = Some(now + QR_TTL);
     }
 
+    fn on_own_net(&self) -> bool {
+        self.ifaces.iter().any(|i| is_group(i.ip))
+    }
+
     /// Another way of connecting was chosen, or the sheet is gone. A network that
     /// is in use stays until the phone closes it.
     pub(crate) fn own_network(&mut self, on: bool) {
-        let in_use = self.ifaces.iter().any(|i| is_group(i.ip));
+        let in_use = self.on_own_net();
         if !on && self.own_net.is_some() && !in_use { self.own_net = None; }
         if on && !in_use { self.own_net = OwnNet::open(); }
         self.no_wifi = on && !in_use && self.own_net.is_none();
@@ -157,6 +163,8 @@ impl RuntimeActor {
                 self.trust(peer_key, &peer_name);
                 let id = DeviceId::Paired(peer_key);
                 (self.choice, self.selected) = ((self.choice.0.wrapping_add(1), id.encode()), Some(id));
+                // The code did its work: the device on the stage says so.
+                if self.active_sheet == Sheet::Connect { self.end_pairing(); self.request_sheet(Sheet::None); }
             }
         }
         self.save_failed |= self.store.set_peer_aes_hw(&peer_key, peer_aes).is_err();

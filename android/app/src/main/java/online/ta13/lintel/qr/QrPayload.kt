@@ -68,7 +68,9 @@ class QrPayload private constructor(
                 if (secret.any { it.toInt() !in 0x20..0x7e }) return null
                 if ((ssid == 0) != (pass == 0) || b.hasRemaining()) return null
                 ok = true
-                return QrPayload(pcStatic, psk, addresses, (name to String(secret, Charsets.US_ASCII)).takeIf { ssid > 0 })
+                val network = (name to String(secret, Charsets.US_ASCII)).takeIf { ssid > 0 }
+                secret.fill(0)
+                return QrPayload(pcStatic, psk, addresses, network)
             } finally {
                 if (!ok) {
                     psk.fill(0)
