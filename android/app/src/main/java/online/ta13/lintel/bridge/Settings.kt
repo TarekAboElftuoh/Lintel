@@ -18,8 +18,12 @@ internal class ReceivePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("lintel_receive", Context.MODE_PRIVATE)
 
     init {
-        // Updated from a version that always asked: it goes on asking.
-        if (!prefs.contains(AUTO)) prefs.edit().putBoolean(AUTO, prefs.all.isEmpty()).apply()
+        // Updated from a version that always asked: it goes on asking. Only a new install
+        // stays connected behind other apps from the start, as the PC does.
+        if (!prefs.contains(AUTO)) {
+            val fresh = prefs.all.isEmpty()
+            prefs.edit().putBoolean(AUTO, fresh).putBoolean(BACKGROUND, fresh || prefs.getBoolean(BACKGROUND, false)).apply()
+        }
     }
 
     var clipboardSince: Long?
@@ -38,19 +42,20 @@ internal class ReceivePrefs(context: Context) {
 
     fun load() = ReceiveSettings(
         autoAccept = prefs.getBoolean(AUTO, false),
-        background = prefs.getBoolean("background", false),
+        background = prefs.getBoolean(BACKGROUND, false),
         clipboard = clipboardSince != null,
         skipExisting = prefs.getBoolean("skip", false),
     )
 
     fun save(settings: ReceiveSettings) = prefs.edit()
         .putBoolean(AUTO, settings.autoAccept)
-        .putBoolean("background", settings.background)
+        .putBoolean(BACKGROUND, settings.background)
         .putBoolean("skip", settings.skipExisting)
         .apply()
 
     private companion object {
         const val AUTO = "auto_accept"
+        const val BACKGROUND = "background"
     }
 }
 

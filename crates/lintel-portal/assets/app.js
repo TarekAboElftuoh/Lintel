@@ -2,10 +2,10 @@
 const CHUNK = 8 * 1024 * 1024;
 const byId = (id) => document.getElementById(id);
 const TEXT = {
-  ar: { other: "English", of: "من", offline: "بدون إنترنت", pc: "الكمبيوتر", wait: "وافق من الكمبيوتر", waitMore: "الطلب ظاهر على شاشة الكمبيوتر دلوقتي.", ready: "ابعت ملفات للكمبيوتر", readyMore: "اختارها من الزرار، أو ارميها هنا.", pick: "اختار ملفات", offered: "ملفات من الكمبيوتر", sending: "رايحة على الكمبيوتر", sent: "وصلت كلها سليمة", denied: "الكمبيوتر رفض", used: "اللينك ده انتهى", fresh: "افتح لينك جديد من الكمبيوتر.", later: "محاولات كتير. استنى شوية وافتح اللينك تاني.", 409: "الكمبيوتر رفض الملف: الاسم موجود، أو فيه إرسال تاني شغال.", 413: "الملف أكبر من الحد المسموح.", 408: "الاتصال بطيء قوي. ابعت الملف تاني.", failed: "الملف موصلش", again: "ابعته تاني من الأول.", lost: "الاتصال وقع" },
-  en: { other: "العربية", of: "of", offline: "No internet", pc: "The PC", wait: "Approve this on the PC", waitMore: "The request is on the PC screen now.", ready: "Send files to the PC", readyMore: "Choose them, or drop them here.", pick: "Choose files", offered: "Files from the PC", sending: "Sending to the PC", sent: "Everything arrived intact", denied: "The PC did not approve", used: "This link has expired", fresh: "Open a new link from the PC.", later: "Too many tries. Wait, then open the link again.", 409: "The PC refused it: same name exists, or another upload is running.", 413: "The file is over the size limit.", 408: "Connection too slow. Send the file again.", failed: "The file did not arrive", again: "Send it again from the start.", lost: "Connection lost" },
+  ar: { other: "English", of: "من", pc: "الكمبيوتر", wait: "وافق من الكمبيوتر", waitMore: "الطلب ظاهر على شاشة الكمبيوتر دلوقتي.", ready: "ابعت ملفات للكمبيوتر", readyMore: "اختارها من الزرار، أو ارميها هنا.", pick: "اختار ملفات", offered: "ملفات من الكمبيوتر", sending: "رايحة على الكمبيوتر", sent: "وصلت كلها سليمة", denied: "الكمبيوتر رفض", used: "اللينك ده انتهى", fresh: "افتح لينك جديد من الكمبيوتر.", later: "محاولات كتير. استنى شوية وافتح اللينك تاني.", 409: "الكمبيوتر رفض الملف: الاسم موجود، أو فيه إرسال تاني شغال.", 413: "الملف أكبر من الحد المسموح.", 408: "الاتصال بطيء قوي. ابعت الملف تاني.", failed: "الملف موصلش", again: "ابعته تاني من الأول.", lost: "الاتصال وقع" },
+  en: { other: "العربية", of: "of", pc: "The PC", wait: "Approve this on the PC", waitMore: "The request is on the PC screen now.", ready: "Send files to the PC", readyMore: "Choose them, or drop them here.", pick: "Choose files", offered: "Files from the PC", sending: "Sending to the PC", sent: "Everything arrived intact", denied: "The PC did not approve", used: "This link has expired", fresh: "Open a new link from the PC.", later: "Too many tries. Wait, then open the link again.", 409: "The PC refused it: same name exists, or another upload is running.", 413: "The file is over the size limit.", 408: "Connection too slow. Send the file again.", failed: "The file did not arrive", again: "Send it again from the start.", lost: "Connection lost" },
 };
-let lang = (navigator.language || "ar").startsWith("ar") ? "ar" : "en";
+let lang = "en";
 let shown = ["wait", "wait", ""];
 const t = (key) => TEXT[lang][key] ?? key;
 const ltr = (text) => "\u2066" + text + "\u2069";
@@ -20,7 +20,7 @@ function speak() {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   byId("lang").textContent = t("other");
-  for (const [id, key] of [["pickLabel", "pick"], ["offline", "offline"], ["pcName", "pc"]]) byId(id).textContent = t(key);
+  for (const [id, key] of [["pickLabel", "pick"], ["pcName", "pc"]]) byId(id).textContent = t(key);
   byId("offered").textContent = t("offered");
   say(...shown);
 }

@@ -26,14 +26,13 @@ use crate::runtime::listen::{LinkSender, blameless};
 use crate::runtime::pairing::{LinkOrigin, PairingContext, accept_connection};
 use crate::runtime::sas::SasPrompt;
 #[cfg(test)]
-pub(crate) use plan::REDIAL_MIN;
+pub(crate) use plan::{LIST_AGAIN, REDIAL_MIN};
 pub(crate) use plan::{AWAY_MAX, DialPlan, REDIAL_MAX, Wanted};
 use pump::off_runtime;
 
 const KIND: TransportChannel = TransportChannel::BluetoothRfcomm;
 /// The radio may be switched on later.
 const LISTEN_RETRY: Duration = Duration::from_secs(15);
-const DIAL_TICK: Duration = Duration::from_secs(1);
 /// Open sockets by device address.
 type Live = Arc<Mutex<HashMap<u64, Weak<Socket>>>>;
 
@@ -162,17 +161,20 @@ async fn dial(
 ) {
     let mut plan = DialPlan::default();
     let mut attempts = JoinSet::new();
-    let mut tick = tokio::time::interval(DIAL_TICK);
+    let due = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(due);
     loop {
         tokio::select! {
             changed = watched.changed() => {
                 if changed.is_err() { return }
                 if watched.borrow_and_update().rush { plan.hurry(); }
-                tick.reset_immediately();
+                due.as_mut().reset(tokio::time::Instant::now());
             }
-            _ = tick.tick(), if !watched.borrow().keys.is_empty() => {
+            () = &mut due, if !watched.borrow().keys.is_empty() => {
                 let wanted = watched.borrow().keys.clone();
-                for address in off_runtime(ffi::paired_devices).await.unwrap_or_default() {
+                let bonded = off_runtime(ffi::paired_devices).await.unwrap_or_default();
+                plan.keep(&bonded);
+                for address in bonded {
                     if is_live(&live, address) {
                         continue;
                     }
@@ -184,11 +186,13 @@ async fn dial(
                         (address, key, ok)
                     });
                 }
+                due.as_mut().reset(tokio::time::Instant::now() + plan.rest(Instant::now()));
             }
             Some(Ok((address, key, ok))) = attempts.join_next() => {
                 let jitter = Secret::<1>::random().map_or(128, |s| s.expose()[0]);
                 let most = if watched.borrow().rush { REDIAL_MAX } else { AWAY_MAX };
                 plan.done(address, key, ok, jitter, most, Instant::now());
+                due.as_mut().reset(tokio::time::Instant::now() + plan.rest(Instant::now()));
             }
         }
     }

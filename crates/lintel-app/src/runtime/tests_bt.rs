@@ -15,7 +15,7 @@ use crate::runtime::bluetooth::ffi::{
     SERVICE_NAME, SERVICE_UUID, SOCKADDR_BTH_LEN, parse_sockaddr, sockaddr_bytes,
 };
 use crate::runtime::bluetooth::pump::bridge;
-use crate::runtime::bluetooth::{AWAY_MAX, DialPlan, REDIAL_MAX, REDIAL_MIN, Wanted, accept_loop};
+use crate::runtime::bluetooth::{AWAY_MAX, DialPlan, LIST_AGAIN, REDIAL_MAX, REDIAL_MIN, Wanted, accept_loop};
 use crate::runtime::pairing::{LinkOrigin, accept_connection};
 use crate::runtime::tests_routing::{A, B, actor};
 
@@ -74,6 +74,23 @@ fn dialing_tries_each_peer_and_backs_off_within_protocol_bounds() {
     assert_eq!(plan.pick(1, &[B], now + REDIAL_MAX), None);
     plan.hurry();
     assert_eq!(plan.pick(1, &[B], now), Some(B));
+}
+
+#[test]
+fn the_dialer_sleeps_until_something_is_due() {
+    let (mut plan, now) = (DialPlan::default(), Instant::now());
+    assert_eq!(plan.rest(now), LIST_AGAIN, "nothing is known");
+    assert_eq!(plan.pick(1, &[A], now), Some(A));
+    assert_eq!(plan.rest(now), LIST_AGAIN, "an attempt under way reports by itself");
+    plan.done(1, A, false, 128, REDIAL_MAX, now);
+    let wait = plan.rest(now);
+    assert!(wait >= REDIAL_MIN && wait <= REDIAL_MAX);
+    assert_eq!(plan.pick(1, &[A], now + wait), Some(A), "due exactly then");
+    for _ in 0..10 { plan.done(1, A, false, 128, AWAY_MAX, now); }
+    assert_eq!(plan.rest(now), LIST_AGAIN, "a phone bonded meanwhile is found");
+    assert_eq!(plan.rest(now + AWAY_MAX * 2), LIST_AGAIN, "a linked device is no reason to spin");
+    plan.keep(&[2]);
+    assert_eq!(plan.pick(1, &[A], now), Some(A), "forgotten with its delay");
 }
 
 fn loopback_pair() -> (Socket, Socket) {

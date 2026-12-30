@@ -33,7 +33,7 @@ internal fun EngineController.onOffered(session: EngineSession, e: JniEvent.Offe
     val policy = if (ui.receiveSettings.skipExisting) ConflictPolicy.Skip else ConflictPolicy.KeepBoth
     val offer = IncomingOffer(name, e.title, e.entries.toInt(), e.bytes, policy)
     // Without a place to save, or with a card on screen that needs an answer, it asks.
-    if (ui.receiveSettings.autoAccept && ui.sheet == ActiveSheet.None && hasReceiveDestination()) {
+    if (ui.receiveSettings.autoAccept && !ui.sheet.needsAnswer && hasReceiveDestination()) {
         ui = ui.copy(activePeerName = name)
         return acceptOffer(policy)
     }
@@ -52,7 +52,8 @@ internal fun EngineController.acceptOffer(policy: ConflictPolicy) {
     }
     activated()
     ui = ui.copy(
-        sheet = ActiveSheet.None,
+        // Settings, History and a device's own card stay open: nobody asked to leave them.
+        sheet = ui.sheet.takeIf { it.staysOpen } ?: ActiveSheet.None,
         phase = TransferPhase.Active,
         receiving = true,
         paused = false,

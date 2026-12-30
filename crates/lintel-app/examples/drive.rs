@@ -2,7 +2,7 @@
 //! `drive DATA_FOLDER`, then one command per line on standard input.
 //! `connect` `code` `close` open and close pairing, `pair [usb|wifi]` dials the
 //! first device nearby, `match`, `send PATH`, `pause`, `cancel`, `accept`,
-//! `portal`, `allow`, `clip on|off`, `unpair`, `show`, `quit`.
+//! `portal`, `allow`, `clip on|off`, `folder [PATH]`, `unpair`, `show`, `quit`.
 
 use std::io::BufRead;
 use std::sync::Arc;
@@ -68,6 +68,7 @@ fn main() -> std::io::Result<()> {
                 ("unpair", Some(peer_key)) => Some(Command::Unpair { peer_key }),
                 ("accept", _) => view.offer.as_ref().map(|o| Command::Accept { peer_key: o.peer_key, transfer_id: o.transfer_id, conflict: 0 }),
                 ("clip", _) => Some(Command::ReceiveSettings { trusted: true, background: true, clipboard: rest == "on", skip: false }),
+                ("folder", _) => Some(Command::Folder((!rest.is_empty()).then(|| rest.into()))),
                 ("pause", _) => Some(Command::PauseToggle),
                 ("cancel", _) => Some(Command::Abort),
                 ("qr", _) => { println!("QR {:?}", view.qr_payload.as_ref().map(|q| q.len())); None }

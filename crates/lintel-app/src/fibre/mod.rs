@@ -1,6 +1,7 @@
 //! Row C: OpenGL ES 3.0 / Desktop GL 3.3 Optical Fibers layer (blueprint 2.2).
 
 mod clock;
+mod display;
 mod gl;
 mod pace;
 pub mod presence;
@@ -50,6 +51,7 @@ pub fn install(
     light.set_reduced_motion(query_reduced_motion());
     let mut last_settings = Instant::now();
     let mut clock = clock::Clock::new();
+    let display = display::Display::default();
     let mut quality = quality::Quality::new();
     let mut battery = quality::on_battery();
     let mut last_frame: Option<Instant> = None;
@@ -100,8 +102,7 @@ pub fn install(
                     last_settings = Instant::now();
                 }
                 if clock.wants_reading(started) {
-                    let rate = win.with_winit_window(|w| w.current_monitor()?.refresh_rate_millihertz());
-                    clock.read(started, rate.flatten(), clock::compositor_beat());
+                    clock.read(started, display.rate(win), clock::compositor_beat());
                     quality.on(clock.mhz(), battery);
                 }
                 let logical_h = phys.height as f32 / scale;

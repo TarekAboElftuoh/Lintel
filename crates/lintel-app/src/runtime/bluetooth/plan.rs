@@ -10,6 +10,10 @@ pub(crate) const REDIAL_MAX: Duration = Duration::from_secs(8);
 /// try keeps the radio busy for some seconds.
 pub(crate) const AWAY_MAX: Duration = Duration::from_secs(60);
 
+/// How often the bonded devices are listed while none of them is due: the user
+/// may just have bonded one.
+pub(crate) const LIST_AGAIN: Duration = Duration::from_secs(15);
+
 /// Paired peers without a Bluetooth lane.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Wanted {
@@ -45,6 +49,18 @@ impl DialPlan {
         };
         device.busy = true;
         Some(key)
+    }
+
+    /// Forgets devices that are no longer bonded.
+    pub(crate) fn keep(&mut self, bonded: &[u64]) {
+        self.0.retain(|address, device| device.busy || bonded.contains(address));
+    }
+
+    /// How long nothing is due: a hidden window must not wake the PC for nothing.
+    /// What was due before now is linked, or was just picked.
+    pub(crate) fn rest(&self, now: Instant) -> Duration {
+        let idle = self.0.values().filter(|device| !device.busy).filter_map(|device| device.not_before);
+        idle.filter(|at| *at > now).min().map_or(LIST_AGAIN, |at| (at - now).min(LIST_AGAIN))
     }
 
     /// Somebody waits for this lane now: no device keeps its old delay.

@@ -135,7 +135,8 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_offer_peer(DeviceId::Paired(offer.peer_key).encode().into());
         app.set_offer_transfer(offer.transfer_id.to_string().into());
         app.set_offer_name(fill("offer.title", arabic, &[("name", &own(&offer.peer_name))]).into());
-        app.set_offer_summary(fill("offer.summary", arabic, &vals).into());
+        let summary = if offer.entries == 1 { "offer.one" } else { "offer.summary" };
+        app.set_offer_summary(fill(summary, arabic, &vals).into());
     }
 
     // Read once: re-reading on every snapshot would undo a fresh toggle.

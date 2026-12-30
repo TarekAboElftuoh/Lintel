@@ -110,6 +110,7 @@
 
   "offer.title": "{name} عايز يبعت لك",
   "offer.summary": "{title}، ملفات: {count}، {size}",
+  "offer.one": "{title}، {size}",
   "offer.accept": "اقبل",
   "offer.decline": "ارفض",
   "offer.keepboth": "خلّي الاتنين",

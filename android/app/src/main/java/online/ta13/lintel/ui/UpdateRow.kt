@@ -18,6 +18,7 @@ import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
 import online.ta13.lintel.ui.theme.LintelStrings
+import online.ta13.lintel.update.Fault
 import online.ta13.lintel.update.UpdateStep
 import online.ta13.lintel.update.Updater
 
@@ -77,7 +78,7 @@ internal fun UpdateRow(lang: LintelLang, busy: Boolean) {
         }
     }
     // Without internet files do it too: offered once GitHub was no help.
-    if (step is UpdateStep.Failed) {
+    if (step is UpdateStep.Failed && step.fault != Fault.UpToDate) {
         SecondaryButton(text("update.file"), Modifier.fillMaxWidth()) { press { files.launch(arrayOf("*/*")) } }
     }
 }

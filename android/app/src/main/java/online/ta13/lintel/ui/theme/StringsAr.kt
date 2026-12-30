@@ -72,6 +72,7 @@ internal val LintelStringsAr: Map<String, String> = mapOf(
     "peer.unpair" to "إلغاء الإقران",
     "offer.title" to "{name} عايز يبعت لك",
     "offer.summary" to "{title}، ملفات: {count}، {size}",
+    "offer.one" to "{title}، {size}",
     "offer.accept" to "اقبل",
     "offer.decline" to "ارفض",
     "offer.keepboth" to "خلّي الاتنين",

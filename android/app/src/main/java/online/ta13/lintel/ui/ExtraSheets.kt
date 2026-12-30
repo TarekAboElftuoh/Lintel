@@ -43,7 +43,7 @@ internal fun OfferSheetBody(lang: LintelLang, offer: IncomingOffer, actions: Lin
     var policy by remember(offer) { mutableStateOf(offer.policy) }
     val summary = LintelStrings.get(
         lang,
-        "offer.summary",
+        if (offer.fileCount == 1) "offer.one" else "offer.summary",
         "title" to LintelFormat.own(LintelFormat.ellipsizeMiddle(offer.title)),
         "count" to offer.fileCount.toString(),
         "size" to LintelFormat.bytes(offer.totalBytes),

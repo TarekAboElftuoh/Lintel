@@ -199,7 +199,7 @@ export component EndActions inherits HorizontalLayout {
         layout-order: 1 * root.way;
         text: Tr.t("dock.again");
         primary: true;
-        clicked => { AppState.cancel(); }
+        clicked => { AppState.cancel(); AppState.pick(); }
     }
     ActionButton { layout-order: 2 * root.way; text: Tr.t("nav.history"); clicked => { AppState.sheet = Sheet.history; } }
 }

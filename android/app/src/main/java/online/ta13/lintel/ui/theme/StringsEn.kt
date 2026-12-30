@@ -72,6 +72,7 @@ internal val LintelStringsEn: Map<String, String> = mapOf(
     "peer.unpair" to "Unpair",
     "offer.title" to "{name} wants to send",
     "offer.summary" to "{title}, {count} files, {size}",
+    "offer.one" to "{title}, {size}",
     "offer.accept" to "Accept",
     "offer.decline" to "Decline",
     "offer.keepboth" to "Keep both",

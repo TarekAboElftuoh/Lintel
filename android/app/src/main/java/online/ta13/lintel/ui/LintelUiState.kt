@@ -108,6 +108,12 @@ sealed interface ActiveSheet {
     data object UnifiedPicker : ActiveSheet
     data object IdentityReset : ActiveSheet
     data class Share(val review: ShareReview) : ActiveSheet
+
+    /** The user reads or changes something here that a transfer does not touch. */
+    val staysOpen: Boolean get() = this is Settings || this is History || this is Device
+
+    /** The user is in the middle of a choice. A finished pairing or an open Connect card is none. */
+    val needsAnswer: Boolean get() = !staysOpen && this != None && this !is Connect && this !is Sas
 }
 
 data class LintelUiState(
