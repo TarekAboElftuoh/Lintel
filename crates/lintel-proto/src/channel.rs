@@ -23,14 +23,17 @@ pub enum TransportChannel {
     Usb = 2,
     WifiDirect = 3,
     BluetoothRfcomm = 4,
+    /// WebRTC DataChannel (`lintel-v2`) for browser/native interop.
+    WebRtc = 5,
 }
 
 impl TransportChannel {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::WifiLan,
         Self::Usb,
         Self::WifiDirect,
         Self::BluetoothRfcomm,
+        Self::WebRtc,
     ];
 
     pub const fn id(self) -> u8 {
@@ -59,5 +62,19 @@ impl TryFrom<u8> for TransportChannel {
             .into_iter()
             .find(|c| c.id() == id)
             .ok_or(WireError::BadChannel(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webrtc_channel_round_trips_with_full_plaintext() {
+        assert_eq!(TransportChannel::WebRtc.id(), 5);
+        assert_eq!(TransportChannel::try_from(5), Ok(TransportChannel::WebRtc));
+        assert_eq!(TransportChannel::WebRtc.max_plaintext(), MAX_PLAINTEXT);
+        assert_eq!(TransportChannel::WebRtc.max_body(), MAX_PLAINTEXT - HEADER_LEN);
+        assert_eq!(TransportChannel::try_from(6), Err(WireError::BadChannel(6)));
     }
 }

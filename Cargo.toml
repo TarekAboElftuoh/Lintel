@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal", "crates/lintel-core", "crates/lintel-app", "crates/lintel-jni", "crates/lintel-bench", "crates/lintel-update", "crates/lintel-sign"]
+members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal", "crates/lintel-core", "crates/lintel-webrtc", "crates/lintel-app", "crates/lintel-jni", "crates/lintel-bench", "crates/lintel-update", "crates/lintel-sign"]
 exclude = ["spikes"]
 
 [workspace.package]

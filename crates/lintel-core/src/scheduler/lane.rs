@@ -80,7 +80,7 @@ impl Lane {
         let rate = match kind {
             TransportChannel::Usb => 40e6,
             TransportChannel::WifiLan => 30e6,
-            TransportChannel::WifiDirect => 25e6,
+            TransportChannel::WifiDirect | TransportChannel::WebRtc => 25e6,
             TransportChannel::BluetoothRfcomm => 150e3,
         };
         Self {

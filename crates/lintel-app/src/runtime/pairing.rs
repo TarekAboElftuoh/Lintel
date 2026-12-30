@@ -32,7 +32,7 @@ pub fn to_transport(c: Channel) -> TransportChannel {
 
 pub fn from_transport(c: TransportChannel) -> Channel {
     match c {
-        TransportChannel::WifiLan => Channel::Wifi,
+        TransportChannel::WifiLan | TransportChannel::WebRtc => Channel::Wifi,
         TransportChannel::Usb => Channel::Usb,
         TransportChannel::WifiDirect => Channel::Direct,
         TransportChannel::BluetoothRfcomm => Channel::Bluetooth,
