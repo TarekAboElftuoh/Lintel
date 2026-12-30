@@ -94,9 +94,9 @@ mod imp {
                 }
                 let (ui, reg) = (ui.clone(), reg.clone());
                 win.window().on_close_requested(move || {
-                    if ui.upgrade().is_some_and(|win| !may_close(&win)) {
-                        return CloseRequestResponse::KeepWindowShown;
-                    }
+                    let Some(win) = ui.upgrade() else { return CloseRequestResponse::HideWindow };
+                    if let Some(answer) = crate::tray::closing(&win) { return answer; }
+                    if !may_close(&win) { return CloseRequestResponse::KeepWindowShown; }
                     if let Some(mut r) = reg.borrow_mut().take() {
                         r.revoke();
                     }

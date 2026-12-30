@@ -1,0 +1,105 @@
+// Everything that is set once and then forgotten, in one place.
+import { Theme } from "../theme.slint";
+import { Tr, AppState } from "../model.slint";
+import { ActionButton, Label, QuietButton } from "../widgets.slint";
+import { ArmButton } from "../arm.slint";
+import { Signature } from "../brand.slint";
+import { Icons } from "../icons.slint";
+import { Hairline, SheetFrame, SheetRow, ToggleRow } from "frame.slint";
+import { ClipboardRow } from "clipboard.slint";
+import { DeviceRow } from "device_row.slint";
+import { UpdateRow } from "update.slint";
+
+component Section inherits Label {
+    height: 30px;
+    color: Theme.text-dim;
+    font-size: Theme.type-small;
+    vertical-alignment: bottom;
+}
+
+component Pick inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback chosen();
+    width: 84px;
+    height: 32px;
+    border-radius: 8px;
+    background: root.on ? Theme.track : transparent;
+    animate background { duration: Theme.press-ms; }
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { root.chosen(); }
+    Text {
+        text: root.text;
+        color: root.on ? Theme.main : touch.has-hover ? Theme.text : Theme.text-dim;
+        font-family: Theme.font-ui;
+        font-size: Theme.type-small-large;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
+}
+
+export component SettingsSheet inherits SheetFrame {
+    title: Tr.t("settings.title");
+    card-width: 560px;
+    property <int> way: Theme.rtl ? -1 : 1;
+
+    VerticalLayout {
+        ToggleRow {
+            icon: Icons.shield;
+            label: Tr.t("receive.trusted");
+            checked <=> AppState.receive-trusted;
+            toggled => { AppState.receive-changed(); }
+        }
+        ToggleRow {
+            icon: Icons.copy-check;
+            label: Tr.t("receive.skip");
+            checked <=> AppState.receive-skip;
+            toggled => { AppState.receive-changed(); }
+        }
+        SheetRow {
+            icon: Icons.folder;
+            label: Tr.t("settings.folder");
+            hint: AppState.folder;
+            if AppState.folder-custom: QuietButton {
+                layout-order: 1 * root.way;
+                icon: Icons.history;
+                name: Tr.t("settings.folder.reset");
+                clicked => { AppState.folder-reset(); }
+            }
+            ActionButton { layout-order: 2 * root.way; text: Tr.t("settings.folder.change"); clicked => { AppState.folder-pick(); } }
+        }
+        ClipboardRow { }
+        ToggleRow {
+            icon: Icons.bell;
+            label: Tr.t("receive.background");
+            hint: Tr.t("receive.background.hint");
+            checked <=> AppState.receive-background;
+            toggled => { AppState.receive-changed(); }
+        }
+        SheetRow {
+            icon: Icons.language;
+            label: Tr.t("lang.title");
+            // Each language by its own name, in one fixed order.
+            HorizontalLayout {
+                Pick { layout-order: 1 * root.way; text: "English"; on: !Tr.arabic; chosen => { AppState.language(false); } }
+                Pick { layout-order: 2 * root.way; text: "العربية"; on: Tr.arabic; chosen => { AppState.language(true); } }
+            }
+        }
+        UpdateRow { }
+        // Every paired device can be revoked, also one that is away.
+        if AppState.trusted.length > 0: Section { text: Tr.t("settings.devices"); }
+        for device in AppState.trusted: DeviceRow { device: device; }
+        Hairline { }
+        HorizontalLayout {
+            padding-top: Theme.space-xs;
+            spacing: Theme.space-m;
+            alignment: space-between;
+            cross-axis-alignment: center;
+            Signature { layout-order: 1 * root.way; width: 170px; }
+            QuietButton { layout-order: 2 * root.way; icon: Icons.power; text: Tr.t("quit"); clicked => { AppState.quit(); } }
+        }
+    }
+}

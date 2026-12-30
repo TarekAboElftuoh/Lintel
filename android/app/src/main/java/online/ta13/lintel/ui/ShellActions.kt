@@ -6,6 +6,7 @@ import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.accept
 import online.ta13.lintel.bridge.applyReceiveSettings
 import online.ta13.lintel.bridge.cancelCurrent
+import online.ta13.lintel.bridge.chooseFolder
 import online.ta13.lintel.bridge.clearHistory
 import online.ta13.lintel.bridge.decline
 import online.ta13.lintel.bridge.declineStoragePrompt
@@ -22,6 +23,7 @@ import online.ta13.lintel.bridge.sendAgain
 import online.ta13.lintel.bridge.sendLocalSelection
 import online.ta13.lintel.bridge.sendShared
 import online.ta13.lintel.bridge.sendTrayTo
+import online.ta13.lintel.bridge.setLang
 import online.ta13.lintel.bridge.show
 import online.ta13.lintel.bridge.togglePaused
 import online.ta13.lintel.saf.StorageAccess
@@ -32,6 +34,8 @@ class Pickers(
     val files: () -> Unit,
     val folder: () -> Unit,
     val destination: () -> Unit,
+    /** The folder for everything received from now on. */
+    val keep: () -> Unit,
     val allFilesAccess: () -> Unit,
     val qrCamera: () -> Unit,
     val qrImage: () -> Unit,
@@ -45,10 +49,9 @@ class ShellActions(
     private val onSend: (String) -> List<Uri>,
     private val onDiscard: () -> Unit,
 ) : LintelActions {
-    override fun toggleLang() {
-        val next = if (engine.ui.lang == LintelLang.AR) LintelLang.EN else LintelLang.AR
-        engine.ui = engine.ui.copy(lang = next)
-    }
+    override fun setLang(lang: LintelLang) = engine.setLang(lang)
+    override fun pickFolderForReceived() = pickers.keep()
+    override fun resetFolder() = engine.chooseFolder(null)
 
     override fun openSheet(sheet: ActiveSheet) {
         engine.show(sheet)

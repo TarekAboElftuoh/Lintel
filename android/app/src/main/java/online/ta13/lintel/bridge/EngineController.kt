@@ -20,11 +20,9 @@ import online.ta13.lintel.ui.ActiveSheet
 import online.ta13.lintel.ui.ConflictPolicy
 import online.ta13.lintel.ui.LintelUiState
 import online.ta13.lintel.ui.fibre.FibreState
-import online.ta13.lintel.ui.theme.LintelLang
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -33,9 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * screen. Everything here runs on the main thread; blocking work goes to [io].
  */
 class EngineController private constructor(val context: Context) {
-    var ui by mutableStateOf(
-        LintelUiState(lang = if (Locale.getDefault().language.equals("ar", true)) LintelLang.AR else LintelLang.EN),
-    )
+    var ui by mutableStateOf(LintelUiState())
         internal set
     val fibre = FibreState()
 
@@ -124,6 +120,9 @@ class EngineController private constructor(val context: Context) {
 
     /** A late report after the end must not take the lock again. */
     internal fun renewWakeLock() { if (busy()) service.renewWakeLock() }
+
+    /** The notification speaks the app's language and follows the clipboard switch. */
+    internal fun settingsChanged() = activated().also { service.refresh() }
 
     /** The user asked for a link that outlives the screen. */
     private val stays: Boolean

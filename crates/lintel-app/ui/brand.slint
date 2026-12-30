@@ -1,0 +1,136 @@
+// The company mark (TA13 Brand Kit, brand-identity.md section 6): a stone
+// doorway whose light falls as a T. Four flat colours that are its own, on a
+// 14-unit grid, so its size is a multiple of 14 px. Never mirrored.
+import { Theme } from "theme.slint";
+import { Tr, AppState } from "model.slint";
+
+global Stone {
+    out property <color> obsidian: #030607;
+    out property <color> day: #a3b6b4;
+    out property <color> shade: #5f7175;
+    out property <color> light: #7fffd4;
+    out property <string> lintel: "M0 0H14L11 3H3Z";
+}
+
+component LintelStone inherits Path {
+    viewbox-width: 14;
+    viewbox-height: 3;
+    commands: Stone.lintel;
+}
+
+export component Doorway inherits Rectangle {
+    // How far the light is across the lintel, and down to the threshold.
+    in property <float> across: 1;
+    in property <float> fall: 1;
+    property <length> u: root.width / 14;
+    height: root.width;
+    accessible-role: image;
+    accessible-label: "TA13";
+
+    // Daylight leaves the jambs on the same line as the falling light.
+    for side in [0, 11]: Rectangle {
+        x: side * root.u;
+        y: 0px;
+        width: 3 * root.u;
+        height: parent.height;
+        background: Stone.day;
+        Rectangle { y: 0px; height: parent.height * root.fall; background: Stone.shade; }
+    }
+    if root.fall > 0: Rectangle {
+        x: 5 * root.u;
+        y: 0px;
+        width: 4 * root.u;
+        height: parent.height * root.fall;
+        background: Stone.light;
+    }
+    LintelStone { x: 0px; y: 0px; width: parent.width; height: 3 * root.u; fill: Stone.shade; }
+    // From the middle of the lintel until it lies flush with the bevel.
+    Rectangle {
+        clip: true;
+        width: parent.width * root.across;
+        height: 3 * root.u;
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        LintelStone { x: -parent.x; y: 0px; width: root.width; height: parent.height; fill: Stone.light; }
+    }
+}
+
+// Shown once at the start, over everything, and gone in a second and a half.
+// Without animations it only stands there for a moment and fades.
+export component Splash inherits Rectangle {
+    property <bool> go: false;
+    property <bool> still: AppState.still;
+    property <float> across: root.go || root.still ? 1 : 0;
+    property <float> fall: root.go || root.still ? 1 : 0;
+    property <float> named: root.go || root.still ? 1 : 0;
+    property <float> veil: root.go ? 0 : 1;
+    // The kit's curves at about twice their pace: this one is in the way.
+    animate across { delay: 90ms; duration: 330ms; easing: cubic-bezier(0.5, 0, 0.75, 0.85); }
+    animate fall { delay: 370ms; duration: 640ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
+    animate named { delay: 620ms; duration: 420ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate veil { delay: root.still ? 700ms : 1220ms; duration: 280ms; easing: ease-in-out; }
+
+    background: Stone.obsidian;
+    opacity: root.veil;
+    accessible-role: image;
+    accessible-label: "Tarek AboElftouh";
+
+    Timer { interval: 16ms; running: !root.go; triggered => { root.go = true; } }
+    Timer { interval: root.still ? 1000ms : 1520ms; running: true; triggered => { AppState.splash = false; } }
+    TouchArea { clicked => { AppState.splash = false; } }
+
+    mark := Doorway {
+        width: 84px;
+        x: (parent.width - self.width) / 2;
+        // Mark, one jamb of air, name: centred as one.
+        y: (parent.height - 84px - 18px - 24px) / 2;
+        across: root.across;
+        fall: root.fall;
+    }
+    Text {
+        y: mark.y + 84px + 18px + (1 - root.named) * 8px;
+        width: parent.width;
+        height: 24px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "Tarek AboElftouh";
+        color: #ecf4f2;
+        opacity: root.named;
+        font-family: Theme.font-numeric;
+        font-weight: Theme.numeric-weight;
+        font-size: 17px;
+    }
+}
+
+// Who made it. The name or the mark opens the site, in the browser.
+export component Signature inherits Rectangle {
+    height: Theme.target;
+    accessible-role: button;
+    accessible-label: "Tarek AboElftouh. ta13.online";
+    accessible-action-default => { AppState.open-site(); }
+    forward-focus: scope;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        cross-axis-alignment: center;
+        VerticalLayout { alignment: center; Doorway { width: 14px; } }
+        Text {
+            text: "Tarek AboElftouh";
+            color: touch.has-hover || scope.has-focus ? Theme.text : Theme.text-dim;
+            animate color { duration: Theme.press-ms; }
+            font-family: Theme.font-numeric;
+            font-weight: Theme.numeric-weight;
+            font-size: Theme.type-small-large;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { AppState.open-site(); } }
+    scope := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { AppState.open-site(); return accept; }
+            return reject;
+        }
+    }
+}

@@ -10,6 +10,8 @@ pub struct LiveDevice {
     pub label: String,
     pub channel: Channel,
     pub paired: bool,
+    /// Lanes that are up, in protocol order.
+    pub lanes: [bool; 4],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,12 +70,16 @@ pub struct LivePortal {
     pub remaining_secs: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LivePrefs {
     pub trusted: bool,
     pub background: bool,
     pub clipboard: bool,
     pub skip: bool,
+    pub arabic: bool,
+    /// Where received files go now, and whether the user chose it.
+    pub folder: String,
+    pub custom_folder: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

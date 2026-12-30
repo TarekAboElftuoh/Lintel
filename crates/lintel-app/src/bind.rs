@@ -38,10 +38,11 @@ fn screen(state: State) -> Screen {
 /// a hint only while nothing was ever paired: later it is a known one waking up.
 fn idle_key(model: &UiModel) -> &'static str {
     match &model.live {
-        Some(live) if live.devices.iter().any(|d| d.paired) => "sub.idle",
+        // The headline says it all.
+        Some(live) if live.devices.iter().any(|d| d.paired) => "",
         Some(live) if live.trusted.is_empty() && !live.devices.is_empty() => "sub.nearby",
         Some(_) => "sub.idle.none",
-        None => "sub.idle",
+        None => "",
     }
 }
 
@@ -60,7 +61,7 @@ pub fn headline(model: &UiModel, peer: &str, arabic: bool) -> (String, String) {
     let sub = match state {
         State::Stalled if model.paused => String::new(),
         State::Idle if model.error == Some(2) => String::new(),
-        State::Idle => tr(idle_key(model), arabic),
+        State::Idle => Some(idle_key(model)).filter(|key| !key.is_empty()).map_or_else(String::new, |key| tr(key, arabic)),
         State::Stalled => tr("sub.stalled", arabic),
         State::Done if !model.failed.is_empty() => {
             let count = model.failed.len().to_string();

@@ -51,6 +51,7 @@ pub fn install(
     let mut last_settings = Instant::now();
     let mut clock = clock::Clock::new();
     let mut quality = quality::Quality::new();
+    let mut battery = quality::on_battery();
     let mut last_frame: Option<Instant> = None;
     let mut turns = presence.turns();
     // One timer: starting it again replaces the pending frame.
@@ -95,11 +96,13 @@ pub fn install(
                 }
                 if last_settings.elapsed() >= SETTINGS_POLL {
                     light.set_reduced_motion(query_reduced_motion());
+                    battery = quality::on_battery();
                     last_settings = Instant::now();
                 }
                 if clock.wants_reading(started) {
                     let rate = win.with_winit_window(|w| w.current_monitor()?.refresh_rate_millihertz());
                     clock.read(started, rate.flatten(), clock::compositor_beat());
+                    quality.on(clock.mhz(), battery);
                 }
                 let logical_h = phys.height as f32 / scale;
 
@@ -112,6 +115,7 @@ pub fn install(
                 }
                 let gap = last_frame.map(|last| started.saturating_duration_since(last));
                 quality.note(started, started.elapsed(), gap, clock.step());
+                clock.limit(quality.ceiling());
                 let rail = light.rail();
                 if !light.needs_frame() && !light.drifts() && rail == ui.global::<AppState>().get_rail() {
                     // At rest: the next frame is the first of a new count.
@@ -120,7 +124,7 @@ pub fn install(
                     return;
                 }
                 last_frame = Some(started);
-                let wait = clock.wait(Instant::now(), quality.every());
+                let wait = clock.wait(Instant::now());
                 let (ui, presence) = (ui.as_weak(), presence.clone());
                 next.start(slint::TimerMode::SingleShot, wait, move || {
                     let Some(ui) = ui.upgrade() else { return };
@@ -149,7 +153,7 @@ pub fn install(
 }
 
 #[cfg(windows)]
-fn query_reduced_motion() -> bool {
+pub fn query_reduced_motion() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };
@@ -166,6 +170,6 @@ fn query_reduced_motion() -> bool {
 }
 
 #[cfg(not(windows))]
-fn query_reduced_motion() -> bool {
+pub fn query_reduced_motion() -> bool {
     false
 }

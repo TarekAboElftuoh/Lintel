@@ -90,6 +90,7 @@ data class ShareReview(
 )
 
 data class ReceiveSettings(
+    val autoAccept: Boolean = false,
     val background: Boolean = false,
     val clipboard: Boolean = false,
     val skipExisting: Boolean = false,
@@ -100,7 +101,8 @@ sealed interface ActiveSheet {
     data class Connect(val showCheck: Boolean = false, val nearby: Boolean = false) : ActiveSheet
     data class Sas(val session: SasSession) : ActiveSheet
     data class Offer(val offer: IncomingOffer) : ActiveSheet
-    data object Receive : ActiveSheet
+    data object Settings : ActiveSheet
+    data class Device(val peerId: String) : ActiveSheet
     data object History : ActiveSheet
     data object StorageAccess : ActiveSheet
     data object UnifiedPicker : ActiveSheet
@@ -109,7 +111,7 @@ sealed interface ActiveSheet {
 }
 
 data class LintelUiState(
-    val lang: LintelLang = LintelLang.AR,
+    val lang: LintelLang = LintelLang.EN,
     val phase: TransferPhase = TransferPhase.Idle,
     val pairingMode: PairingMode = PairingMode.Sas,
     val receiving: Boolean = false,
@@ -131,6 +133,8 @@ data class LintelUiState(
     val hasAllFilesAccess: Boolean = false,
     val sheet: ActiveSheet = ActiveSheet.None,
     val receiveSettings: ReceiveSettings = ReceiveSettings(),
+    /** Where received files go, as shown in Settings. */
+    val folder: String = "Lintel",
     val history: List<HistoryEntry> = emptyList(),
 ) {
     val selectedPeer: PeerDevice?
@@ -145,7 +149,9 @@ data class LintelUiState(
 
 /** Row F3 integration surface: wire `NativeBridge`, QR scanner, and pickers here. */
 interface LintelActions {
-    fun toggleLang()
+    fun setLang(lang: LintelLang)
+    fun pickFolderForReceived()
+    fun resetFolder()
     fun openSheet(sheet: ActiveSheet)
     fun closeSheet()
     fun selectPeer(peerId: String)

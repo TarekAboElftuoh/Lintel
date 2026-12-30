@@ -99,6 +99,15 @@
             </intent-filter>
         </activity>
 
+        <!-- "Send copied text" of the notification: unseen, and gone at once. -->
+        <activity
+            android:name=".ui.ClipActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Lintel.Unseen" />
+
         <service
             android:name=".service.TransferService"
             android:exported="false"

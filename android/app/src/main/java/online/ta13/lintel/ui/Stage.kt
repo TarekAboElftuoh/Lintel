@@ -101,7 +101,12 @@ internal fun Stage(
                 slot = slot,
                 fibre = fibre,
                 textRoom = if (looks.size < 2) stageWidth * 0.8f else FibreTargets.step(looks.size, stageWidth.value, 1f).dp - 8.dp,
-                onClick = { if (peer != null) actions.selectPeer(peer.id) },
+                onClick = {
+                    if (peer != null) {
+                        actions.selectPeer(peer.id)
+                        actions.openSheet(ActiveSheet.Device(peer.id))
+                    }
+                },
                 onBounds = peer?.let { { rect -> onPeerBounds(it.id, rect) } },
             )
         }

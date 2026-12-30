@@ -119,15 +119,16 @@ export component SheetRow inherits Rectangle {
     VerticalLayout {
         Hairline { }
         HorizontalLayout {
-            padding-top: Theme.space-s;
-            padding-bottom: Theme.space-s;
-            min-height: 52px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            min-height: 48px;
             spacing: Theme.space-m;
             cross-axis-alignment: center;
             Icon { layout-order: 1 * root.way; commands: root.icon; tint: Theme.main; }
             VerticalLayout {
                 layout-order: 2 * root.way;
                 horizontal-stretch: 1;
+                alignment: center;
                 Label { text: root.label; font-weight: Theme.label; wrap: no-wrap; overflow: elide; }
                 if root.hint != "": Label {
                     text: root.hint;
@@ -222,7 +223,6 @@ export component QrPlate inherits Rectangle {
         width: parent.width - 2 * Theme.space-l;
         height: parent.height - 2 * Theme.space-l;
 
-        // Three finder squares + centre module in flat black on `main`.
         Rectangle { x: 0px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
             Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
         }

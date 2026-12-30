@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,7 +31,6 @@ import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelFonts
 import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcon
-import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
 import online.ta13.lintel.ui.theme.LintelMotion
 import online.ta13.lintel.ui.theme.LintelSize
@@ -86,44 +84,6 @@ internal fun OfferSheetBody(lang: LintelLang, offer: IncomingOffer, actions: Lin
     }
 }
 
-/** No moment to restart the app. */
-private val RUNNING = setOf(
-    TransferPhase.Pairing, TransferPhase.Waiting, TransferPhase.Active, TransferPhase.Degraded,
-    TransferPhase.Stalled, TransferPhase.Verifying,
-)
-
-@Composable
-internal fun ReceiveSheetBody(ui: LintelUiState, actions: LintelActions) {
-    val lang = ui.lang
-    val settings = ui.receiveSettings
-    ToggleRow(lang, "receive.background", LintelIcons.Bell, settings.background) {
-        actions.updateReceiveSettings(settings.copy(background = !settings.background))
-    }
-    ClipboardRow(lang, settings, actions)
-    ToggleRow(lang, "receive.skip", LintelIcons.CopyCheck, settings.skipExisting) {
-        actions.updateReceiveSettings(settings.copy(skipExisting = !settings.skipExisting))
-    }
-    SheetRow(LintelIcons.Language, LintelStrings.get(lang, "lang.title"), hint = LintelStrings.get(lang, "lang.name")) {
-        SecondaryButton(LintelStrings.get(lang, "lang.switch"), onClick = actions::toggleLang)
-    }
-    UpdateRow(lang, busy = ui.phase in RUNNING)
-    // Every paired device can be named and let go, also one that is away.
-    ui.peers.filter { it.paired }.forEach { peer ->
-        // An armed button must not pass to the next device when one is gone.
-        key(peer.id) {
-            Hairline()
-            PeerRow(lang, peer.id, peer.authenticatedName.orEmpty(), actions)
-            if (canUnpair(ui, peer)) {
-                ArmButton(
-                    LintelStrings.get(lang, "peer.unpair"),
-                    LintelStrings.get(lang, "sure"),
-                    Modifier.fillMaxWidth(),
-                ) { actions.unpairPeer(peer.id) }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun StorageAccessSheetBody(lang: LintelLang, actions: LintelActions) {
     BasicText(LintelStrings.get(lang, "storage.body"), style = LintelType.body(color = LintelColors.TextDim))
@@ -149,7 +109,7 @@ internal fun IdentityResetSheetBody(lang: LintelLang, actions: LintelActions) {
 }
 
 @Composable
-private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
+internal fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
 
 /** Icon, title, hint, and whatever sits at the far end, under a hairline. */
 @Composable
@@ -178,11 +138,10 @@ internal fun SheetRow(
 }
 
 @Composable
-internal fun ToggleRow(lang: LintelLang, key: String, icon: String, checked: Boolean, onToggle: () -> Unit) {
+internal fun ToggleRow(label: String, icon: String, checked: Boolean, onToggle: () -> Unit) {
     SheetRow(
         icon = icon,
-        label = LintelStrings.get(lang, key),
-        hint = LintelStrings.get(lang, "$key.hint"),
+        label = label,
         modifier = Modifier.toggleable(value = checked, role = Role.Switch) { onToggle() },
     ) {
         val at by animateFloatAsState(

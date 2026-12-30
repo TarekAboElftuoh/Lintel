@@ -58,6 +58,8 @@ internal fun PeerRow(
     name: String,
     actions: LintelActions,
     style: TextStyle = LintelType.body(weight = LintelFonts.Label),
+    /** Offers to let the device go; null while that is not possible. */
+    onUnpair: (() -> Unit)? = null,
 ) {
     var editing by remember(id) { mutableStateOf(false) }
     val rename = LintelStrings.get(lang, "peer.rename")
@@ -71,6 +73,7 @@ internal fun PeerRow(
         if (!editing) {
             BasicText(LintelFormat.own(name), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
             IconButton(LintelIcons.Pencil, rename) { editing = true }
+            if (onUnpair != null) ArmButton(LintelStrings.get(lang, "peer.unpair"), LintelStrings.get(lang, "sure"), onConfirm = onUnpair)
             return@Row
         }
         val typed = rememberTextFieldState(name)

@@ -5,8 +5,8 @@ use std::rc::Rc;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::bind::text::{device_hint, device_kind, history_row, item_detail, item_kind};
-use crate::format::{ltr, own, size};
-use crate::port::{DeviceId, LiveDevice, LiveView, UiModel};
+use crate::format::{ltr, middle_ellipsis, own, size};
+use crate::port::{Channel, DeviceId, LiveDevice, LiveView, UiModel};
 use crate::runtime::qr;
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, MainWindow, Sheet, TrayItem};
@@ -40,6 +40,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
             paired: true,
             kind: device_kind(true, &d.label),
             name: d.label.as_str().into(),
+            wifi: d.lanes[0], usb: d.lanes[1], direct: d.lanes[2], bluetooth: d.lanes[3],
         }
     }).collect()));
     // Not paired: no name to show, so the row says what it does.
@@ -47,6 +48,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         id: d.id.as_str().into(),
         label: fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]).into(),
         kind: device_kind(false, ""),
+        usb: d.channel == Channel::Usb,
         ..Default::default()
     }).collect()));
     let trusted = live.trusted.iter().map(|(id, name)| DeviceInfo {
@@ -145,6 +147,9 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_receive_skip(live.prefs.skip);
     }
 
+    app.set_folder(ltr(&middle_ellipsis(&live.prefs.folder, 46)).into());
+    app.set_folder_custom(live.prefs.custom_folder);
+    app.set_cable(live.cable);
     app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
     app.set_portal_link(ltr(&live.portal.url).into());

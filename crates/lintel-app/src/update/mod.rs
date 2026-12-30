@@ -8,7 +8,7 @@ mod fault;
 pub mod guard;
 pub mod health;
 mod net;
-mod pick;
+pub mod pick;
 pub mod stage;
 mod start;
 #[cfg(test)]
@@ -138,18 +138,15 @@ impl Updater {
         });
     }
 
-    /// Opened: only the received files are looked at, nothing is asked online.
-    fn open(&mut self) {
-        if matches!(self.step, Step::Checking | Step::Loading { .. } | Step::Ready { .. }) { return; }
-        self.set(Step::Idle);
-        let (gate, inbox) = (self.gate(), self.paths.inbox.clone());
-        self.spawn(move |_, _| bundle::find(&inbox, &gate).map(Step::Found));
-    }
-
+    /// One press, one question to GitHub. Without an answer from there, a
+    /// release among the received files will do.
     fn check(&mut self) {
         self.set(Step::Checking);
-        let gate = self.gate();
-        self.spawn(move |_, _| Some(look_online(&gate).map_or_else(Step::Failed, Step::Found)));
+        let (gate, inbox) = (self.gate(), self.paths.inbox.clone());
+        self.spawn(move |_, _| Some(match look_online(&gate) {
+            Ok(release) => Step::Found(release),
+            Err(fault) => bundle::find(&inbox, &gate).map_or(Step::Failed(fault), Step::Found),
+        }));
     }
 
     fn pick_file(&mut self) {
@@ -201,13 +198,12 @@ pub fn wire(ui: &MainWindow, paths: AppPaths, rolled_back: bool, busy: impl Fn()
     let weak = ui.as_weak();
     ui.global::<AppState>().on_update_press(move |press| {
         let arabic = weak.upgrade().is_none_or(|ui| ui.global::<Tr>().get_arabic());
-        let refused = press != UpdatePress::Open && busy();
+        let refused = busy();
         with(|u| {
             u.told_busy = refused;
             match press {
                 // What was found or fetched already stays.
                 _ if refused => if let Some(ui) = weak.upgrade() { u.show(&ui, arabic); },
-                UpdatePress::Open => u.open(),
                 UpdatePress::Check => u.check(),
                 UpdatePress::File => u.pick_file(),
                 UpdatePress::Get => u.get(),
@@ -221,6 +217,11 @@ pub fn wire(ui: &MainWindow, paths: AppPaths, rolled_back: bool, busy: impl Fn()
 /// starts afresh. Work that runs, and a file that is ready, stay.
 pub fn left() {
     with(|u| if u.step.is_read() { u.set(Step::Idle); });
+}
+
+/// Where received files go now.
+pub fn look_in(inbox: PathBuf) {
+    with(|u| u.paths.inbox = inbox);
 }
 
 /// The same step in the language that is on now. Called with every snapshot.

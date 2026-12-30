@@ -87,8 +87,8 @@ pub fn handoff_pipe_name() -> String {
 /// Forwards `--send` paths to an existing local instance; returns `true` on handoff.
 pub fn try_forward_send(paths: &[PathBuf]) -> bool { try_forward_send_to(paths, &handoff_pipe_name()) }
 
+/// Without paths it asks that instance to show its window.
 pub fn try_forward_send_to(paths: &[PathBuf], pipe_name: &str) -> bool {
-    if paths.is_empty() { return false; }
     #[cfg(windows)]
     {
         use std::io::Write;
@@ -126,7 +126,7 @@ pub async fn run_handoff_server_on(tx: mpsc::UnboundedSender<Command>, name: Str
                     && let Ok(items) = serde_json::from_slice::<Vec<String>>(&buf)
                 {
                     let paths: Vec<PathBuf> = items.into_iter().filter(|s| !s.is_empty()).map(PathBuf::from).collect();
-                    if !paths.is_empty() { let _ = tx_c.send(Command::AddFiles(paths)); }
+                    let _ = tx_c.send(if paths.is_empty() { Command::Show } else { Command::AddFiles(paths) });
                 }
             });
             let Ok(next) = ServerOptions::new().reject_remote_clients(true).create(&name) else { break };

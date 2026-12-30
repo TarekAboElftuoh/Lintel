@@ -82,23 +82,22 @@ class Updater private constructor(private val context: Context) {
 
     private fun staged(): Offer? = UpdateFiles.newest(listOf(stage), ::judge)
 
-    /** The panel was opened: only files on the phone are looked at, nothing is asked online. */
-    fun open() {
-        if (working || step is UpdateStep.Ready) return
-        step = UpdateStep.Idle
-        run {
-            val kept = staged()
-            if (kept != null) UpdateStep.Ready(kept.release.version) else UpdateFiles.received(context, ::judge)?.let(::found)
-        }
-    }
-
+    /**
+     * One press, one question to GitHub, unless a verified APK already waits. Without an
+     * answer from there, a release among the received files will do.
+     */
     fun check() {
         if (working) return
         step = UpdateStep.Checking
         run {
-            val raw = UpdateNet.small(UpdateNet.latest(UpdateFiles.MANIFEST), UpdateVerifier.MAX_MANIFEST)
-            val proof = UpdateNet.small(UpdateNet.latest(UpdateFiles.SIGNATURE), UpdateVerifier.SIGNATURE_LEN)
-            found(Offer(judge(raw, proof), raw, proof, apk = null))
+            staged()?.let { return@run UpdateStep.Ready(it.release.version) }
+            try {
+                val raw = UpdateNet.small(UpdateNet.latest(UpdateFiles.MANIFEST), UpdateVerifier.MAX_MANIFEST)
+                val proof = UpdateNet.small(UpdateNet.latest(UpdateFiles.SIGNATURE), UpdateVerifier.SIGNATURE_LEN)
+                found(Offer(judge(raw, proof), raw, proof, apk = null))
+            } catch (refused: UpdateException) {
+                UpdateFiles.received(context, ::judge)?.let(::found) ?: throw refused
+            }
         }
     }
 

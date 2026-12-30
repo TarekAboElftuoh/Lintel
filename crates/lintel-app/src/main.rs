@@ -5,18 +5,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod callbacks;
+mod watch;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use lintel_app::fibre::presence::Presence;
-use lintel_app::port::{Command, DeviceId, MockPort, State, UiPort};
+use lintel_app::port::{Command, MockPort, State, UiPort};
 use lintel_app::runtime::{LivePort, paths, shell, store};
 use lintel_app::scene::SharedScene;
 use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings, update};
+#[cfg(windows)]
+use lintel_app::{raise, tray};
 use slint::ComponentHandle;
 
 fn sheet(name: &str) -> Sheet {
@@ -26,8 +28,8 @@ fn sheet(name: &str) -> Sheet {
         "offer" => Sheet::Offer,
         "portal" => Sheet::Portal,
         "history" => Sheet::History,
-        "receive" => Sheet::Receive,
-        "text" => Sheet::Text,
+        "settings" => Sheet::Settings,
+        "device" => Sheet::Device,
         _ => Sheet::None,
     }
 }
@@ -68,11 +70,12 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         return Ok(());
     }
-    if !cli.send_paths.is_empty()
-        && cli.state.is_none()
-        && shell::try_forward_send_to(&cli.send_paths, &app_paths.pipe_name)
-    {
-        return Ok(());
+    // One Lintel at a time: the one that runs takes the files, or shows itself.
+    // An update is started beside the old version on purpose.
+    if cli.state.is_none() && from.token.is_none() && !from.failed {
+        #[cfg(windows)]
+        tray::allow_front();
+        if shell::try_forward_send_to(&cli.send_paths, &app_paths.pipe_name) { return Ok(()); }
     }
 
     // Must run before the first window. Slint asks for GLES 2.0 by default.
@@ -83,7 +86,7 @@ fn main() -> Result<(), slint::PlatformError> {
         eprintln!("OpenGL ES 3.0 unavailable ({error}); using the default backend");
     }
     let ui = MainWindow::new()?;
-    let arabic = Rc::new(Cell::new(cli.lang.as_deref() != Some("en")));
+    let arabic = Rc::new(Cell::new(cli.lang.as_deref() == Some("ar")));
     ui.global::<Tr>()
         .on_lookup(|key, arabic| strings::tr(&key, arabic).into());
 
@@ -116,9 +119,15 @@ fn main() -> Result<(), slint::PlatformError> {
     let refresh = {
         let (ui, port, arabic, mini) = (ui.as_weak(), port.clone(), arabic.clone(), mini.clone());
         let scene = scene.clone();
+        // The stored language counts from the first report on, unless `--lang=` set one.
+        let settled = Cell::new(cli.lang.is_some());
         Rc::new(move || {
             if let Some(ui) = ui.upgrade() {
                 let model = port.borrow().snapshot();
+                if let Some(live) = &model.live {
+                    if !settled.replace(true) { arabic.set(live.prefs.arabic); }
+                    update::look_in((&live.prefs.folder).into());
+                }
                 scene.borrow_mut().update(&model, arabic.get());
                 bind::apply(&ui, &model, arabic.get());
                 update::refresh(&ui, model.busy(), arabic.get());
@@ -132,6 +141,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui_weak_for_loop = ui.as_weak();
     let seen = presence.flag();
     let _ = wakeup_slot.set(Box::new(move || {
+        #[cfg(windows)]
+        if raise::pending() {
+            let _ = slint::invoke_from_event_loop(|| tray::answer(raise::take()));
+        }
         // Nobody looks: what is new is shown when the window is back.
         if !seen.load(Ordering::Relaxed) {
             return;
@@ -156,66 +169,23 @@ fn main() -> Result<(), slint::PlatformError> {
     update::wire(&ui, update_paths, from.failed, { let now = now.clone(); move || now().busy() });
     update::watch(&ui, &data_dir, from.token, now);
 
-    ui.global::<AppState>().on_toggle_language({
-        let refresh = refresh.clone();
-        move || {
-            arabic.set(!arabic.get());
-            refresh();
+    ui.global::<AppState>().on_language({
+        let run = run.clone();
+        move |wanted| {
+            arabic.set(wanted);
+            run(Command::Language { arabic: wanted });
         }
     });
 
-    // Lightweight observer for Slint-side sheet/selection mutations; 0 redraws when idle.
-    let last_sheet = Rc::new(Cell::new(Sheet::None));
-    let last_selected = Rc::new(RefCell::new(slint::SharedString::new()));
-    let last_snapshot = Rc::new(RefCell::new(port.borrow().snapshot()));
-    let poll = Rc::new(slint::Timer::default());
-    poll.start(slint::TimerMode::Repeated, Duration::from_millis(250), {
-        let (ui, port, run, refresh) = (ui.as_weak(), port.clone(), run.clone(), refresh.clone());
-        let presence = presence.clone();
-        move || {
-            let Some(ui) = ui.upgrade() else { return };
-            #[cfg(windows)]
-            fibre::presence::look(&ui, &presence);
-            if !presence.seen() {
-                return;
-            }
-            let app = ui.global::<AppState>();
-            let cur_sheet = app.get_sheet();
-            if cur_sheet != last_sheet.get() {
-                if last_sheet.replace(cur_sheet) == Sheet::Receive { update::left(); }
-                run(Command::SheetChanged(cur_sheet));
-            }
-            let cur_sel = app.get_selected_id();
-            if cur_sel != *last_selected.borrow() {
-                *last_selected.borrow_mut() = cur_sel.clone();
-                run(Command::SelectDevice(DeviceId::parse(&cur_sel)));
-            }
-            let latest = port.borrow().snapshot();
-            if *last_snapshot.borrow() != latest {
-                *last_snapshot.borrow_mut() = latest;
-                refresh();
-            }
-        }
-    });
-
-    presence.on_change({
-        let refresh = refresh.clone();
-        move |seen| {
-            // Out of sight this rests too: each time it wakes, Slint may draw.
-            if !seen {
-                poll.stop();
-                return;
-            }
-            poll.restart();
-            refresh();
-        }
-    });
+    watch::observe(&ui, &port, &run, &refresh, &presence);
 
     refresh();
+    ui.global::<AppState>().set_still(fibre::query_reduced_motion());
+    ui.global::<AppState>().set_splash(cli.state.is_none() && cli.sheet.is_none() && !from.failed);
     if let Some(name) = cli.sheet.as_deref() {
         ui.global::<AppState>().set_sheet(sheet(name));
     } else if from.failed {
-        ui.global::<AppState>().set_sheet(Sheet::Receive);
+        ui.global::<AppState>().set_sheet(Sheet::Settings);
     }
     if let Some(dir) = cli.browse {
         drop::browser::open(&ui, Some(dir));
@@ -232,6 +202,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         lintel_app::icon::attach(ui.as_weak());
         lintel_app::chrome::attach(ui.as_weak());
+        tray::attach(ui.as_weak(), presence.clone());
         fibre::presence::attach(ui.as_weak(), presence);
     }
 

@@ -36,7 +36,7 @@ internal fun ClipboardRow(lang: LintelLang, settings: ReceiveSettings, actions: 
         asking = false
         actions.updateReceiveSettings(settings.copy(clipboard = on))
     }
-    ToggleRow(lang, "receive.clipboard", LintelIcons.Clipboard, settings.clipboard) {
+    ToggleRow(LintelStrings.get(lang, "receive.clipboard"), LintelIcons.Clipboard, settings.clipboard) {
         if (settings.clipboard) set(false) else asking = !asking
     }
     if (asking && !settings.clipboard) {

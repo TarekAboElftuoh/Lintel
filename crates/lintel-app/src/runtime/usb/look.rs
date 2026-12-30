@@ -39,4 +39,3 @@ pub(super) async fn look(
         }
     }
 }
-

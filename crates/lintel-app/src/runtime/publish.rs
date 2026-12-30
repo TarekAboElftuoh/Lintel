@@ -8,6 +8,7 @@ use crate::port::{
     Alert, Channel, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
     LiveView,
 };
+use crate::raise;
 use crate::runtime::actor::{PeerHandle, RuntimeActor, TraySource};
 
 /// Connected now, or in a transfer that waits for a route to come back.
@@ -19,6 +20,7 @@ impl RuntimeActor {
     /// Asks the UI to switch sheets once, however many snapshots follow.
     pub(crate) fn request_sheet(&mut self, sheet: Sheet) {
         self.active_sheet = sheet;
+        if matches!(sheet, Sheet::Offer | Sheet::Sas) { raise::ask(raise::Call::Look); }
         self.sheet_request = Some(sheet);
         self.sheet_seq = self.sheet_seq.wrapping_add(1);
     }
@@ -32,6 +34,7 @@ impl RuntimeActor {
                 label: p.name.clone(),
                 channel: handle.routes.first().map_or(handle.channel, |r| r.0),
                 paired: true,
+                lanes: Channel::ALL.map(|c| handle.routes.iter().any(|r| r.0 == c)),
             })
         });
         let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
@@ -43,9 +46,10 @@ impl RuntimeActor {
             label: String::new(),
             channel: d.channel,
             paired: false,
+            lanes: [false; 4],
         });
         let cable = self.cable_strangers().into_iter().map(|id| LiveDevice {
-            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false,
+            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false, lanes: [false; 4],
         });
         paired.chain(cable).chain(nearby).collect()
     }
@@ -87,7 +91,8 @@ impl RuntimeActor {
         let prefs = self.store.prefs();
         let prefs = LivePrefs {
             trusted: prefs.trusted, background: prefs.background,
-            clipboard: prefs.clipboard, skip: prefs.skip,
+            clipboard: prefs.clipboard, skip: prefs.skip, arabic: prefs.arabic,
+            folder: self.inbox.display().to_string(), custom_folder: prefs.folder.is_some(),
         };
         self.model.live = Some(LiveView {
             peer_name: self.peer_name(self.selected_key()),

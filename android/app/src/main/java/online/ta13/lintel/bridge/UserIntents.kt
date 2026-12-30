@@ -1,6 +1,5 @@
 package online.ta13.lintel.bridge
 
-import android.content.Intent
 import android.net.Uri
 import online.ta13.lintel.saf.LocalBrowser
 import online.ta13.lintel.saf.SafDocs
@@ -142,13 +141,7 @@ fun EngineController.declineStoragePrompt(launchSafDestination: () -> Unit, laun
 fun EngineController.setDestination(tree: Uri?) {
     val policy = pendingPolicy
     pendingPolicy = null
-    if (tree == null) return
-    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-    try {
-        context.contentResolver.takePersistableUriPermission(tree, flags)
-    } catch (_: SecurityException) {
-        return
-    }
+    if (tree == null || !keepGrant(tree)) return
     store?.setTree(tree.toString())
     policy?.let(::acceptOffer)
 }

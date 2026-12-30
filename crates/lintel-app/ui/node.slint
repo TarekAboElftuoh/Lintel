@@ -1,7 +1,7 @@
 // One place on the stage: a device, or the peer of a transfer. A device that
 // arrives grows out of a point; its fibres are caught by the fibre layer.
 import { Theme } from "theme.slint";
-import { AppState, DeviceInfo } from "model.slint";
+import { AppState, DeviceInfo, Sheet } from "model.slint";
 import { FocusRing, Label } from "widgets.slint";
 import { Icon, Icons } from "icons.slint";
 
@@ -79,6 +79,7 @@ export component DeviceNode inherits Rectangle {
         }
         AppState.selected-id = root.info.id;
         AppState.selected-row = root.index;
+        AppState.sheet = Sheet.device;
     }
 
     // Where a drop on this device counts. A row that left this place is moved

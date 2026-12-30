@@ -1,11 +1,13 @@
-//! When to draw the next frame: on the grid of the display, at its own rate up
-//! to 120 a second. Deadlines are absolute, so timer errors never add up, and
-//! extra redraws in between do not move them.
+//! When to draw the next frame: on the grid of the display, at its own rate or
+//! a whole part of it, under a ceiling of 120, 90, 60 or 30 a second that the
+//! machine's load and power choose (`quality.rs`). `FramePace.kt` has the same
+//! formula. Deadlines are absolute, so timer errors never add up, and extra
+//! redraws in between do not move them.
 
 use std::time::{Duration, Instant};
 
-/// Most frames a second, with 2 % room for displays that run a little fast.
-const MOST_MHZ: u64 = 120_000 * 102 / 100;
+/// The ceilings, from the best down.
+pub const CEILINGS: [u32; 4] = [120, 90, 60, 30];
 const FALLBACK_MHZ: u32 = 60_000;
 /// Drawing starts this long after the display's own beat, never just before it.
 const AFTER_BEAT: Duration = Duration::from_micros(1200);
@@ -19,10 +21,22 @@ pub struct Beat {
     pub period: Duration,
 }
 
-/// Refreshes per frame: the smallest whole number that gives at most 120 fps.
-/// An uneven 120 on a 144 Hz display would stutter; an even 72 does not.
-pub fn refreshes_per_frame(mhz: u32) -> u32 {
-    u64::from(mhz).div_ceil(MOST_MHZ).max(1) as u32
+/// `fps = refresh / n`: the smallest whole `n` that stays under `ceiling`, with
+/// 2 % room for displays that run a little fast. An uneven 120 on a 144 Hz
+/// display would stutter; an even 72 does not.
+pub fn refreshes_per_frame(mhz: u32, ceiling: u32) -> u32 {
+    u64::from(mhz).div_ceil(u64::from(ceiling) * 1020).max(1) as u32
+}
+
+/// The ceilings that make a difference on this display: at 60 Hz only 120
+/// (which is 60 there) and 30.
+pub fn ceilings_for(mhz: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for ceiling in CEILINGS {
+        let same = |last: &u32| refreshes_per_frame(mhz, *last) == refreshes_per_frame(mhz, ceiling);
+        if !out.last().is_some_and(same) { out.push(ceiling); }
+    }
+    out
 }
 
 fn period_of(mhz: u32) -> Duration {
@@ -31,6 +45,8 @@ fn period_of(mhz: u32) -> Duration {
 
 pub struct Clock {
     step: Duration,
+    mhz: u32,
+    ceiling: u32,
     /// When the next frame should start.
     due: Option<Instant>,
     read: Option<Instant>,
@@ -38,7 +54,7 @@ pub struct Clock {
 
 impl Clock {
     pub fn new() -> Self {
-        let mut clock = Self { step: Duration::ZERO, due: None, read: None };
+        let mut clock = Self { step: Duration::ZERO, mhz: FALLBACK_MHZ, ceiling: CEILINGS[0], due: None, read: None };
         clock.tune(FALLBACK_MHZ, None);
         clock
     }
@@ -46,6 +62,19 @@ impl Clock {
     /// Time between two frames at the display's pace.
     pub fn step(&self) -> Duration {
         self.step
+    }
+
+    /// The display's own rate, in thousandths of a hertz.
+    pub fn mhz(&self) -> u32 {
+        self.mhz
+    }
+
+    /// Another ceiling counts from the next frame on.
+    pub fn limit(&mut self, ceiling: u32) {
+        if ceiling == self.ceiling { return; }
+        let refresh = self.step / refreshes_per_frame(self.mhz, self.ceiling);
+        self.ceiling = ceiling;
+        self.step = refresh * refreshes_per_frame(self.mhz, ceiling);
     }
 
     pub fn wants_reading(&self, now: Instant) -> bool {
@@ -60,10 +89,11 @@ impl Clock {
     }
 
     fn tune(&mut self, mhz: u32, beat: Option<Beat>) {
+        self.mhz = mhz;
         let rough = period_of(mhz);
         // Windows rounds 59.94 Hz down to 59; the beat knows it exactly.
         let beat = beat.filter(|beat| beat.period.abs_diff(rough) * 50 <= rough);
-        self.step = beat.map_or(rough, |beat| beat.period) * refreshes_per_frame(mhz);
+        self.step = beat.map_or(rough, |beat| beat.period) * refreshes_per_frame(mhz, self.ceiling);
         let (Some(beat), Some(due)) = (beat, self.due) else { return };
         // Moves the next frame to the nearest beat, half a refresh at most.
         let on = beat.at + AFTER_BEAT;
@@ -74,9 +104,9 @@ impl Clock {
         self.due = Some(if late * 2 <= period { due - span(late) } else { due + span(period - late) });
     }
 
-    /// How long to wait for the next frame, `every` steps from the last one.
-    pub fn wait(&mut self, now: Instant, every: u32) -> Duration {
-        let step = self.step * every.max(1);
+    /// How long to wait for the next frame, one step from the last one.
+    pub fn wait(&mut self, now: Instant) -> Duration {
+        let step = self.step;
         let due = match self.due {
             // Drawn in between for another reason: the planned frame stands.
             Some(due) if due > now + self.step / 4 && due <= now + step * 2 => due,

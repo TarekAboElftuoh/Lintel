@@ -77,6 +77,8 @@ internal fun EngineController.onNetworkChanged() {
         dials.forget(links::knows)
         probe()
     }
+    // Bluetooth may have been switched on since; while it listens this does nothing.
+    if (paired != null || pairing != null) bluetooth.listen()
     dialLanes()
 }
 

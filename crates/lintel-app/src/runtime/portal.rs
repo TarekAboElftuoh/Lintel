@@ -121,6 +121,9 @@ pub struct PortalManager {
 }
 
 impl PortalManager {
+    /// Counts from the next time the page is opened.
+    pub fn set_inbox(&mut self, inbox: PathBuf) { self.inbox = inbox; }
+
     pub fn new(inbox: PathBuf, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
             portal: None,

@@ -28,6 +28,7 @@ use crate::runtime::net_if::{LocalInterface, pick_portal_ip};
 use crate::runtime::net_watch::{Network, scan_interfaces};
 use crate::runtime::pairing::PairingContext;
 use crate::runtime::portal::PortalManager;
+use crate::runtime::prefs::landing_folder;
 use crate::runtime::sas::SasPrompt;
 use crate::runtime::store::IdentityStore;
 use crate::runtime::usb::Cable;
@@ -36,7 +37,9 @@ pub struct RuntimeActor {
     pub(crate) store: IdentityStore,
     pub(crate) ctx: Arc<PairingContext>,
     pub(crate) leases: Arc<LeaseTable>,
+    /// Where received files go, and where they go by default.
     pub(crate) inbox: PathBuf,
+    pub(crate) home: PathBuf,
     pub(crate) ifaces: Vec<LocalInterface>,
     pub(crate) tcp_port: u16,
     pub(crate) net: Network,
@@ -113,10 +116,12 @@ impl RuntimeActor {
         let (dialed_tx, dialed) = mpsc::unbounded_channel();
         let mut clipboard = ClipboardBridge::new(clip_tx);
         clipboard.set_enabled(store.prefs().clipboard);
+        let home = inbox;
+        let inbox = landing_folder(store.prefs().folder.as_deref(), &home);
         let portal = PortalManager::new(inbox.clone(), notify.clone());
         let history = History::load(store.beside("history.dpapi"));
         let actor = Self {
-            store, ctx, leases: Arc::default(), inbox, ifaces, tcp_port: 0, net: Network::default(), lanes: Lanes::default(),
+            store, ctx, leases: Arc::default(), inbox, home, ifaces, tcp_port: 0, net: Network::default(), lanes: Lanes::default(),
             peers: HashMap::new(), discovered: Vec::new(), clipboard,
             selected: None, tray: Vec::new(), history, held: None,
             regroup: false, choice: Default::default(), qr_payload: None,

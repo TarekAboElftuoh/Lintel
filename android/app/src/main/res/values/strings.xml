@@ -2,5 +2,4 @@
 <resources>
     <string name="app_name">Lintel</string>
     <string name="channel_transfers">Transfers</string>
-    <string name="notification_active">Ready for local transfers</string>
 </resources>

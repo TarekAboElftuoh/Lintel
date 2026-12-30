@@ -131,7 +131,7 @@ impl RuntimeActor {
     pub(crate) fn present_offer(&mut self) {
         let free = matches!(
             self.active_sheet,
-            Sheet::None | Sheet::History | Sheet::Receive
+            Sheet::None | Sheet::History | Sheet::Settings
         );
         if free && !self.offers.is_empty() {
             self.request_sheet(Sheet::Offer);

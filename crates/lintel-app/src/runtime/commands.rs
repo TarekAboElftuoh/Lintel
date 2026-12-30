@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use crate::drop::Payload;
 use crate::drop::data::tree_size;
 use crate::port::{Command, DeviceId, State};
+use crate::raise;
 use crate::runtime::actor::{RuntimeActor, TraySource};
-use crate::runtime::store::ReceivePrefs;
 
 pub(crate) fn items(payload: Payload) -> Vec<TraySource> {
     match payload {
@@ -53,16 +53,14 @@ impl RuntimeActor {
             }
             Command::SasAnswer { attempt_id, matched } => self.answer_sas(attempt_id, matched),
             Command::PortalAnswer { request_id, allow } => self.portal.answer(request_id, allow),
-            Command::ReceiveSettings { trusted, background, clipboard, skip } => {
-                let was_clip = self.store.prefs().clipboard;
-                self.clipboard.set_enabled(clipboard);
-                let prefs = ReceivePrefs { trusted, background, clipboard, skip };
-                self.save_failed = self.store.set_prefs(prefs).is_err();
-                if was_clip != clipboard {
-                    self.held = None;
-                    self.sync_consent();
-                }
-            }
+            Command::ReceiveSettings { trusted, background, clipboard, skip } => self.change_prefs(|prefs| {
+                (prefs.trusted, prefs.background) = (trusted, background);
+                (prefs.clipboard, prefs.skip) = (clipboard, skip);
+            }),
+            Command::Language { arabic } => self.change_prefs(|prefs| prefs.arabic = arabic),
+            Command::Folder(folder) => self.choose_folder(folder),
+            Command::OpenFolder => self.open_folder(),
+            Command::Show => raise::ask(raise::Call::Show),
             Command::Rename { peer_key, name } => self.rename(peer_key, name),
             Command::Unpair { peer_key } => self.unpair(peer_key),
             Command::Reveal { id } => self.reveal(id),

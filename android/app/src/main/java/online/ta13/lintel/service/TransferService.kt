@@ -1,6 +1,7 @@
 package online.ta13.lintel.service
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -15,7 +16,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import online.ta13.lintel.MainActivity
 import online.ta13.lintel.R
+import online.ta13.lintel.bridge.EngineController
+import online.ta13.lintel.bridge.quit
+import online.ta13.lintel.ui.ClipActivity
+import online.ta13.lintel.ui.theme.LintelStrings
 
 /** Keeps transfers alive with the screen off. Wake and Wi-Fi locks only while bytes are due. */
 class TransferService : Service() {
@@ -29,6 +35,10 @@ class TransferService : Service() {
     /** In-process hook for the engine; the service is not exported. */
     inner class LocalBinder : Binder() {
         fun renewWakeLock() = this@TransferService.renewWakeLock()
+        /** After a change in Settings. */
+        fun refresh() {
+            if (!destroyed) enterForeground()
+        }
         fun setBusy(busy: Boolean) {
             synchronized(lockGuard) {
                 if (!destroyed) applyBusy(busy)
@@ -44,6 +54,10 @@ class TransferService : Service() {
     override fun onBind(intent: Intent?): IBinder = LocalBinder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_QUIT) {
+            EngineController.get(this).quit()
+            return START_NOT_STICKY
+        }
         if (!enterForeground() || !applyLocks(intent)) {
             stopSelf()
         }
@@ -103,12 +117,23 @@ class TransferService : Service() {
             .setName(getString(R.string.channel_transfers))
             .build()
         NotificationManagerCompat.from(this).createNotificationChannel(channel)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val ui = EngineController.get(this).ui
+        val built = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_lintel)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notification_active))
+            .setContentText(LintelStrings.get(ui.lang, "note.active"))
+            .setContentIntent(open(MainActivity::class.java, 1))
             .setOngoing(true)
-            .build()
+        // Copied text can only be read by an app in front: one tap puts one there, unseen.
+        if (ui.receiveSettings.clipboard) built.addAction(0, LintelStrings.get(ui.lang, "note.clip"), open(ClipActivity::class.java, 2))
+        val quit = Intent(this, TransferService::class.java).setAction(ACTION_QUIT)
+        built.addAction(0, LintelStrings.get(ui.lang, "note.quit"), PendingIntent.getService(this, 3, quit, PendingIntent.FLAG_IMMUTABLE))
+        return built.build()
+    }
+
+    private fun open(what: Class<*>, code: Int): PendingIntent {
+        val intent = Intent(this, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(this, code, intent, PendingIntent.FLAG_IMMUTABLE)
     }
 
     /** Call with [lockGuard] held. Waiting for a transfer costs no lock. */
@@ -174,6 +199,7 @@ class TransferService : Service() {
         private const val WAKE_TIMEOUT_MS = 10 * 60 * 1000L
         private const val EXTRA_DISCOVERING = "discovering"
         private const val EXTRA_BUSY = "busy"
+        private const val ACTION_QUIT = "online.ta13.lintel.QUIT"
 
         /**
          * [discovering] null keeps the current discovery state. Returns false if the

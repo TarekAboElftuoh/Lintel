@@ -11,6 +11,7 @@ use lintel_proto::RelPath;
 use serde::{Deserialize, Serialize};
 
 use crate::port::LiveHistory;
+use crate::raise::{self, Call};
 use crate::runtime::dpapi::{protect, unprotect};
 use crate::runtime::store::StoredPeer;
 
@@ -85,6 +86,7 @@ impl History {
         let Some(mut entry) = self.running.remove(&(peer, transfer)) else { return };
         entry.id = self.done.iter().map(|e| e.id).max().unwrap_or(0) + 1;
         (entry.at, entry.name) = (now(), name.to_string());
+        if entry.received { raise::ask(Call::Arrived(entry.title.clone())); }
         self.done.insert(0, entry);
         self.done.truncate(MAX);
         // A list that could not be written is still right until the app closes.

@@ -34,6 +34,7 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
         paired: true,
         kind: device_kind(true, name),
         name: name.into(),
+        wifi: channel == Channel::Wifi, usb: channel == Channel::Usb, bluetooth: true, direct: false,
     };
     let mut devices = vec![
         paired(0, PEER, Channel::Wifi),
@@ -107,4 +108,6 @@ fn sheets(app: &AppState<'_>, arabic: bool) {
         row(1, "IMG_2041.jpg", "لابتوب الشغل", 6_000_000, true, 20_000),
     ]));
     app.set_trusted(app.get_devices());
+    app.set_folder(ltr("C:\\Users\\Tarek\\Downloads\\Lintel").into());
+    app.set_cable(true);
 }

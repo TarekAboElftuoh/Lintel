@@ -68,6 +68,14 @@ pub enum Command {
         clipboard: bool,
         skip: bool,
     },
+    Language {
+        arabic: bool,
+    },
+    /// Where received files go; `None` is the usual folder.
+    Folder(Option<std::path::PathBuf>),
+    OpenFolder,
+    /// Lintel was started again: show the window of this one.
+    Show,
     Rename {
         peer_key: [u8; 32],
         name: String,

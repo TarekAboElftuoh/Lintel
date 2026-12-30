@@ -2,7 +2,6 @@ package online.ta13.lintel.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,16 +59,26 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val way = Ways[chosen]
+        val context = LocalContext.current
+        val cable = rememberCable()
         LintelIcon(way.icon, LintelColors.Main, size = 48.dp)
         // With a device already listed, the row itself says what to do.
         if (way.key != "connect.nearby" || (stagePeers(ui) + unpairedPeers(ui)).isEmpty()) {
+            val how = if (way.key == "connect.usb") "connect.usb.${cable.name.lowercase()}" else "${way.key}.how"
             BasicText(
-                text = LintelStrings.get(lang, "${way.key}.how"),
+                text = LintelStrings.get(lang, how),
                 style = LintelType.body(color = LintelColors.TextDim).copy(textAlign = TextAlign.Center),
             )
         }
         when (way.key) {
             "connect.qr" -> PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, actions::scanQr)
+            "connect.usb" -> if (cable == Cable.Idle) {
+                PrimaryButton(LintelStrings.get(lang, "connect.usb.open"), true, { openTethering(context) })
+            }
+            "connect.norouter" -> Row(horizontalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
+                SecondaryButton(LintelStrings.get(lang, "connect.norouter.open")) { openTethering(context) }
+                PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, actions::scanQr)
+            }
             "connect.nearby", "connect.code" -> (if (way.key == "connect.nearby") stagePeers(ui) + unpairedPeers(ui) else unpairedPeers(ui)).forEach { peer ->
                 SecondaryButton(
                     label = peer.displayName(lang),
@@ -95,14 +105,16 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
                     .heightIn(min = LintelSize.MinTarget)
                     .clip(shape)
                     .background(if (on) LintelColors.Pick else LintelColors.Canvas)
-                    .border(LintelSize.EdgeWidth, if (on) LintelColors.EdgeQuiet else LintelColors.Canvas, shape)
                     .selectable(selected = on, role = Role.RadioButton) { chosen = index }
                     .padding(horizontal = LintelSpace.M),
                 horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LintelIcon(way.icon, if (on) LintelColors.Main else LintelColors.TextDim)
-                BasicText(text = LintelStrings.get(lang, way.key), style = LintelType.body(weight = LintelFonts.Label))
+                BasicText(
+                    text = LintelStrings.get(lang, way.key),
+                    style = LintelType.body(color = if (on) LintelColors.Text else LintelColors.TextDim, weight = if (on) LintelFonts.Label else FontWeight.Normal),
+                )
             }
         }
     }
@@ -135,7 +147,7 @@ internal fun ShareReviewBody(
 
     val pairedPeers = peers.filter { it.paired }
     if (pairedPeers.isEmpty()) {
-        BasicText(text = LintelStrings.get(lang, "connect.nearby.hint"), style = LintelType.small())
+        BasicText(text = LintelStrings.get(lang, "connect.nearby.how"), style = LintelType.small())
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
             pairedPeers.forEach { peer ->

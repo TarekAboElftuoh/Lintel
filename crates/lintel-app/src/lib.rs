@@ -12,7 +12,10 @@ pub mod format;
 #[cfg(windows)]
 pub mod icon;
 pub mod port;
+pub mod raise;
 pub mod runtime;
 pub mod scene;
 pub mod strings;
+#[cfg(windows)]
+pub mod tray;
 pub mod update;

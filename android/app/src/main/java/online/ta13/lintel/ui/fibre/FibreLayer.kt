@@ -40,6 +40,7 @@ fun FibreLayer(state: FibreState, modifier: Modifier = Modifier) {
     }
     DisposableEffect(gl) { onDispose { gl?.close() } }
     LaunchedEffect(owner, gl) {
+        state.load.weak = view.context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
         val screen = Screen(view, window.takeIf { gl != null })
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val loop = FibreLoop(state, screen, gl)

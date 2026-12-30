@@ -14,11 +14,10 @@ component Way inherits Rectangle {
 
     border-radius: Theme.radius-control;
     background: root.selected ? Theme.pick : touch.has-hover ? Theme.well : transparent;
-    border-width: Theme.edge-width;
-    border-color: root.selected ? Theme.edge-quiet : transparent;
+    min-height: Theme.target;
 
     accessible-role: button;
-    accessible-label: Tr.t(root.key) + ". " + Tr.t(root.key + ".hint");
+    accessible-label: Tr.t(root.key);
     accessible-checked: root.selected;
     accessible-action-default => { root.clicked(); }
     forward-focus: scope;
@@ -34,16 +33,12 @@ component Way inherits Rectangle {
             commands: root.icon;
             tint: root.selected ? Theme.main : Theme.text-dim;
         }
-        VerticalLayout {
+        Label {
             layout-order: 2 * root.way;
             horizontal-stretch: 1;
-            Label { text: Tr.t(root.key); font-weight: Theme.label; line-height-factor: 0.8; }
-            Label {
-                text: Tr.t(root.key + ".hint");
-                color: Theme.text-dim;
-                font-size: Theme.type-small;
-                line-height-factor: 0.8;
-            }
+            text: Tr.t(root.key);
+            color: root.selected ? Theme.text : Theme.text-dim;
+            font-weight: root.selected ? Theme.label : Theme.regular;
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -76,6 +71,8 @@ export component ConnectSheet inherits SheetFrame {
     // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser.
     in-out property <int> mode: AppState.connect-nearby ? 0 : 1;
     property <int> found: AppState.devices.length + AppState.nearby.length;
+    // Phones on the cable whose pairing screen is open.
+    property <bool> wired: AppState.nearby.length > 0 && AppState.nearby[0].usb;
     in-out property <bool> show-check: false;
     property <[string]> keys: ["nearby", "qr", "code", "usb", "norouter", "browser"];
     property <[string]> icons: [Icons.nearby, Icons.qr, Icons.code, Icons.usb, Icons.direct, Icons.browser];
@@ -108,7 +105,8 @@ export component ConnectSheet inherits SheetFrame {
             }
             if root.mode != 1 && root.mode != 4: BigIcon { icon: root.icons[root.mode]; }
             // With a device already listed, the row itself says what to do.
-            if root.mode != 1 && (root.mode != 0 || root.found == 0): Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
+            if root.mode != 1 && root.mode != 3 && (root.mode != 0 || root.found == 0): Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
+            if root.mode == 3 && !root.wired: Note { text: AppState.cable ? Tr.t("connect.usb.found") : Tr.t("connect.usb.how"); }
 
             if root.mode == 1 || root.mode == 4: VerticalLayout {
                 Note { text: AppState.qr-time; }
@@ -119,7 +117,7 @@ export component ConnectSheet inherits SheetFrame {
             }
 
             // Nearby, and the devices a code can be compared with.
-            if root.mode == 0 || root.mode == 2: VerticalLayout {
+            if root.mode == 0 || root.mode == 2 || root.mode == 3: VerticalLayout {
                 spacing: Theme.space-s;
                 for dev in AppState.devices: VerticalLayout {
                     if root.mode == 0: ActionButton {
@@ -128,10 +126,12 @@ export component ConnectSheet inherits SheetFrame {
                         clicked => { AppState.selected-id = dev.id; AppState.sheet = Sheet.none; }
                     }
                 }
-                for dev in AppState.nearby: ActionButton {
-                    icon: Icons.nearby;
-                    text: dev.label;
-                    clicked => { AppState.pair-with(dev.id); AppState.sheet = Sheet.sas; }
+                for dev in AppState.nearby: VerticalLayout {
+                    if root.mode != 3 || dev.usb: ActionButton {
+                        icon: dev.usb ? Icons.usb : Icons.nearby;
+                        text: dev.label;
+                        clicked => { AppState.pair-with(dev.id); AppState.sheet = Sheet.sas; }
+                    }
                 }
             }
             if root.mode == 0 && !root.show-check: HorizontalLayout {

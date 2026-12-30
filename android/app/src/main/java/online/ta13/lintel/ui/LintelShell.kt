@@ -12,11 +12,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import java.io.File
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.addDocuments
 import online.ta13.lintel.bridge.addFolder
+import online.ta13.lintel.bridge.chooseFolder
 import online.ta13.lintel.bridge.pairQr
 import online.ta13.lintel.bridge.refreshStorageAccess
 import online.ta13.lintel.bridge.setDestination
@@ -66,6 +69,9 @@ fun LintelShell(
     }
     val destination = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         engine.setDestination(it)
+    }
+    val keep = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        it?.let(engine::chooseFolder)
     }
     val image = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         it?.let { uri -> decodeQrAsync(scope, engine, uri) }
@@ -172,6 +178,7 @@ fun LintelShell(
             files = { files.launch(arrayOf("*/*")) },
             folder = { folder.launch(null) },
             destination = { destination.launch(null) },
+            keep = { keep.launch(null) },
             allFilesAccess = launchAllFiles,
             qrCamera = launchCamera,
             qrImage = launchImage,
@@ -191,6 +198,9 @@ fun LintelShell(
     LaunchedEffect(focused) { engine.clipboard.focus(focused) }
 
     LintelScreen(ui = engine.ui, fibreState = engine.fibre, actions = actions)
+    // Once per launch: not after a turn of the screen or a change of theme.
+    var splash by rememberSaveable { mutableStateOf(true) }
+    if (splash) Splash { splash = false }
 }
 
 /** Decodes a captured or picked QR image on `Dispatchers.Default` and wipes secrets in `finally`. */

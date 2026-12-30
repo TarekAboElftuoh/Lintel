@@ -49,7 +49,7 @@ component ConflictChip inherits Rectangle {
 }
 
 export component OfferSheet inherits SheetFrame {
-    title: AppState.offer-name != "" ? AppState.offer-name : Tr.t("nav.receive");
+    title: AppState.offer-name != "" ? AppState.offer-name : Tr.t("history.received");
     closable: false;
     card-width: 560px;
     // 0 = keep both (default), 1 = skip, 2 = replace
