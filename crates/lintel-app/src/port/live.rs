@@ -68,6 +68,11 @@ pub struct LivePortal {
     /// `(request_id, ip)` of the browser being asked about.
     pub pending: Option<(u64, String)>,
     pub remaining_secs: u64,
+    /// Six digits for a device without a camera.
+    pub code: String,
+    /// Address of the browser that was let in, and how many files it sent.
+    pub connected: Option<String>,
+    pub received: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

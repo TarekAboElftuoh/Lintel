@@ -73,6 +73,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // One Lintel at a time: the one that runs takes the files, or shows itself.
     // An update is started beside the old version on purpose.
     if cli.state.is_none() && from.token.is_none() && !from.failed {
+        // Windows starts Lintel at every sign-in: one that runs already is left in peace.
+        if cli.background && shell::is_running(&app_paths.pipe_name) { return Ok(()); }
         #[cfg(windows)]
         tray::allow_front();
         if shell::try_forward_send_to(&cli.send_paths, &app_paths.pipe_name) { return Ok(()); }
@@ -181,7 +183,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     refresh();
     ui.global::<AppState>().set_still(fibre::query_reduced_motion());
-    ui.global::<AppState>().set_splash(cli.state.is_none() && cli.sheet.is_none() && !from.failed);
+    ui.global::<AppState>().set_splash(cli.state.is_none() && cli.sheet.is_none() && !from.failed && !cli.background);
     if let Some(name) = cli.sheet.as_deref() {
         ui.global::<AppState>().set_sheet(sheet(name));
     } else if from.failed {
@@ -202,7 +204,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         lintel_app::icon::attach(ui.as_weak());
         lintel_app::chrome::attach(ui.as_weak());
-        tray::attach(ui.as_weak(), presence.clone());
+        tray::attach(ui.as_weak(), presence.clone(), cli.background);
         fibre::presence::attach(ui.as_weak(), presence);
     }
 

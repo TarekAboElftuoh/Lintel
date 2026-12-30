@@ -29,7 +29,7 @@
   "sub.done.skipped": "{count} skipped",
 
   "device.clip": "{hint}, clipboard",
-  "device.pair": "Compare the code, {route}",
+  "device.pair": "New device, {route}",
   "device.send": "Send files",
 
   "route.wifi": "Wi-Fi",
@@ -89,8 +89,6 @@
   "connect.norouter.how": "Scan with Lintel on the phone. The rest is automatic.",
   "connect.norouter.none": "This PC has no Wi-Fi. Use the USB cable.",
   "connect.browser": "Browser",
-  "connect.browser.how": "The browser will warn about the certificate. Compare the fingerprint first.",
-  "connect.browser.open": "Open the page",
 
   "check.title": "Can't find it?",
   "check.guest": "Guest Wi-Fi keeps devices apart",
@@ -119,14 +117,22 @@
   "offer.replace": "Replace",
 
   "portal.title": "Browser",
-  "portal.warn": "Your browser will warn. Compare this fingerprint first.",
+  "portal.warn": "The browser warns once, because this page comes from your PC and not from the internet. Choose Advanced, then Continue.",
+  "portal.scan": "Scan with the camera of any phone. No app needed.",
+  "portal.type": "No camera? Open this address, then enter the number:",
+  "portal.none": "This PC is in no network. Connect it to Wi-Fi or a cable first.",
+  "portal.wait": "Waiting for a browser",
+  "portal.on": "Connected: {ip}",
+  "portal.got": "Connected: {ip}. Files received: {count}",
+  "portal.files": "Drop files here to offer them. What comes in is saved like everything else.",
+  "portal.print": "Fingerprint",
   "portal.request": "Allow the browser at {ip}?",
   "portal.allow": "Allow",
   "portal.deny": "Deny",
 
   "receive.trusted": "Auto-accept from paired devices",
-  "receive.background": "Run in the background",
-  "receive.background.hint": "Closing the window keeps Lintel by the clock",
+  "receive.background": "Always on",
+  "receive.background.hint": "Starts with Windows and stays by the clock",
   "receive.clipboard": "Shared clipboard",
   "receive.skip": "Skip existing",
   "settings.title": "Settings",
@@ -136,7 +142,7 @@
   "settings.devices": "Paired devices",
   "lang.title": "Language",
 
-  "clip.ask": "What you copy goes encrypted to the paired device you chose, and back. No internet, never saved. Turn it on on both devices.",
+  "clip.ask": "What you copy goes encrypted to the paired device you chose, and back. Screenshots from the phone land here, ready for Ctrl+V. No internet, never saved. Turn it on on both devices.",
   "clip.on": "Turn on",
   "clip.later": "Not now",
 

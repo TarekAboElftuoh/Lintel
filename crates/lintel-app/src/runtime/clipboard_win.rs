@@ -13,7 +13,7 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     HWND_MESSAGE, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage,
@@ -118,6 +118,17 @@ pub fn write_text(utf8: &[u8]) -> bool {
     if unsafe { EmptyClipboard() }.is_err() { return false; }
     for name in [CAN_INCLUDE_HISTORY_FORMAT, CAN_UPLOAD_CLOUD_FORMAT] { put(reg_fmt(name), &0u32.to_ne_bytes()); }
     put(u32::from(CF_UNICODETEXT.0), &raw)
+}
+
+/// As a bitmap for every program, and as the PNG itself for those that know it.
+/// Kept out of the history like text.
+pub fn write_picture(png: &[u8], dib: &[u8]) -> bool {
+    let Some(_guard) = open() else { return false };
+    if unsafe { EmptyClipboard() }.is_err() { return false; }
+    for name in [CAN_INCLUDE_HISTORY_FORMAT, CAN_UPLOAD_CLOUD_FORMAT] { put(reg_fmt(name), &0u32.to_ne_bytes()); }
+    // The first format is the one that programs prefer.
+    put(reg_fmt("PNG"), png);
+    put(u32::from(CF_DIB.0), dib)
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

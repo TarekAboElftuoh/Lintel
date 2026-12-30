@@ -169,6 +169,7 @@ impl RuntimeActor {
         let cable = Cable::start(actor.ctx.clone(), actor.link_tx.clone());
         let (mut phones, mut pairable) = (cable.phones.clone(), cable.pairable.clone());
         actor.cable = Some(cable);
+        actor.settle_startup(actor.store.prefs().background);
         actor.publish();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {

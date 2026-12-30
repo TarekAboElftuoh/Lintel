@@ -152,9 +152,12 @@ export global AppState {
     in property <string> offer-summary;
     in property <image> qr-image;
     in property <string> qr-time;
-    in property <string> portal-link;
     in property <string> portal-fingerprint;
-    in property <string> portal-time;
+    // The address and the six digits, for a device that cannot scan.
+    in property <string> portal-address;
+    in property <string> portal-code;
+    in property <string> portal-state;
+    in property <bool> portal-on;
     // Empty when no browser is asking.
     in property <string> portal-request;
     in property <[HistoryRow]> history;
@@ -174,7 +177,6 @@ export global AppState {
     callback folder-reset();
     callback language(bool);
     callback open-site();
-    callback quit();
     // A phone is on the USB cable.
     in property <bool> cable;
     in property <bool> no-wifi;

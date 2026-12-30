@@ -105,9 +105,7 @@ impl RuntimeActor {
         }
         if let Event::Clip { kind, bytes } = ev {
             // Only the device chosen here, as for text that leaves.
-            if prefs.clipboard && self.clip_peer() == Some(peer_key) {
-                self.clipboard.apply_remote(&peer_key, kind, &bytes);
-            }
+            if prefs.clipboard && self.clip_peer() == Some(peer_key) { self.clipboard.take(&peer_key, kind, &bytes); }
             return;
         }
         apply_core_event(&mut self.model, &ev);

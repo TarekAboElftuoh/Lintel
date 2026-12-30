@@ -6,14 +6,17 @@ mod actor_parts;
 pub mod commands;
 pub(crate) mod bluetooth;
 pub mod bridge;
+mod clip_picture;
 mod clip_sync;
 pub mod clipboard;
 pub mod discovery;
 mod discovery_run;
 mod dpapi;
+pub mod handoff;
 pub(crate) mod history;
 pub(crate) mod lanes;
 pub(crate) mod listen;
+mod nearby;
 pub mod net_if;
 mod net_notify;
 pub(crate) mod net_watch;
@@ -24,14 +27,18 @@ mod pairing_dial;
 pub mod pairing_ops;
 pub mod paths;
 pub mod portal;
+mod portal_ops;
 pub(crate) mod prefs;
 mod prefixed;
 pub mod publish;
 pub mod qr;
 pub mod sas;
 mod settings;
+#[cfg(windows)]
+mod registry;
 pub mod reveal;
 pub mod shell;
+pub mod startup;
 pub mod store;
 pub(crate) mod usb;
 #[cfg(test)]
@@ -74,6 +81,7 @@ pub struct LivePort {
 impl LivePort {
     /// Fails when the runtime or its thread cannot be made: no half-alive app.
     pub fn start_with_app_paths(paths: paths::AppPaths, notify: Arc<dyn Fn() + Send + Sync>) -> io::Result<Self> {
+        startup::allow(paths.portable);
         let (tx, rx) = mpsc::unbounded_channel();
         let tx_ipc = tx.clone();
         let shared = Arc::new(Mutex::new(UiModel::default()));

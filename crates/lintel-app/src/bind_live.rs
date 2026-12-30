@@ -7,6 +7,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use crate::bind::text::{device_hint, device_kind, history_row, item_detail, item_kind};
 use crate::format::{ltr, middle_ellipsis, own, size};
 use crate::port::{Channel, DeviceId, LiveDevice, LiveView, UiModel};
+use crate::bind_portal;
 use crate::runtime::qr;
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, MainWindow, Sheet, TrayItem};
@@ -44,9 +45,15 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         }
     }).collect()));
     // Not paired: no name to show, so the row says what it does.
-    app.set_nearby(rows(live.devices.iter().filter(|d| !d.paired).map(|d| DeviceInfo {
+    let new: Vec<_> = live.devices.iter().filter(|d| !d.paired).collect();
+    app.set_nearby(rows(new.iter().enumerate().map(|(at, d)| DeviceInfo {
         id: d.id.as_str().into(),
-        label: fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]).into(),
+        label: {
+            // Two that look the same are told apart by their number.
+            let twins = new.iter().filter(|other| other.channel == d.channel).count() > 1;
+            let label = fill("device.pair", arabic, &[("route", &tr(d.channel.key(), arabic))]);
+            if twins { format!("{label} {}", ltr(&(at + 1).to_string())) } else { label }.into()
+        },
         kind: device_kind(false, ""),
         usb: d.channel == Channel::Usb,
         ..Default::default()
@@ -154,17 +161,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     app.set_no_wifi(live.no_wifi);
     app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
-    app.set_portal_link(ltr(&live.portal.url).into());
-    app.set_portal_fingerprint(ltr(&live.portal.fingerprint).into());
-    app.set_portal_time(ltr(&mmss(live.portal.remaining_secs)).into());
-    let (request_id, request) = live
-        .portal
-        .pending
-        .as_ref()
-        .map(|(id, ip)| (id.to_string(), fill("portal.request", arabic, &[("ip", &ltr(ip))])))
-        .unwrap_or_default();
-    app.set_portal_request_id(request_id.into());
-    app.set_portal_request(request.into());
+    bind_portal::apply(&app, &live.portal, arabic);
 
     let qr_img = if app.get_sheet() == Sheet::Portal && live.portal.active {
         qr::render_image(live.portal.url.as_bytes()).unwrap_or_default()

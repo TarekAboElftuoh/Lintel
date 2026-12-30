@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::runtime::actor::RuntimeActor;
 use crate::runtime::prefs::{ReceivePrefs, landing_folder, usable};
-use crate::runtime::reveal;
+use crate::runtime::{reveal, startup};
 
 impl RuntimeActor {
     pub(crate) fn change_prefs(&mut self, change: impl FnOnce(&mut ReceivePrefs)) {
@@ -13,11 +13,18 @@ impl RuntimeActor {
         change(&mut prefs);
         let clipboard = prefs.clipboard;
         self.clipboard.set_enabled(clipboard);
+        let stays = prefs.background;
         self.save_failed = self.store.set_prefs(prefs).is_err();
+        self.settle_startup(stays);
         if was_clip != clipboard {
             self.held = None;
             self.sync_consent();
         }
+    }
+
+    /// On a thread of its own: the registry can be slow.
+    pub(crate) fn settle_startup(&self, stays: bool) {
+        if startup::allowed() { tokio::task::spawn_blocking(move || startup::settle(stays)); }
     }
 
     /// `None` goes back to `Downloads\Lintel`. A folder that cannot be written

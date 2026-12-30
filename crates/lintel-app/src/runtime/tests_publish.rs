@@ -18,7 +18,7 @@ fn view(a: &mut RuntimeActor) -> LiveView {
 }
 
 fn nearby(id: u8, ip: &str) -> DiscoveredPeer {
-    let addr = SocketAddr::new(ip.parse().unwrap(), 5000);
+    let addr = SocketAddr::new(ip.parse().unwrap(), 5000 + u16::from(id));
     DiscoveredPeer { ephemeral_id: [id; 16], addr, channel: Channel::Wifi, last_seen: Instant::now() }
 }
 

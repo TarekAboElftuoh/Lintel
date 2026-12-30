@@ -2,6 +2,8 @@
 //! clock brings it back or ends it. The native window lives on, so the drop
 //! target, the clipboard and running transfers never notice.
 
+mod icon;
+
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -9,10 +11,9 @@ use std::time::Duration;
 
 use slint::{CloseRequestResponse, ComponentHandle};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, w};
 
 use crate::drop::target::window_hwnd;
 use crate::fibre::presence::{Cause, Presence};
@@ -22,8 +23,6 @@ use crate::{AppState, MainWindow, Screen, Tr};
 
 const SUBCLASS: usize = 0x4C54;
 const WM_TRAY: u32 = WM_APP + 0x0D50;
-const ID: u32 = 1;
-const ICON_ID: usize = 1;
 const OPEN: usize = 1;
 const QUIT: usize = 2;
 /// The icon was chosen with the keyboard; the bindings lack this one.
@@ -36,6 +35,8 @@ struct Tray {
     hidden: Cell<bool>,
     /// Said once: the window is gone, Lintel is not.
     told: Cell<bool>,
+    /// Kept off the screen until it is shown for the first time.
+    placeless: Cell<bool>,
     /// The taskbar was started again and has forgotten the icon.
     reborn: u32,
 }
@@ -48,52 +49,16 @@ fn tray() -> Option<Rc<Tray>> {
     TRAY.with(|slot| slot.borrow().clone())
 }
 
-/// Copies `text` into a fixed field, cut to fit and ended with a zero.
-fn put(field: &mut [u16], text: &str) {
-    let room = field.len().saturating_sub(1);
-    let units: Vec<u16> = text.encode_utf16().take(room).collect();
-    field[..units.len()].copy_from_slice(&units);
-    field[units.len()..].fill(0);
-}
-
 impl Tray {
     fn arabic(&self) -> bool {
         self.ui.upgrade().is_some_and(|ui| ui.global::<Tr>().get_arabic())
     }
 
-    fn data(&self) -> NOTIFYICONDATAW {
-        NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: self.hwnd, uID: ID, ..Default::default() }
-    }
-
-    fn add(&self) {
-        let mut data = self.data();
-        (data.uFlags, data.uCallbackMessage) = (NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP, WM_TRAY);
-        put(&mut data.szTip, "Lintel");
-        data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-        // SAFETY: the struct lives through both calls and carries its size.
-        unsafe {
-            let px = GetSystemMetrics(SM_CXSMICON);
-            if let Ok(module) = GetModuleHandleW(None)
-                && let Ok(icon) = LoadImageW(Some(module.into()), PCWSTR(ICON_ID as *const u16), IMAGE_ICON, px, px, LR_SHARED)
-            {
-                data.hIcon = HICON(icon.0);
-            }
-            if Shell_NotifyIconW(NIM_ADD, &data).as_bool() { let _ = Shell_NotifyIconW(NIM_SETVERSION, &data); }
-        }
-    }
-
-    fn remove(&self) {
-        // SAFETY: as above.
-        let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &self.data()) };
-    }
-
-    fn say(&self, title: &str, text: &str) {
-        let mut data = self.data();
-        (data.uFlags, data.dwInfoFlags) = (NIF_INFO, NIIF_USER | NIIF_RESPECT_QUIET_TIME | NIIF_NOSOUND);
-        put(&mut data.szInfoTitle, title);
-        put(&mut data.szInfo, text);
-        // SAFETY: as above.
-        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+    /// Started with Windows: the window has never been seen, and is nowhere yet.
+    fn begin_hidden(&self) {
+        self.told.set(true);
+        self.placeless.set(true);
+        self.hide();
     }
 
     fn hide(&self) {
@@ -107,6 +72,7 @@ impl Tray {
     /// `front` is for a request of the user; otherwise the window only shows.
     fn show(&self, front: bool) {
         let hidden = self.hidden.replace(false);
+        if self.placeless.replace(false) { icon::centre(self.hwnd); }
         // SAFETY: this thread owns the window.
         unsafe {
             if front {
@@ -154,7 +120,7 @@ fn transferring(ui: &MainWindow) -> bool {
     matches!(ui.global::<AppState>().get_screen(), Waiting | Active | Degraded | Stalled | Verifying)
 }
 
-/// The way out: from the icon's menu and from Settings.
+/// The way out: from the icon's menu.
 pub fn quit_now() {
     let Some(tray) = tray() else { let _ = slint::quit_event_loop(); return };
     let arabic = tray.arabic();
@@ -200,18 +166,20 @@ pub fn answer(calls: Vec<Call>) {
 }
 
 /// Runs once the event loop has made the native window.
-pub fn attach(ui: slint::Weak<MainWindow>, presence: Rc<Presence>) {
+pub fn attach(ui: slint::Weak<MainWindow>, presence: Rc<Presence>, background: bool) {
+    if background && let Some(ui) = ui.upgrade() { ui.window().set_position(slint::PhysicalPosition::new(-32_000, -32_000)); }
     slint::Timer::single_shot(Duration::from_millis(1), move || {
         let Some(window) = ui.upgrade() else { return };
-        let Some(raw) = window_hwnd(window.window()) else { return attach(ui, presence) };
+        let Some(raw) = window_hwnd(window.window()) else { return attach(ui, presence, background) };
         let hwnd = HWND(raw as *mut c_void);
         // SAFETY: this thread owns the window; `proc` keeps no pointer of ours.
         let reborn = unsafe {
             let _ = SetWindowSubclass(hwnd, Some(proc), SUBCLASS, 0);
             RegisterWindowMessageW(w!("TaskbarCreated"))
         };
-        let tray = Tray { ui, hwnd, presence, hidden: Cell::new(false), told: Cell::new(false), reborn };
+        let tray = Tray { ui, hwnd, presence, hidden: Cell::new(false), told: Cell::new(false), placeless: Cell::new(false), reborn };
         tray.add();
+        if background { tray.begin_hidden(); }
         TRAY.with(|slot| *slot.borrow_mut() = Some(Rc::new(tray)));
     });
 }
@@ -227,6 +195,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: 
             return LRESULT(0);
         }
         (_, Some(tray)) if msg == tray.reborn && msg != 0 => tray.add(),
+        // Windows shuts down or the user signs out: the runtime ends as after Quit.
+        (WM_ENDSESSION, Some(tray)) if wp.0 != 0 => {
+            tray.remove();
+            let _ = slint::quit_event_loop();
+        }
         (WM_NCDESTROY, Some(tray)) => {
             tray.remove();
             TRAY.with(|slot| slot.borrow_mut().take());

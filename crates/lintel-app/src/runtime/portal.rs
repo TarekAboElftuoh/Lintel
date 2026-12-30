@@ -18,6 +18,9 @@ pub struct PortalSnapshot {
     /// `(request_id, ip)` of the browser waiting for an answer.
     pub pending: Option<(u64, String)>,
     pub remaining_secs: u64,
+    pub code: String,
+    pub connected: Option<String>,
+    pub received: u32,
 }
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
@@ -141,6 +144,7 @@ impl PortalManager {
     }
 
     pub fn set_offered(&mut self, offered: Vec<PathBuf>) {
+        if let Some(portal) = &self.portal { portal.offer(offered.clone()); }
         self.offered = offered;
     }
 
@@ -175,14 +179,15 @@ impl PortalManager {
         }
     }
 
-    /// Restarts cleanly if the approved local IP changed or `needs_refresh` triggers.
+    /// Restarts cleanly if the approved local IP changed, `needs_refresh` triggers, or
+    /// the code ran out: what the sheet shows always works.
     pub async fn refresh_if_needed(&mut self, current_ip: Option<IpAddr>) {
         let Some(portal) = &self.portal else { return };
         let Some(ip) = current_ip else {
             self.stop();
             return;
         };
-        if self.bound_ip != Some(ip) || portal.tls().needs_refresh(ip) {
+        if self.bound_ip != Some(ip) || portal.tls().needs_refresh(ip) || !portal.is_open() {
             let _ = self.start(ip).await;
         }
     }
@@ -207,6 +212,9 @@ impl PortalManager {
             fingerprint: portal.tls().fingerprint(),
             pending,
             remaining_secs,
+            code: portal.code().to_string(),
+            connected: portal.connected().map(|ip| ip.to_string()),
+            received: portal.received(),
         }
     }
 }

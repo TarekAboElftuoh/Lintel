@@ -5,7 +5,8 @@ use slint::ComponentHandle;
 use super::rows;
 use super::text::{device_hint, device_kind, history_row, item_kind};
 use crate::format::{ltr, own, sas, size};
-use crate::port::{Channel, DeviceId, LiveHistory};
+use crate::bind_portal;
+use crate::port::{Channel, DeviceId, LiveHistory, LivePortal};
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, MainWindow, TrayItem};
 
@@ -92,11 +93,10 @@ fn sheets(app: &AppState<'_>, arabic: bool) {
     app.set_offer_name(fill("offer.title", arabic, &[("name", &own(PEER))]).into());
     app.set_offer_summary(fill("offer.summary", arabic, &values).into());
     app.set_qr_time(ltr("1:47").into());
-    app.set_portal_link(ltr("https://192.168.1.2:8443/").into());
-    app.set_portal_fingerprint(ltr("3F2A 91C4 07BE 55D1").into());
-    app.set_portal_time(ltr("1:47").into());
-    let ip = ltr("192.168.1.7");
-    app.set_portal_request(fill("portal.request", arabic, &[("ip", &ip)]).into());
+    bind_portal::apply(app, &LivePortal {
+        url: "https://192.168.1.2:8443/#".into(), code: "482913".into(), fingerprint: "3F2A 91C4 07BE 55D1".into(),
+        pending: Some((1, "192.168.1.7".into())), ..Default::default()
+    }, arabic);
     let row = |id, title: &str, name: &str, bytes, received, at| {
         let (title, name) = (title.into(), name.into());
         let entry = LiveHistory { id, title, name, more: u32::from(id == 2) * 2, bytes, received, at, again: !received };

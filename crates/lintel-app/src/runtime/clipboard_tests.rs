@@ -95,3 +95,21 @@ fn exclusion_filters_password_manager_formats() {
     assert!(should_exclude(&ExclusionSnapshot { viewer_ignore: true, ..Default::default() }));
     assert!(should_exclude(&ExclusionSnapshot { can_include_history: Some(0), ..Default::default() }));
 }
+
+/// Changes the clipboard of whoever runs it, so only by hand: `--ignored picture`.
+/// Then look at it, or paste it.
+#[cfg(windows)]
+#[test]
+#[ignore = "replaces what is on the clipboard"]
+fn a_picture_lands_on_the_real_clipboard() {
+    let (width, height) = (1240u32, 2772u32);
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    let data: Vec<u8> = (0..height).flat_map(|y| (0..width).flat_map(move |x| [(x / 5) as u8, (y / 11) as u8, 90])).collect();
+    encoder.write_header().unwrap().write_image_data(&data).unwrap();
+    let start = Instant::now();
+    let dib = crate::runtime::clip_picture::to_dib(&png).unwrap();
+    assert!(win::write_picture(&png, &dib));
+    println!("{} KB png, on the clipboard after {:?}", png.len() / 1000, start.elapsed());
+}

@@ -3,7 +3,8 @@ import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
 import { ActionButton, FocusRing, Label, QuietButton } from "../widgets.slint";
 import { Icon, Icons } from "../icons.slint";
-import { SheetFrame, QrPlate } from "frame.slint";
+import { SheetFrame } from "frame.slint";
+import { QrPlate } from "plate.slint";
 
 component Way inherits Rectangle {
     in property <string> icon;
@@ -68,7 +69,7 @@ component BigIcon inherits HorizontalLayout {
 
 export component ConnectSheet inherits SheetFrame {
     title: Tr.t("connect.title");
-    // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser.
+    // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router. The sixth way opens another sheet.
     in-out property <int> mode: AppState.connect-nearby ? 0 : 1;
     // "No router": the code then opens a network too.
     property <bool> own: root.mode == 4;
@@ -91,7 +92,8 @@ export component ConnectSheet inherits SheetFrame {
                 icon: root.icons[index];
                 key: "connect." + key;
                 selected: root.mode == index;
-                clicked => { root.mode = index; }
+                // The page for browsers has a sheet of its own, and is up at once.
+                clicked => { if (index == 5) { AppState.sheet = Sheet.portal; } else { root.mode = index; } }
             }
         }
 
@@ -150,10 +152,6 @@ export component ConnectSheet inherits SheetFrame {
                     text: Tr.t(key);
                     font-size: Theme.type-small;
                 }
-            }
-            if root.mode == 5: HorizontalLayout {
-                alignment: center;
-                ActionButton { icon: Icons.browser; text: Tr.t("connect.browser.open"); clicked => { AppState.sheet = Sheet.portal; } }
             }
         }
     }

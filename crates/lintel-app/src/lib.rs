@@ -4,6 +4,7 @@ slint::include_modules!();
 
 pub mod bind;
 pub mod bind_live;
+pub mod bind_portal;
 #[cfg(windows)]
 pub mod chrome;
 pub mod drop;

@@ -45,6 +45,8 @@ pub enum Command {
     /// Something is held over the window, or no longer is.
     Hold(bool),
     AddFiles(Vec<std::path::PathBuf>),
+    /// Files from Explorer's menu.
+    Handoff(Vec<std::path::PathBuf>),
     AddText(String),
     RemoveItem(usize),
     SelectDevice(Option<DeviceId>),

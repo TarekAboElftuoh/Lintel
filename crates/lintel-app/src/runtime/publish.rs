@@ -9,6 +9,7 @@ use crate::port::{
     LiveView,
 };
 use crate::raise;
+use crate::runtime::nearby::one_each;
 use crate::runtime::actor::{PeerHandle, RuntimeActor, TraySource};
 
 /// Connected now, or in a transfer that waits for a route to come back.
@@ -43,7 +44,7 @@ impl RuntimeActor {
             known.get(ip).and_then(|key| self.peers.get(key)).is_some_and(in_reach)
                 || self.peers.iter().any(|(key, p)| in_reach(p) && self.lanes.advertises(key, *ip))
         };
-        let nearby = self.discovered.iter().filter(|d| !listed(&d.addr.ip())).map(|d| LiveDevice {
+        let nearby = one_each(self.discovered.iter().filter(|d| !listed(&d.addr.ip()))).into_iter().map(|d| LiveDevice {
             id: DeviceId::Nearby(d.ephemeral_id).encode(),
             label: String::new(),
             channel: d.channel,
@@ -106,7 +107,8 @@ impl RuntimeActor {
             qr_remaining_secs: self.qr_expires.map(|d| d.saturating_duration_since(now).as_secs()).unwrap_or(0),
             portal: LivePortal {
                 active: ps.active, url: ps.url, fingerprint: ps.fingerprint,
-                pending: ps.pending, remaining_secs: ps.remaining_secs,
+                pending: ps.pending, remaining_secs: ps.remaining_secs, code: ps.code,
+                connected: ps.connected, received: ps.received,
             },
             history: self.history.rows(self.store.peers()),
             choice: self.choice.clone(),

@@ -1,17 +1,14 @@
 //! Sheet transitions, QR/SAS pairing lifecycle, links, rename and unpair.
 
 use std::net::IpAddr;
-use std::path::PathBuf;
 use std::time::Instant;
 
 use lintel_core::{Config, Engine, SecureLink};
 use lintel_crypto::handshake::{QR_TTL, QrOffer};
 
 use crate::Sheet;
-use crate::drop::data::expand_paths;
 use crate::port::{Channel, DeviceId, PortEvent, State};
-use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession, TraySource};
-use crate::runtime::net_if::pick_portal_ip;
+use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession};
 use crate::runtime::own_net::{OwnNet, is_group};
 use crate::runtime::pairing::{LinkOrigin, from_transport};
 use crate::runtime::sas::SasPrompt;
@@ -35,15 +32,7 @@ impl RuntimeActor {
             Sheet::Sas => self.open_pairing_mode(),
             Sheet::Portal => {
                 self.end_pairing();
-                let picked: Vec<PathBuf> = self.tray.iter().filter_map(|t| match t {
-                    TraySource::File(p, ..) => Some(p.clone()),
-                    TraySource::Text(..) => None,
-                }).collect();
-                // The page lists files, so a folder is offered as its files.
-                let files = move || expand_paths(picked).into_iter().filter(|p| p.is_file()).collect();
-                let offered: Vec<PathBuf> = tokio::task::spawn_blocking(files).await.unwrap_or_default();
-                self.portal.set_offered(offered);
-                if let Some(ip) = pick_portal_ip() { let _ = self.portal.start(ip).await; }
+                self.open_portal().await;
             }
             Sheet::None => {
                 self.end_pairing();

@@ -107,8 +107,6 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
     });
     app.on_folder_reset(send(Command::Folder(None)));
     app.on_open_site(lintel_app::runtime::reveal::open_site);
-    #[cfg(windows)]
-    app.on_quit(lintel_app::tray::quit_now);
 
     // Each answer quotes the prompt that is on screen right now.
     let answer = |ui: &MainWindow| {

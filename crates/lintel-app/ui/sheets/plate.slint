@@ -1,0 +1,41 @@
+import { Theme } from "../theme.slint";
+
+// Flat `main` plate with a quiet zone. Never mirrored in RTL.
+export component QrPlate inherits Rectangle {
+    in property <image> source;
+    width: 256px; // Large: a phone photographs it from some way off.
+    height: 256px;
+    border-radius: 14px;
+    background: Theme.main;
+
+    if root.source.width > 0: Image {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l;
+        source: root.source;
+        image-fit: contain;
+    }
+
+    // Geometric placeholder when no live QR image is loaded yet.
+    if root.source.width == 0: Rectangle {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l;
+
+        Rectangle { x: 0px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: parent.width - 44px; y: 0px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: 0px; y: parent.height - 44px; width: 44px; height: 44px; border-width: 6px; border-color: Theme.canvas;
+            Rectangle { x: 14px; y: 14px; width: 16px; height: 16px; background: Theme.canvas; }
+        }
+        Rectangle { x: 64px; y: 64px; width: 24px; height: 24px; background: Theme.canvas; }
+        Rectangle { x: 100px; y: 100px; width: 24px; height: 24px; background: Theme.canvas; }
+        Rectangle { x: 100px; y: 64px; width: 16px; height: 16px; background: Theme.canvas; }
+        Rectangle { x: 64px; y: 100px; width: 16px; height: 16px; background: Theme.canvas; }
+    }
+}

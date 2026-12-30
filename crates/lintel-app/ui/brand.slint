@@ -55,55 +55,42 @@ export component Doorway inherits Rectangle {
     }
 }
 
-// Shown once at the start, over everything, and gone in about two seconds.
+// Shown once at the start, over everything: the mark alone, large, its light drawn
+// slowly across the lintel and down to the threshold, then a moment of rest.
 // Without animations it only stands there for a moment and fades.
 export component Splash inherits Rectangle {
     property <bool> go: false;
     property <bool> still: AppState.still;
+    property <float> stone: root.go || root.still ? 1 : 0;
     property <float> across: root.go || root.still ? 1 : 0;
     property <float> fall: root.go || root.still ? 1 : 0;
-    property <float> named: root.go || root.still ? 1 : 0;
     property <float> veil: root.go ? 0 : 1;
-    // The kit's curves at 1.4 times their pace, then a moment to read the name.
-    animate across { delay: 120ms; duration: 440ms; easing: cubic-bezier(0.5, 0, 0.75, 0.85); }
-    animate fall { delay: 470ms; duration: 960ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
-    animate named { delay: 900ms; duration: 560ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    animate veil { delay: root.still ? 900ms : 1860ms; duration: 340ms; easing: ease-in-out; }
+    animate stone { duration: 700ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate across { delay: 380ms; duration: 760ms; easing: cubic-bezier(0.5, 0, 0.75, 0.85); }
+    animate fall { delay: 980ms; duration: 1300ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
+    animate veil { delay: root.still ? 900ms : 2700ms; duration: 500ms; easing: ease-in-out; }
 
     background: Stone.obsidian;
     opacity: root.veil;
-    accessible-role: image;
-    accessible-label: "Tarek AboElftouh";
 
     Timer { interval: 16ms; running: !root.go; triggered => { root.go = true; } }
-    Timer { interval: root.still ? 1260ms : 2220ms; running: true; triggered => { AppState.splash = false; } }
+    Timer { interval: root.still ? 1420ms : 3220ms; running: true; triggered => { AppState.splash = false; } }
     TouchArea { clicked => { AppState.splash = false; } }
 
-    mark := Doorway {
-        width: 84px;
+    Doorway {
+        // A multiple of its 14 units, so that every edge falls on a pixel.
+        width: 196px;
         x: (parent.width - self.width) / 2;
-        // Mark, one jamb of air, name: centred as one.
-        y: (parent.height - 84px - 18px - 24px) / 2;
+        y: (parent.height - self.height) / 2;
+        opacity: root.stone;
         across: root.across;
         fall: root.fall;
-    }
-    Text {
-        y: mark.y + 84px + 18px + (1 - root.named) * 8px;
-        width: parent.width;
-        height: 24px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        text: "Tarek AboElftouh";
-        color: #ecf4f2;
-        opacity: root.named;
-        font-family: Theme.font-numeric;
-        font-weight: Theme.numeric-weight;
-        font-size: 17px;
     }
 }
 
 // Who made it. The name or the mark opens the site, in the browser.
 export component Signature inherits Rectangle {
+    width: 190px;
     height: Theme.target;
     accessible-role: button;
     accessible-label: "Tarek AboElftouh. ta13.online";

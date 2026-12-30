@@ -2,7 +2,6 @@
 import { Theme } from "../theme.slint";
 import { Tr, AppState } from "../model.slint";
 import { ActionButton, Label, QuietButton } from "../widgets.slint";
-import { ArmButton } from "../arm.slint";
 import { Signature } from "../brand.slint";
 import { Icons } from "../icons.slint";
 import { Hairline, SheetFrame, SheetRow, ToggleRow } from "frame.slint";
@@ -93,13 +92,11 @@ export component SettingsSheet inherits SheetFrame {
         if AppState.trusted.length > 0: Section { text: Tr.t("settings.devices"); }
         for device in AppState.trusted: DeviceRow { device: device; }
         Hairline { }
+        // As on the phone: the name stands in the middle, in both languages.
         HorizontalLayout {
             padding-top: Theme.space-xs;
-            spacing: Theme.space-m;
-            alignment: space-between;
-            cross-axis-alignment: center;
-            Signature { layout-order: 1 * root.way; width: 170px; }
-            QuietButton { layout-order: 2 * root.way; icon: Icons.power; text: Tr.t("quit"); clicked => { AppState.quit(); } }
+            alignment: center;
+            Signature { }
         }
     }
 }
