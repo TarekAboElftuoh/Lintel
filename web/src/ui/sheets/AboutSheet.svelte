@@ -47,14 +47,14 @@
   .lead { margin: 0; color: var(--text-dim); font-size: 14px; }
   .points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .points li { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .row-text { display: flex; flex-direction: column; gap: 2px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .row-text { flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
   .row-text span { font-size: 12px; color: var(--text-dim); }
   .dl {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 40px;
+    min-height: var(--target);
     padding: 0 16px;
     border-radius: var(--radius-control);
     background: var(--main);

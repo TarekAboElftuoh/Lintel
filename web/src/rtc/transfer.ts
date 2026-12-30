@@ -47,6 +47,7 @@ export class TransferEngine {
     } else if (f.kind === FrameType.Offer) {
       const o = decodeOffer(f.body);
       if (!(await checkQuota(Number(o.bytes)))) {
+        store.showToast(tr(store.lang, 'web.storage.low'));
         await link.sendFrame(encodeDecline(f.transfer, 4));
         return;
       }
@@ -224,6 +225,8 @@ export class TransferEngine {
   async cancel(link: LintelLink | null): Promise<void> {
     this.cancelled = true;
     for (const w of this.creditWaiters.splice(0)) w();
+    await this.recvSink?.abort().catch(() => {});
+    this.recvSink = null;
     if (link) await link.sendFrame(encodeAbort(this.recvTransferId, 1)).catch(() => {});
     store.cancels += 1;
     store.phase = 'idle';

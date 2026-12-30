@@ -4,6 +4,7 @@
   import { tr } from '../../i18n/strings';
   import { ltr, own } from '../../i18n/bidi';
   import Icon from '../Icon.svelte';
+  import QrScanner from './QrScanner.svelte';
   import SheetFrame from './SheetFrame.svelte';
 
   let {
@@ -17,6 +18,7 @@
   } = $props();
 
   let mode = $state<'nearby' | 'qr' | 'code'>(store.nearby.length > 0 ? 'nearby' : 'qr');
+  let scanning = $state(false);
   let joinInput = $state('');
   let qrCanvas = $state<HTMLCanvasElement | null>(null);
   let secondsLeft = $state(120);
@@ -34,7 +36,7 @@
   });
 
   $effect(() => {
-    if (mode !== 'qr' || !qrCanvas || !shareUrl) return;
+    if (mode !== 'qr' || scanning || !qrCanvas || !shareUrl) return;
     QrCreator.render(
       {
         text: shareUrl,
@@ -123,17 +125,38 @@
           </div>
         {/if}
       {:else if mode === 'qr'}
-        <div class="qr-plate">
-          <canvas bind:this={qrCanvas} width="184" height="184"></canvas>
-        </div>
-        {#if store.roomCode}
-          <div class="code-big numeric" dir="ltr">{store.roomCode.slice(0, 3)} {store.roomCode.slice(3)}</div>
-          <p class="note">{tr(store.lang, 'web.room.share')} · {ltr(`${secondsLeft}s`)}</p>
+        {#if scanning}
+          <QrScanner
+            onCode={(code) => {
+              scanning = false;
+              onJoinRoom(code);
+            }}
+            onFallbackCode={() => {
+              scanning = false;
+              mode = 'code';
+            }}
+          />
+        {:else}
+          <div class="qr-plate">
+            <canvas bind:this={qrCanvas} width="184" height="184"></canvas>
+          </div>
+          {#if store.roomCode}
+            <div class="code-big numeric" dir="ltr">{store.roomCode.slice(0, 3)} {store.roomCode.slice(3)}</div>
+            <p class="note">{tr(store.lang, 'web.room.share')} · {ltr(`${secondsLeft}s`)}</p>
+          {/if}
         {/if}
-        <button type="button" class="ghost" onclick={onCreateRoom}>
-          <Icon name="history" size={16} />
-          <span>{tr(store.lang, 'qr.new')}</span>
-        </button>
+        <div class="qr-actions">
+          <button type="button" class="ghost" onclick={() => (scanning = !scanning)}>
+            <Icon name="qr" size={16} />
+            <span>{tr(store.lang, scanning ? 'web.qr.stop' : 'web.qr.scan')}</span>
+          </button>
+          {#if !scanning}
+            <button type="button" class="ghost" onclick={onCreateRoom}>
+              <Icon name="history" size={16} />
+              <span>{tr(store.lang, 'qr.new')}</span>
+            </button>
+          {/if}
+        </div>
       {:else}
         {#if store.roomCode}
           <div class="code-big numeric" dir="ltr">{store.roomCode.slice(0, 3)} {store.roomCode.slice(3)}</div>
@@ -157,7 +180,7 @@
 </SheetFrame>
 
 <style>
-  .grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: var(--space-xl); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--space-xl); }
   .ways { display: flex; flex-direction: column; gap: 6px; }
   .way {
     display: flex; align-items: center; gap: 12px; padding: 10px 12px;
@@ -178,8 +201,9 @@
     border: 1px solid var(--edge); display: flex; align-items: center; gap: 10px; font-weight: 600;
   }
   .dev-btn:hover { border-color: var(--main); background: var(--well); }
-  .ghost { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); min-height: 36px; padding: 0 12px; }
-  .ghost:hover { color: var(--text); }
+  .qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .ghost { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); min-height: var(--target); padding: 0 12px; border-radius: var(--radius-chip); }
+  .ghost:hover { color: var(--text); background: var(--well); }
   .join-form { width: 100%; display: flex; gap: 8px; }
   .input {
     flex: 1; min-height: 44px; padding: 0 12px; border-radius: var(--radius-chip);

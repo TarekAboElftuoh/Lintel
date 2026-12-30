@@ -117,4 +117,18 @@
       display: none;
     }
   }
+  @media (max-width: 380px) {
+    .topbar {
+      padding: 0;
+    }
+    .nav, .end {
+      gap: 0;
+    }
+    .lockup {
+      position: static;
+      transform: none;
+      flex: 1;
+      justify-content: center;
+    }
+  }
 </style>

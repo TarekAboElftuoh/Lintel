@@ -114,9 +114,9 @@
   .primary:hover { background: var(--main-hover); }
   .row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
   .grow { flex: 1; font-weight: 600; }
-  .btn { min-height: 36px; padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge); font-size: 13px; }
+  .btn { min-height: var(--target); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge); font-size: 13px; }
   .btn:hover { border-color: var(--main); }
-  .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; color: var(--text-dim); }
+  .icon-btn { width: var(--target); height: var(--target); display: grid; place-items: center; color: var(--text-dim); flex: none; }
   .icon-btn:hover { color: var(--text); }
-  .input { flex: 1; min-height: 36px; padding: 0 10px; border-radius: var(--radius-chip); border: 1px solid var(--main); background: var(--well); }
+  .input { flex: 1; min-height: var(--target); padding: 0 10px; border-radius: var(--radius-chip); border: 1px solid var(--main); background: var(--well); }
 </style>

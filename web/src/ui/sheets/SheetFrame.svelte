@@ -160,4 +160,15 @@
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }
   }
+  @media (max-width: 420px) {
+    .overlay {
+      padding: 36px 12px 12px;
+    }
+    .head {
+      padding: var(--space-m) var(--space-l) var(--space-s);
+    }
+    .body {
+      padding: 0 var(--space-l) var(--space-l);
+    }
+  }
 </style>

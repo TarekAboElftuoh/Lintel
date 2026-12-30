@@ -132,8 +132,8 @@
   .dock {
     position: relative;
     z-index: 2;
-    height: 132px;
-    padding: 0 clamp(16px, 4vw, 56px);
+    min-height: 132px;
+    padding: 0 clamp(16px, 4vw, 56px) env(safe-area-inset-bottom, 0px);
     flex: none;
   }
   .inner {
@@ -180,9 +180,9 @@
   .chip-text { display: flex; flex-direction: column; max-width: 150px; }
   .chip-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip-size { font-size: 12px; color: var(--text-dim); }
-  .rm { width: 32px; height: 32px; display: grid; place-items: center; color: var(--text-dim); border-radius: 8px; }
+  .rm { width: var(--target); height: var(--target); display: grid; place-items: center; color: var(--text-dim); border-radius: 8px; flex: none; }
   .rm:hover { color: var(--danger); }
-  .add-more { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; flex: none; min-height: 36px; padding: 0 8px; }
+  .add-more { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; flex: none; min-height: var(--target); padding: 0 8px; }
   .route { display: flex; flex-direction: column; align-items: center; }
   .route-top { display: flex; align-items: center; gap: 6px; color: var(--main); font-weight: 700; font-size: 13px; }
   .route-speed { font-size: 12px; color: var(--text); }
@@ -201,7 +201,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-width: 176px;
+    min-width: min(176px, 44vw);
     height: var(--primary-h);
     padding: 0 22px;
     border-radius: var(--radius-control);

@@ -3,21 +3,25 @@ import { BUNDLES, buildVertexSource, SEGMENTS_DESKTOP, SEGMENTS_MOBILE } from '.
 import { FRAGMENT_SRC } from './shader-frag';
 import { AdaptiveQuality } from './quality';
 import { FibreLight, type FibreSceneInput } from './state';
+import { drawFallback2d } from './fallback2d';
 
 export class FibreRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext | null;
-  private readonly program: WebGLProgram | null = null;
-  private readonly vao: WebGLVertexArrayObject | null = null;
+  private readonly ctx2d: CanvasRenderingContext2D | null = null;
+  private program: WebGLProgram | null = null;
+  private vao: WebGLVertexArrayObject | null = null;
   private readonly locs = new Map<string, WebGLUniformLocation | null>();
   private readonly light = new FibreLight();
   private readonly quality: AdaptiveQuality;
   private readonly segments: number;
   private readonly getScene: () => FibreSceneInput;
   private readonly onRail?: (rail: number) => void;
+  private readonly mq: MediaQueryList;
   private rafId = 0;
   private lastDrawMs = 0;
   private hidden = false;
+  private contextLost = false;
   private destroyed = false;
   private hzSamples: number[] = [];
   private lastRafMs = 0;
@@ -43,30 +47,65 @@ export class FibreRenderer {
     });
 
     if (this.gl) {
-      const prog = this.compile(this.gl, buildVertexSource(this.segments), FRAGMENT_SRC);
-      if (prog) {
-        this.program = prog;
-        this.vao = this.gl.createVertexArray();
-        this.gl.useProgram(prog);
-        this.gl.bindVertexArray(this.vao);
-        this.gl.enable(this.gl.BLEND);
-        this.gl.blendFunc(this.gl.ONE, this.gl.ONE);
-        this.gl.clearColor(0, 0, 0, 1);
-      }
+      this.initGl(this.gl);
+    } else {
+      this.ctx2d = canvas.getContext('2d', { alpha: false });
     }
 
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    this.light.setReducedMotion(mq.matches);
-    mq.addEventListener('change', (e) => {
-      this.light.setReducedMotion(e.matches);
-      this.wake();
-    });
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.light.setReducedMotion(this.mq.matches);
+    this.mq.addEventListener('change', this.onMotionChange);
 
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('pagehide', this.onPageHide);
     window.addEventListener('resize', this.onResize);
     this.pollBattery();
     this.onResize();
     this.wake();
+  }
+
+  private initGl(gl: WebGL2RenderingContext): void {
+    this.locs.clear();
+    const prog = this.compile(gl, buildVertexSource(this.segments), FRAGMENT_SRC);
+    if (!prog) { this.program = null; this.vao = null; return; }
+    this.program = prog;
+    this.vao = gl.createVertexArray();
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.vao);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.clearColor(0, 0, 0, 1);
+  }
+
+  private onMotionChange = (e: MediaQueryListEvent): void => {
+    this.light.setReducedMotion(e.matches);
+    this.wake();
+  };
+
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.stopLoop();
+  };
+
+  private onContextRestored = (): void => {
+    this.contextLost = false;
+    if (this.gl) this.initGl(this.gl);
+    this.wake();
+  };
+
+  private onPageHide = (): void => {
+    this.hidden = true;
+    this.stopLoop();
+  };
+
+  private stopLoop(): void {
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+    this.light.rest();
+    this.quality.rest();
   }
 
   private pollBattery(): void {
@@ -86,20 +125,12 @@ export class FibreRenderer {
   }
 
   private compile(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): WebGLProgram | null {
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    const prog = gl.createProgram();
+    const vs = gl.createShader(gl.VERTEX_SHADER), fs = gl.createShader(gl.FRAGMENT_SHADER), prog = gl.createProgram();
     if (!vs || !fs || !prog) return null;
-    gl.shaderSource(vs, vsSrc);
-    gl.compileShader(vs);
-    gl.shaderSource(fs, fsSrc);
-    gl.compileShader(fs);
-    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS) || !gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-      return null;
-    }
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
-    gl.linkProgram(prog);
+    gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
+    gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
+    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS) || !gl.getShaderParameter(fs, gl.COMPILE_STATUS)) return null;
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
     return gl.getProgramParameter(prog, gl.LINK_STATUS) ? prog : null;
   }
 
@@ -115,14 +146,8 @@ export class FibreRenderer {
 
   private onVisibility = (): void => {
     this.hidden = document.hidden;
-    if (this.hidden) {
-      if (this.rafId) cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-      this.light.rest();
-      this.quality.rest();
-    } else {
-      this.wake();
-    }
+    if (this.hidden) this.stopLoop();
+    else this.wake();
   };
 
   private onResize = (): void => {
@@ -137,13 +162,13 @@ export class FibreRenderer {
   };
 
   wake(): void {
-    if (this.destroyed || this.hidden || this.rafId) return;
+    if (this.destroyed || this.hidden || this.contextLost || this.rafId) return;
     this.rafId = requestAnimationFrame(this.tick);
   }
 
   private tick = (nowMs: number): void => {
     this.rafId = 0;
-    if (this.destroyed || this.hidden) return;
+    if (this.destroyed || this.hidden || this.contextLost) return;
 
     if (this.lastRafMs > 0 && this.hzSamples.length < 24) {
       const d = nowMs - this.lastRafMs;
@@ -189,7 +214,10 @@ export class FibreRenderer {
 
   private draw(dpr: number): void {
     const gl = this.gl;
-    if (!gl || !this.program) return;
+    if (!gl || !this.program) {
+      if (this.ctx2d) drawFallback2d(this.ctx2d, this.canvas.width, this.canvas.height, this.light.u, dpr);
+      return;
+    }
     const u = this.light.u;
     const strands = this.quality.strands();
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -226,8 +254,12 @@ export class FibreRenderer {
 
   destroy(): void {
     this.destroyed = true;
-    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.stopLoop();
+    this.mq.removeEventListener('change', this.onMotionChange);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('pagehide', this.onPageHide);
     window.removeEventListener('resize', this.onResize);
   }
 }

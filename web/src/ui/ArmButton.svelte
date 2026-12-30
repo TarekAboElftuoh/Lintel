@@ -56,7 +56,7 @@
       transform var(--press-ms) var(--ease);
   }
   .arm.compact {
-    min-height: 36px;
+    min-height: var(--target);
     padding: 0 12px;
   }
   .arm:hover {

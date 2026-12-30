@@ -119,31 +119,35 @@
 
 <style>
   .rows { display: flex; flex-direction: column; }
-  .row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; }
-  .txt { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-height: 52px; padding: 8px 0; }
+  .txt { flex: 1 1 140px; display: flex; flex-direction: column; gap: 2px; }
   .txt strong { font-size: 14px; font-weight: 700; }
   .txt span { font-size: 12px; color: var(--text-dim); }
   .sec { margin-top: 12px; font-size: 12px; color: var(--text-dim); }
   .switch {
-    width: 44px; height: 26px; border-radius: 13px; background: var(--track);
-    position: relative; flex: none; transition: background var(--press-ms) var(--ease);
+    width: var(--target); height: var(--target); padding: 9px 0; background: transparent;
+    position: relative; flex: none; display: inline-flex; align-items: center;
   }
-  .switch.on { background: var(--main); }
+  .switch::before {
+    content: ''; width: 44px; height: 26px; border-radius: 13px; background: var(--track);
+    transition: background var(--press-ms) var(--ease);
+  }
+  .switch.on::before { background: var(--main); }
   .knob {
-    position: absolute; top: 4px; inset-inline-start: 4px; width: 18px; height: 18px;
+    position: absolute; top: 13px; inset-inline-start: 4px; width: 18px; height: 18px;
     border-radius: 50%; background: var(--knob); transition: transform var(--press-ms) var(--ease), background var(--press-ms);
   }
   .switch.on .knob { transform: translateX(18px); background: var(--on-main); }
   :global([dir='rtl']) .switch.on .knob { transform: translateX(-18px); }
-  .lang-pick { display: flex; gap: 4px; }
+  .lang-pick { display: flex; gap: 4px; flex: none; }
   .lang-pick button {
-    min-width: 76px; height: 32px; padding: 0 8px; border-radius: 8px;
+    min-width: 72px; min-height: var(--target); padding: 0 10px; border-radius: 8px;
     font-size: 13px; color: var(--text-dim);
   }
   .lang-pick button.on { background: var(--track); color: var(--main); font-weight: 700; }
   .action-btn {
     display: inline-flex; align-items: center; justify-content: center;
-    min-height: 36px; padding: 0 14px; border-radius: var(--radius-control);
+    min-height: var(--target); padding: 0 14px; border-radius: var(--radius-control);
     border: 1px solid var(--edge); color: var(--text); text-decoration: none;
     font-size: 13px; font-weight: 600; flex: none;
   }

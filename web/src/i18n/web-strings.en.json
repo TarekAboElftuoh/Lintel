@@ -24,5 +24,15 @@
   "web.clip.send": "Send clipboard",
   "web.clip.copied": "Copied to clipboard",
   "web.save.direct": "Direct disk streaming (File System Access)",
-  "web.save.opfs": "Browser OPFS streaming fallback"
+  "web.save.opfs": "Browser OPFS streaming fallback",
+  "connect.nearby.hint": "Same Wi-Fi auto-discovery",
+  "connect.qr.hint": "Show or scan a QR code",
+  "connect.code.hint": "Pair with a 6-digit code",
+  "web.qr.scan": "Scan QR",
+  "web.qr.stop": "Show QR",
+  "web.qr.denied": "Camera permission denied — use the 6-digit code instead",
+  "web.qr.nocam": "No camera found — use the 6-digit code instead",
+  "web.qr.unsupported": "Camera unavailable in this browser — use the 6-digit code",
+  "web.qr.usecode": "Enter 6-digit code",
+  "web.storage.low": "Not enough free browser storage for this transfer"
 }

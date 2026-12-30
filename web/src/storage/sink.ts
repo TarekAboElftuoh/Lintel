@@ -77,6 +77,9 @@ export async function openReceiveSink(filename: string, size: number): Promise<R
           },
         };
       }
+      // Tier 2b: Dedicated Worker createSyncAccessHandle (Safari / iOS Safari OPFS).
+      const workerSink = await openOpfsWorkerSink(root, tempName, safeName);
+      if (workerSink) return workerSink;
     } catch {
       // Fall through to in-memory Blob for small files.
     }
@@ -110,4 +113,48 @@ function triggerDownload(blob: Blob, filename: string): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
+}
+
+async function openOpfsWorkerSink(
+  root: FileSystemDirectoryHandle,
+  tempName: string,
+  safeName: string,
+): Promise<ReceiveSink | null> {
+  if (typeof Worker === 'undefined') return null;
+  const worker = new Worker(new URL('./opfs-worker.ts', import.meta.url), { type: 'module' });
+  let seq = 0;
+  const call = (payload: Record<string, unknown>, transfer: Transferable[] = []) =>
+    new Promise<void>((resolve, reject) => {
+      const id = ++seq;
+      const onMsg = (ev: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
+        if (ev.data.id !== id) return;
+        worker.removeEventListener('message', onMsg);
+        ev.data.ok ? resolve() : reject(new Error(ev.data.error ?? 'OPFS worker error'));
+      };
+      worker.addEventListener('message', onMsg);
+      worker.postMessage({ ...payload, id }, transfer);
+    });
+  try {
+    await call({ op: 'open', name: tempName });
+  } catch {
+    worker.terminate();
+    return null;
+  }
+  return {
+    async writeChunk(chunk) {
+      const buf = chunk.slice().buffer;
+      await call({ op: 'write', chunk: buf }, [buf]);
+    },
+    async commit() {
+      await call({ op: 'commit' });
+      worker.terminate();
+      const fh = await root.getFileHandle(tempName);
+      triggerDownload(await fh.getFile(), safeName);
+      window.setTimeout(() => { root.removeEntry(tempName).catch(() => {}); }, 30_000);
+    },
+    async abort() {
+      await call({ op: 'abort' }).catch(() => {});
+      worker.terminate();
+    },
+  };
 }

@@ -123,6 +123,7 @@
   }
   .row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
   }
@@ -142,8 +143,8 @@
   .matched { font-size: 18px; font-weight: 700; color: var(--ok); }
   .bad { color: var(--danger); margin: 0; }
   .input {
-    flex: 1;
-    min-height: 40px;
+    flex: 1 1 140px;
+    min-height: var(--target);
     padding: 0 12px;
     border-radius: var(--radius-chip);
     border: 1px solid var(--edge);
