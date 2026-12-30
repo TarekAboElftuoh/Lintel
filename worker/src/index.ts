@@ -1,0 +1,56 @@
+import { corsHeaders, hashLanGroup, isOriginAllowed, ROOM_RE } from './auth';
+import { RadarDO } from './radar-do';
+import { RoomDO } from './room-do';
+import { mintTurnCredentials } from './turn';
+
+export { RadarDO, RoomDO };
+
+export interface Env {
+  RADAR: DurableObjectNamespace<RadarDO>;
+  ROOMS: DurableObjectNamespace<RoomDO>;
+  ALLOWED_ORIGINS?: string;
+  RADAR_SECRET?: string;
+  TURN_KEY_ID?: string;
+  TURN_API_TOKEN?: string;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('Origin');
+    if (!isOriginAllowed(origin, env.ALLOWED_ORIGINS)) {
+      return new Response('Forbidden origin', { status: 403 });
+    }
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    }
+
+    const url = new URL(request.url);
+    if (url.pathname === '/health') {
+      return Response.json({ ok: true, service: 'lintel-signal' }, { headers: corsHeaders(origin) });
+    }
+
+    if (url.pathname === '/api/turn' && request.method === 'POST') {
+      return mintTurnCredentials(env, corsHeaders(origin));
+    }
+
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('Expected WebSocket upgrade', { status: 426, headers: corsHeaders(origin) });
+    }
+
+    if (url.pathname === '/ws/radar') {
+      const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1';
+      const groupKey = await hashLanGroup(ip, env.RADAR_SECRET ?? '');
+      const stub = env.RADAR.get(env.RADAR.idFromName(groupKey));
+      return stub.fetch(request);
+    }
+
+    const roomMatch = ROOM_RE.exec(url.pathname);
+    if (roomMatch) {
+      const code = roomMatch[1]!;
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      return stub.fetch(request);
+    }
+
+    return new Response('Not found', { status: 404, headers: corsHeaders(origin) });
+  },
+};
