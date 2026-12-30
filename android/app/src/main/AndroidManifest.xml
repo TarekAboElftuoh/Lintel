@@ -104,6 +104,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- The PC's code, read by any scanner. Asks first unless Lintel opened the scanner. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lintel" />
+            </intent-filter>
         </activity>
 
         <!-- "Send copied text" in Quick Settings: unseen, and gone at once. -->

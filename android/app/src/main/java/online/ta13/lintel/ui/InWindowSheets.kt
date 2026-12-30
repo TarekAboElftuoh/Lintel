@@ -166,6 +166,7 @@ fun InWindowSheetHost(
                     ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
                     ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
                     ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
+                    ActiveSheet.PairAsk -> PairAskSheetBody(ui.lang, actions)
                 } }
             }
         }
@@ -196,5 +197,6 @@ private fun sheetTitle(ui: LintelUiState, sheet: ActiveSheet, lang: LintelLang =
     ActiveSheet.StorageAccess -> LintelStrings.get(lang, "storage.title")
     ActiveSheet.UnifiedPicker -> LintelStrings.get(lang, "picker.title")
     ActiveSheet.IdentityReset -> LintelStrings.get(lang, "identity.title")
+    ActiveSheet.PairAsk -> LintelStrings.get(lang, "pair.ask")
     is ActiveSheet.Share -> LintelStrings.get(lang, "share.review")
 }

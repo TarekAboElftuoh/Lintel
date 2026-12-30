@@ -104,6 +104,8 @@ internal val LintelStringsEn: Map<String, String> = mapOf(
     "connect.code.how" to "The same number must show on both devices",
     "connect.norouter.how" to "Choose No router on the PC, then scan its code",
     "connect.browser.how" to "For a device without Lintel. On the PC choose Connect, Browser, then scan the code there with that device's camera.",
+    "pair.ask" to "Connect to this PC?",
+    "pair.ask.body" to "Only if you just scanned the code on its screen.",
     "qr.scan" to "Scan the code",
     "qr.unread" to "No code in that photo. Move closer and try again.",
     "lang.title" to "Language",

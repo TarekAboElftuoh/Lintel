@@ -109,6 +109,15 @@ internal fun IdentityResetSheetBody(lang: LintelLang, actions: LintelActions) {
 }
 
 @Composable
+internal fun PairAskSheetBody(lang: LintelLang, actions: LintelActions) {
+    BasicText(LintelStrings.get(lang, "pair.ask.body"), style = LintelType.body(color = LintelColors.TextDim))
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(LintelSpace.S)) {
+        SecondaryButton(LintelStrings.get(lang, "clip.later"), Modifier.weight(1f)) { actions.pairAnswer(false) }
+        PrimaryButton(LintelStrings.get(lang, "nav.connect"), true, { actions.pairAnswer(true) }, Modifier.weight(1f))
+    }
+}
+
+@Composable
 internal fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LintelColors.Hairline))
 
 /** Icon, title, hint, and whatever sits at the far end, under a hairline. */

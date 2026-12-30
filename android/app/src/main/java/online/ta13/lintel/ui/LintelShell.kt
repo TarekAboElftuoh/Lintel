@@ -23,6 +23,7 @@ import online.ta13.lintel.bridge.addDocuments
 import online.ta13.lintel.bridge.addFolder
 import online.ta13.lintel.bridge.chooseFolder
 import online.ta13.lintel.bridge.refreshStorageAccess
+import online.ta13.lintel.bridge.scanCopied
 import online.ta13.lintel.bridge.setDestination
 import online.ta13.lintel.saf.StorageAccess
 
@@ -125,7 +126,10 @@ fun LintelShell(
 
     // Android lets an app read the clipboard only while its window has the focus.
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focused) { engine.clipboard.focus(focused) }
+    LaunchedEffect(focused) {
+        if (focused) engine.scanCopied()
+        engine.clipboard.focus(focused)
+    }
 
     LintelScreen(ui = engine.ui, fibreState = engine.fibre, actions = actions)
     // Once per launch: not after a turn of the screen or a change of theme.

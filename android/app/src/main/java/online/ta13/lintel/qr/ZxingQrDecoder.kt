@@ -150,6 +150,8 @@ object ZxingQrDecoder : QrDecoder {
     }
 
     private fun extractAndWipe(result: Result): ByteArray? {
+        // A link is text throughout, and only a part of it is written as bytes.
+        result.text?.takeIf(PairingLink::isOne)?.let { return it.toByteArray(Charsets.US_ASCII) }
         val segments = result.resultMetadata?.get(ResultMetadataType.BYTE_SEGMENTS) as? List<*>
         var out: ByteArray? = null
         var ok = false

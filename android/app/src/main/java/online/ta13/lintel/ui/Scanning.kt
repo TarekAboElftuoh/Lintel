@@ -1,7 +1,6 @@
 package online.ta13.lintel.ui
 
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,17 +19,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.ta13.lintel.bridge.EngineController
-import online.ta13.lintel.bridge.pairQr
 import online.ta13.lintel.bridge.scanUnread
+import online.ta13.lintel.bridge.scanned
 import online.ta13.lintel.qr.GoogleScanner
 import online.ta13.lintel.qr.QrDecoders
+import online.ta13.lintel.qr.SystemScanner
 import online.ta13.lintel.qr.ZxingQrDecoder
-import online.ta13.lintel.qr.portalLink
 import java.io.File
 
 /**
- * Opens the best scanner this phone has: Google's live one, else a photo from the camera,
- * else a picture from the gallery. One that fails hands over to the next by itself.
+ * Opens the best scanner this phone has: the system's fast one, else Google's for apps, else
+ * a photo from the camera, else a picture from the gallery. One that fails hands over to the next by itself.
  */
 @Composable
 internal fun rememberScanner(engine: EngineController): () -> Unit {
@@ -89,6 +88,8 @@ internal fun rememberScanner(engine: EngineController): () -> Unit {
     return remember(engine) {
         scan@{
             if (QrDecoders.current == null) return@scan
+            val fast = SystemScanner.intent(context)
+            if (fast != null && runCatching { context.startActivity(fast) }.isSuccess) return@scan engine.scans.expect()
             val intent = if (distrusted.value) null else GoogleScanner.intent(context)
             if (intent == null) return@scan fallback.value()
             try {
@@ -99,21 +100,6 @@ internal fun rememberScanner(engine: EngineController): () -> Unit {
                 fallback.value()
             }
         }
-    }
-}
-
-/** Pairs with what was scanned, or says that it was no use. [bytes] are wiped. */
-private fun EngineController.scanned(bytes: ByteArray): Boolean {
-    try {
-        portalLink(bytes)?.let { link ->
-            val open = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { context.startActivity(open) }.isSuccess) return true
-        }
-        if (pairQr(bytes)) return true
-        scanUnread()
-        return false
-    } finally {
-        bytes.fill(0)
     }
 }
 

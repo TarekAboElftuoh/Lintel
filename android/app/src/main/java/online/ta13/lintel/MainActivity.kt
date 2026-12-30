@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import online.ta13.lintel.bridge.EngineController
+import online.ta13.lintel.bridge.linkOpened
 import online.ta13.lintel.bridge.refreshStorageAccess
 import online.ta13.lintel.share.ShareIntent
 import online.ta13.lintel.share.ShareViewModel
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
         // A recreation or a launch from Recents replays an old intent: never consume it.
         val replayed = savedInstanceState != null ||
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (replayed) clearShare(intent) else consumeShare(intent)
+        if (replayed) clearShare(intent) else { consumeShare(intent); consumeLink(intent) }
         setContent {
             LintelShell(
                 pendingCount = share.pending.size,
@@ -71,6 +72,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         consumeShare(intent)
+        consumeLink(intent)
+    }
+
+    /** The PC's code, from a scanner. Used once: a recreation must not see it again. */
+    private fun consumeLink(incoming: Intent) {
+        val link = incoming.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        setIntent(Intent(this, MainActivity::class.java))
+        EngineController.get(this).linkOpened(link)
     }
 
     /** A new share replaces the pending one; other intents leave it alone. */

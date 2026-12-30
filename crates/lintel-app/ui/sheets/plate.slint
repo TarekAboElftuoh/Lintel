@@ -3,16 +3,16 @@ import { Theme } from "../theme.slint";
 // Flat `main` plate with a quiet zone. Never mirrored in RTL.
 export component QrPlate inherits Rectangle {
     in property <image> source;
-    width: 256px; // Large: a phone photographs it from some way off.
-    height: 256px;
+    width: 264px; // Large: a phone reads it from some way off.
+    height: 264px;
     border-radius: 14px;
+    clip: true;
     background: Theme.main;
 
+    // Its own quiet edge is part of the picture.
     if root.source.width > 0: Image {
-        x: Theme.space-l;
-        y: Theme.space-l;
-        width: parent.width - 2 * Theme.space-l;
-        height: parent.height - 2 * Theme.space-l;
+        width: parent.width;
+        height: parent.height;
         source: root.source;
         image-fit: contain;
     }

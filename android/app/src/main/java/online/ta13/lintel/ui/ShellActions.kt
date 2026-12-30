@@ -4,6 +4,7 @@ import android.net.Uri
 import java.io.File
 import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.accept
+import online.ta13.lintel.bridge.answerPairAsk
 import online.ta13.lintel.bridge.applyReceiveSettings
 import online.ta13.lintel.bridge.cancelCurrent
 import online.ta13.lintel.bridge.chooseFolder
@@ -77,6 +78,7 @@ class ShellActions(
     override fun requestAllFilesAccess() = pickers.allFilesAccess()
     override fun declineStoragePrompt() = engine.declineStoragePrompt(pickers.destination, pickers.files)
     override fun scanQr() = pickers.qrCamera()
+    override fun pairAnswer(yes: Boolean) = engine.answerPairAsk(yes)
     override fun removeTrayItem(itemId: String) = engine.removeItem(itemId)
     override fun sendToPeer(peerId: String) = engine.sendTrayTo(peerId)
 

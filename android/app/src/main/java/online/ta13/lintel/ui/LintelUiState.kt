@@ -110,6 +110,8 @@ sealed interface ActiveSheet {
     data object StorageAccess : ActiveSheet
     data object UnifiedPicker : ActiveSheet
     data object IdentityReset : ActiveSheet
+    /** A code came that nobody here scanned. */
+    data object PairAsk : ActiveSheet
     data class Share(val review: ShareReview) : ActiveSheet
 
     /** The user reads or changes something here that a transfer does not touch. */
@@ -172,6 +174,7 @@ interface LintelActions {
     fun requestAllFilesAccess()
     fun declineStoragePrompt()
     fun scanQr()
+    fun pairAnswer(yes: Boolean)
     fun removeTrayItem(itemId: String)
     fun sendToPeer(peerId: String)
     fun sendTray()

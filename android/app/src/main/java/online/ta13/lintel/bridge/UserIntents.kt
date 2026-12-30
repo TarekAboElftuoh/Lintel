@@ -153,6 +153,7 @@ fun EngineController.dismissSheet() {
     when (val sheet = ui.sheet) {
         is ActiveSheet.Sas -> if (!sheet.session.mutualMatched) cancelPairing()
         is ActiveSheet.Offer -> declineOffer()
+        ActiveSheet.PairAsk -> scans.ask(null)
         is ActiveSheet.Connect -> if (pairState.attempt == null && pairState.dial == null) cancelPairing()
         else -> Unit
     }

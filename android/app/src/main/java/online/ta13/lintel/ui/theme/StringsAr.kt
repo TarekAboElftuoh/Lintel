@@ -104,6 +104,8 @@ internal val LintelStringsAr: Map<String, String> = mapOf(
     "connect.code.how" to "لازم نفس الرقم يظهر على الجهازين",
     "connect.norouter.how" to "اختار «بدون راوتر» على الكمبيوتر، وصوّر الكود",
     "connect.browser.how" to "لجهاز من غير Lintel. من الكمبيوتر اختار اتصال، متصفح، وصوّر الكود بكاميرا الجهاز ده.",
+    "pair.ask" to "تتصل بالكمبيوتر ده؟",
+    "pair.ask.body" to "بس لو لسه مصوّر الكود من شاشته.",
     "qr.scan" to "صوّر الكود",
     "qr.unread" to "الكود مش واضح في الصورة. قرّب وصوّر تاني.",
     "lang.title" to "اللغة",

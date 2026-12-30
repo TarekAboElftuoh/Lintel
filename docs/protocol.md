@@ -51,7 +51,7 @@ The 5 s deadline covers first to last message. Refuse peer static key == local s
 **XXpsk3 (QR).** PSK index is always 3 (never on wire). PC shows QR and responds; phone dials
 and compares PC static key with QR in constant time **before** msg 3. PSK is 256 random bits,
 lives 120 s, burned by first completed handshake or 3 failures.
-QR payload (encoded/decoded in **QR Byte Mode** raw bytes, never UTF-8 string mode):
+QR code: the link `lintel://` + base32 (RFC 4648, no padding) of the payload; phones also take raw bytes:
 `ver u8 = 1 | pc_static[32] | psk[32] | aes_hw u8 | count u8 | count x (family u8 (4|6),
 addr[4|16], port u16) | ssid_len u8 | ssid | pass_len u8 | passphrase`.
 Validate: `aes_hw in 0..=1`, `1 <= count <= 16`, `port != 0`, every IP passes §10 local-only

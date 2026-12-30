@@ -166,7 +166,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     let qr_img = if app.get_sheet() == Sheet::Portal && live.portal.active {
         qr::render_image(live.portal.url.as_bytes()).unwrap_or_default()
     } else if let Some(bytes) = &live.qr_payload {
-        qr::render_image(bytes).unwrap_or_default()
+        qr::render_pairing(bytes).unwrap_or_default()
     } else {
         Image::default()
     };
