@@ -30,7 +30,7 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
     let paired = |key: u8, name: &str, channel| DeviceInfo {
         id: DeviceId::Paired([key; 32]).encode().into(),
         label: own(name).into(),
-        transport: device_hint(channel, false, arabic).into(),
+        transport: device_hint(&Channel::ALL.map(|c| c == channel || c == Channel::Bluetooth), false, arabic).into(),
         paired: true,
         kind: device_kind(true, name),
         name: name.into(),

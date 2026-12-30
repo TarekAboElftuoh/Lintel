@@ -38,8 +38,10 @@ impl RuntimeActor {
             })
         });
         let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
+        // Its beacon may come from an address it only told us about, as over a tether.
         let listed = |ip: &IpAddr| {
             known.get(ip).and_then(|key| self.peers.get(key)).is_some_and(in_reach)
+                || self.peers.iter().any(|(key, p)| in_reach(p) && self.lanes.advertises(key, *ip))
         };
         let nearby = self.discovered.iter().filter(|d| !listed(&d.addr.ip())).map(|d| LiveDevice {
             id: DeviceId::Nearby(d.ephemeral_id).encode(),

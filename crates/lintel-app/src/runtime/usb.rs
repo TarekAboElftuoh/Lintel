@@ -80,16 +80,17 @@ async fn reach(addr: SocketAddr, serial: &str, app: &str, end: &str) -> std::io:
 }
 
 impl Cable {
+    /// With `LINTEL_NO_ADB` set, no ADB server is ever asked.
     pub(crate) fn start(ctx: Arc<PairingContext>, link_tx: LinkSender) -> Self {
-        Self::start_at(adb::ADB_ADDR, ctx, link_tx)
+        Self::start_at(adb::ADB_ADDR, std::env::var_os("LINTEL_NO_ADB").is_none(), ctx, link_tx)
     }
 
-    pub(crate) fn start_at(addr: SocketAddr, ctx: Arc<PairingContext>, link_tx: LinkSender) -> Self {
+    pub(crate) fn start_at(addr: SocketAddr, on: bool, ctx: Arc<PairingContext>, link_tx: LinkSender) -> Self {
         let (phones_tx, phones) = watch::channel(Vec::new());
         let (wanted, wanted_rx) = watch::channel(Vec::new());
         let (looking, looking_rx) = watch::channel(false);
         let (pairable_tx, pairable) = watch::channel(Vec::new());
-        tokio::spawn(adb::follow(addr, phones_tx));
+        tokio::spawn(async move { if on { adb::follow(addr, phones_tx).await } else { phones_tx.closed().await } });
         let owners = Owners::default();
         tokio::spawn(dial(addr, ctx, link_tx, phones.clone(), wanted_rx, owners.clone()));
         tokio::spawn(look::look(addr, phones.clone(), looking_rx, pairable_tx));

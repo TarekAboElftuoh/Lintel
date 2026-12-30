@@ -200,7 +200,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 2. Each channel handshakes independently. One active channel per `channel_type` per group;
    newer authenticated channel replaces it. Initial CREDIT is 0.
 3. Sender cuts files into 64 KiB units; channels **pull** work when credited and only if faster
-   than peers (RFCOMM carries control while a faster link is healthy).
+   than peers. Beside a healthy faster link RFCOMM takes data only from 8 MiB of queued bytes up.
 4. Sender owns a range until `ACK(1)` or `ACK(2)`; channel death or `ACK(3)` requeues it.
    Order holds within one channel (§5). Idempotent control frames resend on another channel if
    unanswered: OFFER (ACCEPT/DECLINE), ACCEPT (MANIFEST), MANIFEST (ACK 2+4), DONE leaf

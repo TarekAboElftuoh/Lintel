@@ -36,7 +36,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         DeviceInfo {
             id: d.id.as_str().into(),
             label: own(&d.label).into(),
-            transport: device_hint(d.channel, synced, arabic).into(),
+            transport: device_hint(&d.lanes, synced, arabic).into(),
             paired: true,
             kind: device_kind(true, &d.label),
             name: d.label.as_str().into(),

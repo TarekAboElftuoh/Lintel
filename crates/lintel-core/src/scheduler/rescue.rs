@@ -16,6 +16,10 @@ const LOST: u64 = SECOND;
 /// A slow link that finishes within this many seconds is left alone.
 const SOON: f64 = 0.1;
 
+/// Queued bytes below which RFCOMM leaves the work to a healthy fast link: it
+/// would add nothing, and small files would wait for its long round trips.
+pub(super) const BACKLOG: u64 = 8 << 20;
+
 /// What one transfer has queued and copied.
 #[derive(Default)]
 pub(super) struct Copies {
@@ -154,12 +158,18 @@ impl Scheduler {
         if rate == 0.0 {
             return true;
         }
-        let ready = self
-            .pending
-            .iter()
-            .filter(|s| !self.paused.contains(&s.transfer));
-        let left: u64 = ready.map(|s| s.len).sum();
         let mine = (lane.inflight_bytes + len) as f64 / lane.rate;
-        mine < left.saturating_add(queued) as f64 / rate
+        mine < self.ready().saturating_add(queued) as f64 / rate
+    }
+
+    /// Bytes that wait for any link.
+    fn ready(&self) -> u64 {
+        let ready = self.pending.iter().filter(|s| !self.paused.contains(&s.transfer));
+        ready.map(|s| s.len).sum()
+    }
+
+    /// RFCOMM adds its speed to healthy fast links only with much left to send.
+    pub(super) fn may_help(&self, lane: &Lane) -> bool {
+        !lane.is_rfcomm() || !self.fast_link_up() || self.ready() >= BACKLOG
     }
 }

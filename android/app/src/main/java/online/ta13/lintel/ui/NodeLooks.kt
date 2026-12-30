@@ -44,7 +44,7 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
         val name = ui.activePeerName?.takeIf { running }?.let(LintelFormat::own) ?: peer.displayName(ui.lang)
         NodeLook(
             title = name,
-            hint = LintelStrings.routeName(ui.lang, peer.transport).let {
+            hint = lanes(ui).let {
                 if (ui.receiveSettings.clipboard && peer.id == ui.selectedPeerId) {
                     LintelStrings.get(ui.lang, "device.clip", "hint" to it)
                 } else {
@@ -60,6 +60,10 @@ internal fun nodeLooks(ui: LintelUiState, aimed: PeerDevice?): List<NodeLook> {
         )
     }
 }
+
+/** The lanes that are up. One session at a time, so they are the shown device's. */
+private fun lanes(ui: LintelUiState): String =
+    ui.routes.filter { it.active || it.spare }.joinToString(" · ") { LintelStrings.routeName(ui.lang, it.kind) }
 
 /** The colour of the transfer's state. Lost routes show red in their own fibres. */
 internal fun stateInk(ui: LintelUiState): Color = when {
