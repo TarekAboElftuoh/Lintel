@@ -110,7 +110,8 @@ async fn a_resting_engine_reports_nothing_and_keeps_its_links() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_lost_mid_transfer_after_a_rest_hands_over_fast() {
     let dir = scratch("quiet-mid");
-    let src = source_tree(&dir, 12 * MIB);
+    // At 8 MiB/s it must outlast the 1.5 s watched below, or progress just ends.
+    let src = source_tree(&dir, 24 * MIB);
     let mut rig = rig(&dir).await;
     tokio::time::sleep(REST).await;
     rig.send.send("t", vec![src]).await.unwrap();

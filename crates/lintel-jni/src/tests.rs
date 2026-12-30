@@ -215,14 +215,16 @@ fn closing_a_link_wakes_a_call_waiting_for_bytes() {
     assert!(session::command(id, &command(3, &[0, 0, 0, 1, 0, 0, 0, 1, 1])));
     assert!(bluetooth::to_send(id, 1, 64 * 1024).is_some_and(|b| !b.is_empty()));
     let waiter = thread::spawn(move || {
-        let began = Instant::now();
         // The handshake comes in pieces; the call after the last one blocks.
         while bluetooth::to_send(id, 1, 64 * 1024).is_some() {}
-        began.elapsed()
+        Instant::now()
     });
     thread::sleep(Duration::from_millis(200));
+    // Timed from here: when the other thread got to run says nothing.
+    let closing = Instant::now();
     assert!(session::command(id, &command(4, &1u32.to_be_bytes())));
-    let waited = waiter.join().unwrap();
-    assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(5), "{waited:?}");
+    let woke = waiter.join().unwrap();
+    assert!(woke >= closing, "it did not wait for the close");
+    assert!(woke - closing < Duration::from_secs(5), "{:?}", woke - closing);
     session::stop(id);
 }

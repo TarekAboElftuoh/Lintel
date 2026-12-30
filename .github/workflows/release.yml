@@ -42,11 +42,18 @@ jobs:
           rustup default stable-x86_64-pc-windows-gnu
           gcc --version
           windres --version
-      - name: Clippy & test workspace (locked)
-        shell: pwsh
-        run: |
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked -- --test-threads=1
+      # One cargo command per step: pwsh reports only the last exit code.
+      - name: Clippy (locked)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test workspace except the engine (locked)
+        run: cargo test --workspace --exclude lintel-core --locked -- --test-threads=1
+      # The engine tests hold real-time failover limits (450 ms) that unoptimized
+      # ciphers miss on a slow runner. The debug checks stay on.
+      - name: Test the engine, optimized (locked)
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo test -p lintel-core --release --locked -- --test-threads=1
 
   windows:
     needs: verify
