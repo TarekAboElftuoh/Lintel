@@ -62,7 +62,7 @@ internal class FibreLoop(
             screen.read()
             state.reducedMotion = screen.isStill()
             state.load.heat(screen.heat())
-            state.load.on(screen.hz)
+            state.load.on(screen.rates)
         }
         val refreshes = FramePace.refreshesPerFrame(screen.hz, minOf(most, state.load.ceiling))
         if (last != 0L && !FramePace.due(now, last, screen.hz, refreshes)) return
@@ -73,7 +73,7 @@ internal class FibreLoop(
         state.stirred = false
         // A display that need not run at 120 for 60 frames saves more than the frames do.
         val quick = now - stirredAt < CALM_NS && state.load.ceiling > 60f
-        if (gl != null) ask(if (quick) screen.wish else screen.calmWish)
+        if (gl != null) ask(if (quick) FramePace.wish(screen.rates, state.load.ceiling) else screen.calmWish)
         if (gl != null) state.load.note(late = !gl.show(state), now) else state.frame = now
         // Outside Compose's own frame: tell it now, so a moving device is placed in this one.
         if (gl == null || placed != state.nodeFrame) Snapshot.sendApplyNotifications()

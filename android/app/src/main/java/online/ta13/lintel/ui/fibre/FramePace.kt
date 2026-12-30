@@ -16,13 +16,16 @@ internal object FramePace {
     /** The smallest whole number of refreshes that gives at most [most] frames a second. */
     fun refreshesPerFrame(hz: Float, most: Float = MOST): Int = ceil(hz / (most * ROOM)).toInt().coerceAtLeast(1)
 
-    /** The ceilings that make a difference at [hz]: on a 60 Hz display only 120, which is 60 there, and 30. */
-    fun ceilings(hz: Float): List<Float> = CEILINGS.distinctBy { refreshesPerFrame(hz, it) }
+    /** The ceilings that make a difference on a display with [modes]: at 60 Hz only 120, which is 60 there, and 30. */
+    fun ceilings(modes: List<Float>): List<Float> = CEILINGS.distinctBy { wish(modes, it) }
 
     private val CEILINGS = listOf(MOST, 90f, 60f, 30f)
 
-    /** The best even rate among the display's modes: 120 rather than half of 144. */
-    fun wish(modes: List<Float>): Float = modes.maxOfOrNull { it / refreshesPerFrame(it) } ?: 0f
+    /**
+     * The best even rate among the display's modes under [most]: 120 rather than half of 144,
+     * and a real 90 from a display that has it, which no part of 120 is.
+     */
+    fun wish(modes: List<Float>, most: Float = MOST): Float = modes.maxOfOrNull { it / refreshesPerFrame(it, most) } ?: 0f
 
     /**
      * The rate while strands only drift: the display's slowest from about 60 up. The
@@ -48,7 +51,7 @@ internal class FibreLoad {
     private var calm = CALM_NS
     private var climbed = false
     private var hot = 0
-    private var hz = 0f
+    private var modes = emptyList<Float>()
     private var rates = listOf(FramePace.MOST)
 
     val tier: Int get() = maxOf(level, if (hot >= SEVERE) TIERS - 1 else if (hot >= MODERATE) 1 else 0).coerceAtMost(TIERS - 1)
@@ -61,10 +64,10 @@ internal class FibreLoad {
             return minOf(load, cool)
         }
 
-    /** The display's rate, which changes with what it shows. */
-    fun on(display: Float) {
-        if (display == hz) return
-        hz = display
+    /** The rates the display can run at, not the one of now: that changes with what it shows. */
+    fun on(display: List<Float>) {
+        if (display == modes) return
+        modes = display
         rates = FramePace.ceilings(display)
         level = level.coerceAtMost(lowest)
     }

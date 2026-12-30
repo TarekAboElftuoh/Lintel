@@ -75,7 +75,7 @@ internal fun Doorway(size: Dp, modifier: Modifier = Modifier, across: () -> Floa
     }
 }
 
-/** Shown once per launch over everything, for a second and a half. A tap ends it. */
+/** Shown once per launch over everything, for about two seconds: the kit's motion, then a moment to read it. A tap ends it. */
 @Composable
 internal fun Splash(onDone: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
@@ -87,13 +87,13 @@ internal fun Splash(onDone: () -> Unit) {
     val veil = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         if (!still) {
-            launch { across.animateTo(1f, tween(330, 90, CubicBezierEasing(0.5f, 0f, 0.75f, 0.85f))) }
-            launch { fall.animateTo(1f, tween(640, 370, CubicBezierEasing(0.25f, 0.2f, 0.4f, 1f))) }
-            launch { named.animateTo(1f, tween(420, 620, LintelMotion.Ease)) }
+            launch { across.animateTo(1f, tween(440, 120, CubicBezierEasing(0.5f, 0f, 0.75f, 0.85f))) }
+            launch { fall.animateTo(1f, tween(960, 470, CubicBezierEasing(0.25f, 0.2f, 0.4f, 1f))) }
+            launch { named.animateTo(1f, tween(560, 900, LintelMotion.Ease)) }
         }
-        delay(if (still) 700L else 1_220L)
+        delay(if (still) 900L else 1_860L)
         // Without animations this lands at once, and the app is simply there.
-        veil.animateTo(0f, tween(280))
+        veil.animateTo(0f, tween(340))
         onDone()
     }
     Box(

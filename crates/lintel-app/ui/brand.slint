@@ -55,7 +55,7 @@ export component Doorway inherits Rectangle {
     }
 }
 
-// Shown once at the start, over everything, and gone in a second and a half.
+// Shown once at the start, over everything, and gone in about two seconds.
 // Without animations it only stands there for a moment and fades.
 export component Splash inherits Rectangle {
     property <bool> go: false;
@@ -64,11 +64,11 @@ export component Splash inherits Rectangle {
     property <float> fall: root.go || root.still ? 1 : 0;
     property <float> named: root.go || root.still ? 1 : 0;
     property <float> veil: root.go ? 0 : 1;
-    // The kit's curves at about twice their pace: this one is in the way.
-    animate across { delay: 90ms; duration: 330ms; easing: cubic-bezier(0.5, 0, 0.75, 0.85); }
-    animate fall { delay: 370ms; duration: 640ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
-    animate named { delay: 620ms; duration: 420ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    animate veil { delay: root.still ? 700ms : 1220ms; duration: 280ms; easing: ease-in-out; }
+    // The kit's curves at 1.4 times their pace, then a moment to read the name.
+    animate across { delay: 120ms; duration: 440ms; easing: cubic-bezier(0.5, 0, 0.75, 0.85); }
+    animate fall { delay: 470ms; duration: 960ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
+    animate named { delay: 900ms; duration: 560ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate veil { delay: root.still ? 900ms : 1860ms; duration: 340ms; easing: ease-in-out; }
 
     background: Stone.obsidian;
     opacity: root.veil;
@@ -76,7 +76,7 @@ export component Splash inherits Rectangle {
     accessible-label: "Tarek AboElftouh";
 
     Timer { interval: 16ms; running: !root.go; triggered => { root.go = true; } }
-    Timer { interval: root.still ? 1000ms : 1520ms; running: true; triggered => { AppState.splash = false; } }
+    Timer { interval: root.still ? 1260ms : 2220ms; running: true; triggered => { AppState.splash = false; } }
     TouchArea { clicked => { AppState.splash = false; } }
 
     mark := Doorway {

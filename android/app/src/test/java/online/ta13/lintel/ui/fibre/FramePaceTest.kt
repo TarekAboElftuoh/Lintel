@@ -53,7 +53,7 @@ class FramePaceTest {
 }
 
 class FibreLoadTest {
-    private val load = FibreLoad().apply { on(120f) }
+    private val load = FibreLoad().apply { on(listOf(60f, 120f)) }
     private var now = 1L
 
     private fun frames(count: Int, late: (Int) -> Boolean) = repeat(count) {
@@ -97,17 +97,26 @@ class FibreLoadTest {
 
     @Test
     fun aWeakPhoneStaysAt60() {
-        val weak = FibreLoad().apply { weak = true; on(120f) }
+        val weak = FibreLoad().apply { weak = true; on(listOf(120f)) }
         assertEquals(60f, weak.ceiling, 0f)
     }
 
     @Test
     fun everyDisplayStepsDownThroughItsOwnRates() {
-        fun steps(hz: Float) = FramePace.ceilings(hz).map { (hz / FramePace.refreshesPerFrame(hz, it)).toInt() }
+        fun steps(vararg modes: Float) = modes.toList().let { all -> FramePace.ceilings(all).map { FramePace.wish(all, it).toInt() } }
         assertEquals("never 120 or 90 at 60 Hz", listOf(60, 30), steps(60f))
         assertEquals(listOf(90, 45, 30), steps(90f))
         assertEquals(listOf(120, 60, 30), steps(120f))
         assertEquals(listOf(72, 48, 28), steps(144f))
+        assertEquals("a real 90 where the display has one", listOf(120, 90, 60, 30), steps(60f, 90f, 120f))
+    }
+
+    @Test
+    fun aDisplayThatCalmsDownKeepsTheLoadLevel() {
+        frames(120) { true }
+        val before = load.ceiling
+        load.on(listOf(60f, 120f))
+        assertEquals(before, load.ceiling, 0f)
     }
 
     private fun rate(hz: Float) = (hz / FramePace.refreshesPerFrame(hz, load.ceiling)).toInt()
