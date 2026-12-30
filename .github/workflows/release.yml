@@ -143,7 +143,8 @@ jobs:
           OUT="dist/Lintel-$TAG-android-arm64.apk"
           "$BT/zipalign" -p -f -v 4 "$UNSIGNED" "$ALIGNED" >/dev/null
           "$BT/apksigner" sign --ks "$KS" --ks-key-alias "${KEY_ALIAS:-lintel}" \
-            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$OUT" "$ALIGNED"
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
+            --out "$OUT" "$ALIGNED"
           "$BT/apksigner" verify --verbose --print-certs "$OUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: android, path: "dist/*", if-no-files-found: error }
@@ -170,13 +171,19 @@ jobs:
           tag = sys.argv[1].lstrip("v")
           parts = (tag.split(".") + ["0", "0", "0"])[:3]
           build = int(parts[0]) * 1_000_000 + int(parts[1]) * 1_000 + int(parts[2])
+          # Lintel refuses a manifest with two files of one kind, so nothing is guessed.
+          known = {"-android-arm64.apk": ("android-arm64", "apk"),
+                   "-windows-x64-portable.zip": ("windows-x64", "portable-zip"),
+                   "-windows-x64.exe": ("windows-x64", "exe")}
+          expected = {f"Lintel-{sys.argv[1]}{end}": what for end, what in known.items()}
+          found = {n for n in os.listdir("dist") if n != "SHA256SUMS.txt"}
+          if found != set(expected): sys.exit(f"dist holds {sorted(found)}, not {sorted(expected)}")
           files = []
           for name in sorted(os.listdir("dist")):
               if not name.startswith("Lintel-"): continue
               p = os.path.join("dist", name)
               h = hashlib.sha256(open(p, "rb").read()).hexdigest()
-              target = "android-arm64" if name.endswith(".apk") else "windows-x64"
-              kind = "apk" if name.endswith(".apk") else ("portable-zip" if name.endswith(".zip") else "exe")
+              target, kind = expected[name]
               files.append({"target": target, "kind": kind, "name": name, "size": os.path.getsize(p), "sha256": h})
           m = {"schema": 1, "app": "online.ta13.lintel", "version": tag, "build": build,
                "released": datetime.date.today().isoformat(), "files": files}
@@ -191,4 +198,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft --verify-tag --generate-notes \
-            --notes "Draft release. Sign manifest.json locally with Ed25519 (D4) before publishing. Note: Android release key (D2) requires one uninstall from v1.0.0 debug APK; Windows exe is unsigned (D8)."
+            --notes "Android: uninstall v1.0.0 once before installing, because the signing key changed. Windows: the exe is unsigned, so SmartScreen may warn on first run."
