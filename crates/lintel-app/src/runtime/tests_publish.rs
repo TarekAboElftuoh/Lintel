@@ -91,3 +91,33 @@ async fn files_and_folders_go_together_and_folders_stay_whole() {
     assert_eq!((a.model.state, a.model.error, a.tray.len()), (State::Failed, Some(7), 1));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// "Send with Lintel" in Explorer: straight to the one device that is there, also
+/// after an earlier send ended; with none or two it waits for a choice.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_from_explorer_go_to_the_only_device() {
+    let (mut a, _rx, dir) = actor("explorer", &[A, B]);
+    let file = dir.join("a.txt");
+    std::fs::write(&file, b"x").unwrap();
+    let hand = || Command::Handoff(vec![file.clone()]);
+    a.on_command(hand()).await;
+    assert_eq!(a.tray.len(), 1, "nobody is there");
+    a.tray.clear();
+
+    a.ensure_engine(A, Channel::Wifi);
+    a.on_core_event(A, Event::LinkUp { link: 1, channel: TransportChannel::WifiLan });
+    a.model.state = State::Done;
+    a.on_command(hand()).await;
+    assert!(a.tray.is_empty() && a.peers[&A].active_transfer.is_some());
+    a.on_command(hand()).await;
+    assert_eq!(a.tray.len(), 1, "one at a time");
+    a.tray.clear();
+
+    a.peers.get_mut(&A).unwrap().active_transfer = None;
+    a.model.state = State::Idle;
+    a.ensure_engine(B, Channel::Wifi);
+    a.on_core_event(B, Event::LinkUp { link: 1, channel: TransportChannel::WifiLan });
+    a.on_command(hand()).await;
+    assert_eq!(a.tray.len(), 1, "two devices: the user says which");
+    let _ = std::fs::remove_dir_all(dir);
+}

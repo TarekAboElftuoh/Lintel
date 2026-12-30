@@ -77,8 +77,10 @@ impl RuntimeActor {
     /// where it goes; else the files wait in the window for a choice.
     pub(crate) async fn take_handoff(&mut self, paths: Vec<PathBuf>) {
         let mut here = self.peers.iter().filter(|(_, p)| !p.routes.is_empty());
+        // What ended is over: its result on screen is no reason to wait.
+        let free = matches!(self.model.state, State::Idle | State::Done | State::Failed);
         let only = match (here.next(), here.next()) {
-            (Some((&key, peer)), None) if peer.active_transfer.is_none() && self.model.state == State::Idle => Some(key),
+            (Some((&key, peer)), None) if free && peer.active_transfer.is_none() => Some(key),
             _ => None,
         };
         match only {
