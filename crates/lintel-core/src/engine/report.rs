@@ -1,6 +1,9 @@
 //! The timer's work: silent links, throughput, key age and leases, and the
 //! clipboard, which is not a transfer.
 
+use lintel_proto::TransportChannel;
+use lintel_proto::message::caps;
+
 use super::actor::Actor;
 use crate::clip;
 use crate::events::{Direction, Event};
@@ -111,6 +114,14 @@ impl Actor {
         let Some(link) = self.best_port(None) else {
             return;
         };
+        // An older peer takes this for an attack, and RFCOMM would carry it for
+        // half a minute with everything else behind it.
+        let roomy = |p: &super::links::Port| {
+            p.peer_caps & caps::PICTURE != 0 && p.kind != TransportChannel::BluetoothRfcomm
+        };
+        if bytes.len() > clip::MAX_CLIP && !self.ports.get(&link).is_some_and(roomy) {
+            return;
+        }
         let chunk = self
             .ports
             .get(&link)
@@ -126,7 +137,7 @@ trait Quiet {
     fn quiet_ns(self) -> u64;
 }
 
-impl Quiet for lintel_proto::TransportChannel {
+impl Quiet for TransportChannel {
     /// Silence after which a route stops counting as flowing.
     fn quiet_ns(self) -> u64 {
         match self {

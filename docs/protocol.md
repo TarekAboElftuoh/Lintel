@@ -140,7 +140,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | 9/10 | PING/PONG | - | `token[8]` (echoed in PONG) |
 | 11 | ABORT | transfer (0 = all) | `code u16` |
 | 12 | DONE | transfer, file, offset | `scope u8` + scope payload (see below) |
-| 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
+| 13 | CLIP | transfer=clip_id, offset | `total u32` (1..=1 MiB; PNG 16 MiB) `kind u8` (1 UTF-8, 2 PNG, opt-in) `bytes` |
 | 14 | ERROR | transfer, file | `code u16` (`file = 0xFFFFFFFF` for transfer-wide error) |
 | 15 | PATHS | - | `seq u32` `count u8` (0..=8) `[kind u8 (1..=3), family u8 (4/6), addr, prefix u8, port u16]` |
 | 16 | CADENCE | - | `max_silence_ms u32` (`100..=60000`) |
@@ -148,7 +148,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 - **HELLO:** First frame on every channel (initiator, then responder; alone in initiator's first
   record). **Both** sides validate `session_id` (matches preface), `channel_type`, zero unused
   header fields, and `group_id != [0; 16]` (including `IkInitiator`). Ignore trailing bytes and
-  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`).
+  unknown `caps` bits (`caps` bit 0 = `AES_HW`, bit 1 = `PATHS`, bit 2 = `CADENCE`, bit 3 = `PICTURE`).
 - **PATHS (cap bit 1):** Full replacement list of local IP listeners over an authenticated lane;
   never sent to a peer lacking bit 1. Ignore `seq <= prev` (reset on new `group_id`). Accept at
   most **4/s** (`ERROR(12)` + close on excess or malformed). Dial only if `is_local` **and**
@@ -176,8 +176,8 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
   and **must re-emit `ACK(2)` + `ACK(4)`** on duplicate `MANIFEST` failover retries.
 - **CREDIT:** `granted` must be monotonically non-decreasing; decreasing `granted` or `RANGE`
   bytes exceeding `granted` triggers `ERROR(12)` + close.
-- **CLIP:** `clip_id != 0` monotonic; validate `total in 1..=1 MiB`, `offset + bytes.len() <=
-  total`, consistent `(total, kind)` per `clip_id`. Drop (or reply `ERROR(11)`) when disabled.
+- **CLIP:** `clip_id != 0` monotonic; `total in 1..=1 MiB` (PNG 16 MiB; above 1 MiB only to a peer
+  with bit 3, never on RFCOMM), `offset + bytes.len() <= total`, consistent `(total, kind)` per `clip_id`. Drop (or reply `ERROR(11)`) when disabled.
 
 ## 7. Limits and timeouts
 
@@ -190,7 +190,7 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
 | Entries / Path nodes / Path memory | 1,000,000 / 1,000,000 / 64 MiB (raw + folded + 96 B/node) |
 | Path rules | relative `/`-sep, depth <= 64, component <= 255 B, NFC + full case-fold collision |
 | Path rejects | `< > : " \| ? *`, control/BiDi chars, `.`, `..`, trailing dot/space, device names |
-| Extents/file (rx & verified) / Leaf / Unit | 4096 each / 1 MiB / 64 KiB; rx buffers 32 MiB PC, 8 MiB Android |
+| Extents/file (rx & verified) / Leaf / Unit | 4096 each / 1 MiB / 64 KiB; rx buffers 32 MiB PC, 16 MiB Android |
 
 ## 8. Multi-channel bonding and failover
 

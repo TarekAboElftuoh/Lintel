@@ -39,7 +39,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
-use lintel_core::clip::MAX_CLIP;
+use lintel_core::clip::max_len;
 use lintel_core::storage::Conflict;
 use lintel_core::wire::PeerPath;
 use lintel_crypto::{Secret, StaticKeypair};
@@ -171,7 +171,7 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
         10 => Command::Resume(r.u32()?),
         11 => {
             let kind = r.u8()?;
-            if r.0.is_empty() || r.0.len() > MAX_CLIP {
+            if r.0.is_empty() || r.0.len() > max_len(kind) {
                 return None;
             }
             let all = r.bytes(r.0.len())?;
