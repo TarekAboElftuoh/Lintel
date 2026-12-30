@@ -27,6 +27,7 @@
 //! | 20 discard file | `transfer u32, file u32` |
 //! | 21 set paths | `count u8 (0..=8), [channel u8, family u8, addr, prefix u8, port u16]...` |
 //! | 22 dial bound | `request u32, channel u8, "ip:port" str, source_ip str, net_handle u64` |
+//! | 24 listen for `adb` | `request u32, abstract socket name str` |
 //!
 //! Before op 17, hand file `i` of `count` to `openFd(session, request, i, fd,
 //! write = false)`. After op 18, answer each event 20 with `openFd(session,
@@ -47,6 +48,7 @@ use zeroize::Zeroizing;
 
 use crate::keys;
 use crate::reader::{MAX_NAME, MAX_PATH, Reader};
+use crate::usb::valid_name;
 
 pub const VERSION: u8 = 1;
 
@@ -65,6 +67,7 @@ pub struct Settings {
 pub enum Command {
     Dial(u32, TransportChannel, SocketAddr),
     Listen(u32, TransportChannel, SocketAddr),
+    ListenUsb(u32, String),
     BluetoothOpen {
         request: u32,
         link: u32,
@@ -151,11 +154,7 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
         3 => Command::BluetoothOpen {
             request: r.u32()?,
             link: r.u32()?,
-            dialer: match r.u8()? {
-                0 => false,
-                1 => true,
-                _ => return None,
-            },
+            dialer: r.flag()?,
         },
         4 => Command::BluetoothClose(r.u32()?),
         5 => {
@@ -209,6 +208,7 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
                 .collect::<Option<_>>()?;
             Command::SendFiles(request, title, names)
         }
+        24 => Command::ListenUsb(r.u32()?, r.str(MAX_NAME).filter(|n| valid_name(n))?.to_owned()),
         18 => Command::AcceptFiles(r.u32()?),
         19 => Command::CancelStaged(r.u32()?),
         20 => Command::DiscardFile(r.u32()?, r.u32()?),

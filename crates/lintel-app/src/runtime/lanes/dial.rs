@@ -117,6 +117,11 @@ impl RuntimeActor {
 
     /// `RekeyNeeded`: the lane closes for good about five minutes from now.
     pub(crate) fn renew_lane(&mut self, key: Key, channel: Channel, link: u32) {
+        if channel == Channel::Usb && self.peers.get(&key).is_some_and(|p| !p.link_ips.contains_key(&link)) {
+            // Through `adb`: the engine swaps the two once the new one is up.
+            self.cable_due.insert(key);
+            return self.sync_cable();
+        }
         if channel != Channel::Bluetooth {
             self.lanes.renew(key, channel);
             return self.dial_lanes();

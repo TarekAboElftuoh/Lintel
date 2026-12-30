@@ -11,12 +11,11 @@ use socket2::{Domain, SockAddr, Socket, Type};
 use tokio::io::AsyncReadExt;
 use windows::core::GUID;
 
-use crate::runtime::actor::RuntimeActor;
 use crate::runtime::bluetooth::ffi::{
     SERVICE_NAME, SERVICE_UUID, SOCKADDR_BTH_LEN, parse_sockaddr, sockaddr_bytes,
 };
 use crate::runtime::bluetooth::pump::bridge;
-use crate::runtime::bluetooth::{DialPlan, REDIAL_MAX, REDIAL_MIN, accept_loop};
+use crate::runtime::bluetooth::{AWAY_MAX, DialPlan, REDIAL_MAX, REDIAL_MIN, Wanted, accept_loop};
 use crate::runtime::pairing::{LinkOrigin, accept_connection};
 use crate::runtime::tests_routing::{A, B, actor};
 
@@ -57,19 +56,24 @@ fn dialing_tries_each_peer_and_backs_off_within_protocol_bounds() {
     assert_eq!(plan.pick(1, &[], now), None);
     assert_eq!(plan.pick(1, &[A, B], now), Some(A));
     assert_eq!(plan.pick(1, &[A, B], now), None, "one attempt per device");
-    plan.done(1, A, false, 128, now);
+    plan.done(1, A, false, 128, REDIAL_MAX, now);
     assert_eq!(plan.pick(1, &[A, B], now), None, "waits before redialing");
     now += REDIAL_MAX;
     assert_eq!(plan.pick(1, &[A, B], now), Some(B), "next peer");
-    plan.done(1, B, true, 128, now);
+    plan.done(1, B, true, 128, REDIAL_MAX, now);
     now += REDIAL_MAX;
     assert_eq!(plan.pick(1, &[A, B], now), Some(B), "remembers who answered");
     for jitter in [0, 255].into_iter().cycle().take(40) {
-        plan.done(1, B, false, jitter, now);
+        plan.done(1, B, false, jitter, REDIAL_MAX, now);
         assert_eq!(plan.pick(1, &[B], now + REDIAL_MIN / 2), None);
         now += REDIAL_MAX;
         assert_eq!(plan.pick(1, &[B], now), Some(B));
     }
+    // Away for long: rare tries, until somebody waits for it.
+    for _ in 0..10 { plan.done(1, B, false, 128, AWAY_MAX, now); }
+    assert_eq!(plan.pick(1, &[B], now + REDIAL_MAX), None);
+    plan.hurry();
+    assert_eq!(plan.pick(1, &[B], now), Some(B));
 }
 
 fn loopback_pair() -> (Socket, Socket) {
@@ -121,22 +125,22 @@ async fn noise_runs_as_rfcomm_over_the_pump_and_both_ends_close() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn bluetooth_joins_a_link_or_rescues_a_transfer() {
+async fn bluetooth_joins_rescues_and_stands_alone() {
     let (mut pc, _rx, dir) = actor("bt-wanted", &[A, B]);
-    let (wifi, radio) = (crate::port::Channel::Wifi, crate::port::Channel::Bluetooth);
-    assert!(pc.bluetooth_wanted().is_empty(), "never the first link");
-    pc.ensure_engine(A, wifi);
-    let routes = |pc: &mut RuntimeActor, to: &[(crate::port::Channel, u32)]| {
-        pc.peers.get_mut(&A).unwrap().routes = to.to_vec();
+    let (wifi, usb, radio) = (crate::port::Channel::Wifi, crate::port::Channel::Usb, crate::port::Channel::Bluetooth);
+    let wants = |keys: &[[u8; 32]], rush| Wanted { keys: keys.to_vec(), rush };
+    assert_eq!(pc.bluetooth_wanted(), wants(&[A, B], false), "no route at all: tried, without haste");
+    pc.ensure_engine(B, wifi);
+    let mut routes = |to: &[(crate::port::Channel, u32)], sending: Option<u32>| {
+        let peer = pc.peers.get_mut(&B).unwrap();
+        (peer.routes, peer.active_transfer) = (to.to_vec(), sending);
         pc.bluetooth_wanted()
     };
-    assert!(routes(&mut pc, &[]).is_empty());
-    assert_eq!(routes(&mut pc, &[(wifi, 1)]), vec![A]);
-    assert_eq!(routes(&mut pc, &[(crate::port::Channel::Usb, 3)]), vec![A]);
-    assert!(routes(&mut pc, &[(wifi, 1), (radio, 2)]).is_empty());
-    assert!(routes(&mut pc, &[(radio, 2)]).is_empty());
-    pc.peers.get_mut(&A).unwrap().active_transfer = Some(1);
-    pc.peers.get_mut(&A).unwrap().routes.clear();
-    assert_eq!(pc.bluetooth_wanted(), vec![A], "a transfer that lost every lane");
+    assert_eq!(routes(&[], None), wants(&[A, B], false));
+    assert_eq!(routes(&[(wifi, 1)], None), wants(&[B, A], true), "the one that is here comes first");
+    assert_eq!(routes(&[(usb, 3)], None), wants(&[B, A], true));
+    assert_eq!(routes(&[(wifi, 1), (radio, 2)], None), wants(&[A], false));
+    assert_eq!(routes(&[(radio, 2)], None), wants(&[A], false));
+    assert_eq!(routes(&[], Some(1)), wants(&[B, A], true), "a transfer that lost every lane");
     let _ = std::fs::remove_dir_all(dir);
 }

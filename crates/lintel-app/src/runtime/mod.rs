@@ -4,7 +4,6 @@ pub mod actor;
 pub mod actor_ops;
 mod actor_parts;
 pub mod commands;
-pub mod adb;
 pub(crate) mod bluetooth;
 pub mod bridge;
 mod clip_sync;
@@ -20,6 +19,7 @@ mod net_notify;
 pub(crate) mod net_watch;
 mod outgoing;
 pub mod pairing;
+mod pairing_dial;
 pub mod pairing_ops;
 pub mod paths;
 pub mod portal;
@@ -30,6 +30,7 @@ pub mod sas;
 mod reveal;
 pub mod shell;
 pub mod store;
+pub(crate) mod usb;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -42,6 +43,8 @@ mod tests_clip;
 mod tests_history;
 #[cfg(test)]
 mod tests_hotplug;
+#[cfg(test)]
+mod tests_hw;
 #[cfg(test)]
 mod tests_lanes;
 #[cfg(test)]

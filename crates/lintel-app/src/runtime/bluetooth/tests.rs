@@ -8,7 +8,7 @@ use lintel_crypto::handshake::PairedPeers;
 use lintel_crypto::{HandshakeSlots, PairingMode, StaticKeypair};
 use tokio::sync::{Semaphore, mpsc, watch};
 
-use super::{Live, dial};
+use super::{Live, Wanted, dial};
 use crate::runtime::pairing::PairingContext;
 
 #[tokio::test]
@@ -25,7 +25,7 @@ async fn the_dialer_ends_cleanly_when_nobody_can_want_anything() {
         known_ips: Mutex::default(),
     });
     let (link_tx, _links) = mpsc::unbounded_channel();
-    let (wanted, watched) = watch::channel(Vec::new());
+    let (wanted, watched) = watch::channel(Wanted::default());
     let task = tokio::spawn(dial(ctx, link_tx, watched, Live::default()));
     tokio::time::sleep(Duration::from_millis(50)).await;
     drop(wanted);

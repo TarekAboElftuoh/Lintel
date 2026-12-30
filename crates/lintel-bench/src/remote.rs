@@ -30,7 +30,7 @@ pub fn keygen(file: &Path) -> Outcome {
 }
 
 /// This end's key pair, and the other end's public key.
-fn load(file: &Path, end: usize) -> Result<(StaticKeypair, [u8; 32]), Box<dyn std::error::Error>> {
+pub(crate) fn load(file: &Path, end: usize) -> Result<(StaticKeypair, [u8; 32]), Box<dyn std::error::Error>> {
     let bytes = Zeroizing::new(std::fs::read(file)?);
     if bytes.len() != FILE {
         return Err("not a key file".into());
@@ -43,12 +43,13 @@ fn load(file: &Path, end: usize) -> Result<(StaticKeypair, [u8; 32]), Box<dyn st
     ))
 }
 
-fn channel(name: &str) -> Result<TransportChannel, String> {
+pub(crate) fn channel(name: &str) -> Result<TransportChannel, String> {
     Ok(match name {
         "wifi" => TransportChannel::WifiLan,
         "usb" => TransportChannel::Usb,
         "direct" => TransportChannel::WifiDirect,
-        _ => return Err(format!("unknown kind {name}: wifi, usb or direct")),
+        "bt" => TransportChannel::BluetoothRfcomm,
+        _ => return Err(format!("unknown kind {name}: wifi, usb, direct or bt")),
     })
 }
 

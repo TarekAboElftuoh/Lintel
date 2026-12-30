@@ -4,6 +4,7 @@ use lintel_core::Event;
 use lintel_core::storage::Conflict;
 use lintel_core::Engine;
 use lintel_core::error::CoreError;
+use lintel_proto::TransportChannel;
 
 use crate::Sheet;
 use crate::drop::Payload;
@@ -47,6 +48,7 @@ impl RuntimeActor {
             Event::LinkUp { link, channel } => {
                 p.routes.push((from_transport(*channel), *link));
                 self.lanes.changed(peer_key, from_transport(*channel));
+                if *channel == TransportChannel::Usb { self.cable_due.remove(&peer_key); }
             }
             Event::RekeyNeeded { link, channel } => {
                 self.renew_lane(peer_key, from_transport(*channel), *link);

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use crate::Sheet;
 use crate::port::{
-    Alert, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
+    Alert, Channel, DeviceId, LiveDevice, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
     LiveView,
 };
 use crate::runtime::actor::{PeerHandle, RuntimeActor, TraySource};
@@ -44,8 +44,10 @@ impl RuntimeActor {
             channel: d.channel,
             paired: false,
         });
-        // ADB serials are left out: they do not say that Lintel runs there.
-        paired.chain(nearby).collect()
+        let cable = self.cable_strangers().into_iter().map(|id| LiveDevice {
+            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false,
+        });
+        paired.chain(cable).chain(nearby).collect()
     }
 
     fn peer_name(&self, key: Option<[u8; 32]>) -> String {
@@ -91,6 +93,7 @@ impl RuntimeActor {
             peer_name: self.peer_name(self.selected_key()),
             devices, trusted, selected_device, tray, tray_total_bytes, sas, offer, prefs,
             prefs_rev: 1,
+            cable: self.cable_plugged(),
             qr_payload: self.qr_payload.clone(),
             qr_remaining_secs: self.qr_expires.map(|d| d.saturating_duration_since(now).as_secs()).unwrap_or(0),
             portal: LivePortal {

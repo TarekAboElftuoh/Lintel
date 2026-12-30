@@ -2,7 +2,6 @@
 
 Normative for every crate and client. All integers are **big-endian**. "Close" means: drop the
 connection and send nothing. There is **no plaintext mode** and no fallback.
-Section 11 lists where `crates/**` still differs from this document.
 
 ## 1. Connection layout
 
@@ -11,8 +10,8 @@ preface (27 B, clear) | handshake messages | [SAS records] | encrypted records .
 ```
 
 One TCP or RFCOMM connection is one **channel**: its own preface, handshake, keys and nonces.
-RFCOMM service record name: `"Lintel"`, UUID: `7c1a2f64-9b3e-4d8a-a5c1-4c494e54454c`.
-
+RFCOMM service record name: `"Lintel"`, UUID: `7c1a2f64-9b3e-4d8a-a5c1-4c494e54454c`. Through ADB the
+phone listens on the abstract sockets `<package>.usb` and `<package>.pair`, for uid 0 and 2000 only.
 ## 2. Preface and canonical prologue
 
 ```
@@ -217,7 +216,8 @@ and Unicode BiDi override/isolate chars in `HELLO.name` and `OFFER.title`.
    heard within `max(600 ms, 3 x RTT)` (RFCOMM 2.5 s). No work or control until any authenticated
    record. Closed after `max(5 s, 4 x smoothed RTT, 4 x record send time, 4 x cadence)`, at most
    30 s. Redial jittered 250 ms to 8 s. Dial only a `channel_type` that is missing or due for new
-   keys, typed by the **own** interface. Beacons are anonymous: at most 3 refused `IK` per host in
+   keys, typed by the **own** interface. ADB counts as USB, never beside tethering.
+   Beacons are anonymous: at most 3 refused `IK` per host in
    15 min unless that device has another channel up, none while pairing, at most 6 dials at once.
 7. PING, PONG, ACK, CREDIT, ABORT preempt queued data. Credit/ACK never cross peers; all queues bounded.
 

@@ -31,6 +31,11 @@ internal fun EngineController.listen(session: EngineSession) {
         session.listeners[request] = iface
         session.command(JniCodec.listen(request, iface.channel, iface.hostPort(0)))
     }
+    // The PC's adb server finds this name; the session keeps it for as long as it lives.
+    if (!session.onCable) {
+        val end = if (session.peerId == null) "pair" else "usb"
+        session.onCable = session.command(JniCodec.listenUsb(nextRequest(), "${context.packageName}.$end"))
+    }
     updateBeacons()
     publishPaths(session)
     bluetooth.listen()

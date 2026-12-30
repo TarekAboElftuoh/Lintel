@@ -200,6 +200,6 @@ class BluetoothLinks(
     private companion object {
         /** Lintel's RFCOMM service. Not yet in docs/protocol.md: Windows must use the same. */
         val SERVICE: UUID = UUID.fromString("7c1a2f64-9b3e-4d8a-a5c1-4c494e54454c")
-        const val SIZE = 16 * 1024
+        const val SIZE = 64 * 1024
     }
 }

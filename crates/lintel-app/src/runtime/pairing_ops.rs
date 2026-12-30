@@ -1,5 +1,6 @@
 //! Sheet transitions, QR/SAS pairing lifecycle, links, rename and unpair.
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -11,8 +12,8 @@ use crate::drop::data::expand_paths;
 use crate::port::{Channel, DeviceId, PortEvent, State};
 use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession, TraySource};
 use crate::runtime::net_if::pick_portal_ip;
-use crate::runtime::pairing::{LinkOrigin, from_transport, to_transport};
-use crate::runtime::sas::{SasPrompt, dial_sas};
+use crate::runtime::pairing::{LinkOrigin, from_transport};
+use crate::runtime::sas::SasPrompt;
 
 /// As long as a name in `HELLO` may be on the phone.
 const MAX_NAME: usize = 64;
@@ -51,7 +52,7 @@ impl RuntimeActor {
         }
     }
 
-    fn open_pairing_mode(&mut self) {
+    pub(crate) fn open_pairing_mode(&mut self) {
         if let Ok(mut m) = self.ctx.mode.lock() && !m.is_open() { let _ = m.open(Instant::now()); }
     }
 
@@ -80,29 +81,7 @@ impl RuntimeActor {
         self.qr_expires = Some(now + QR_TTL);
     }
 
-    fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
-
-    pub(crate) fn pair_with(&mut self, nearby_id: [u8; 16]) {
-        let Some(disc) = self.discovered.iter().find(|d| d.ephemeral_id == nearby_id).cloned() else { return };
-        let dialing = self.sas_dial.as_ref().is_some_and(|d| !d.is_finished());
-        let Some(local_ip) = self.ifaces.iter().find(|i| i.on_link(disc.addr.ip())).map(|i| i.ip) else { return };
-        if dialing || self.sas_pending() { return; }
-        (self.sas, self.active_sheet) = (None, Sheet::Sas);
-        self.open_pairing_mode();
-        let (seen, ctx, sas_tx, link_tx) = (self.ctx.clone(), self.ctx.clone(), self.sas_tx.clone(), self.link_tx.clone());
-        self.dial_seq += 1;
-        let dial = self.dial_seq;
-        self.sas_dial = Some(tokio::spawn(async move {
-            let kind = to_transport(disc.channel);
-            match dial_sas(disc.addr, kind, ctx, sas_tx.clone()).await {
-                Ok((link, id)) => {
-                    seen.remember(disc.addr.ip(), link.peer_static);
-                    let _ = link_tx.send((link, LinkOrigin::Sas(id), Some(local_ip)));
-                }
-                Err(_) => { let _ = sas_tx.send(SasPrompt::Unreachable { dial }); }
-            }
-        }));
-    }
+    pub(crate) fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }
 
     pub(crate) fn on_sas_prompt(&mut self, prompt: SasPrompt) {
         match prompt {
@@ -150,7 +129,7 @@ impl RuntimeActor {
         self.on_link_from(link, origin, None).await;
     }
 
-    pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<std::net::IpAddr>) {
+    pub(crate) async fn on_link_from(&mut self, link: SecureLink, origin: LinkOrigin, local_ip: Option<IpAddr>) {
         let (peer_key, peer_name, channel) = (link.peer_static, link.peer.name.clone(), from_transport(link.reader.kind));
         let peer_aes = link.peer.caps & lintel_proto::message::caps::AES_HW != 0;
         match origin {
