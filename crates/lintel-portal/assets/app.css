@@ -41,6 +41,8 @@ footer { padding: 0 16px 16px; }
 #drop:hover { background: #a5ffe1; } #drop:active { transform: scale(.97); }
 #drop input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 [data-state=busy] #drop { background: var(--well); color: var(--dim); box-shadow: inset 0 0 0 1px var(--quiet); pointer-events: none; }
+#code { display: block; width: 100%; max-width: 320px; margin: 0 auto; padding: 10px 0; border: 1px solid var(--edge); border-radius: 16px; background: var(--well); color: #fff; font: 500 34px/1.3 system-ui, "Segoe UI", sans-serif; letter-spacing: .28em; text-indent: .28em; text-align: center; font-variant-numeric: tabular-nums; }
+#code::placeholder { color: var(--quiet); } #code:disabled { opacity: .5; }
 h2 { margin: 24px 0 8px; font-size: 18px; }
 #files { list-style: none; margin: 0; padding: 0; }
 #files a { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 12px 0; border-top: 1px solid var(--line); color: #fff; text-decoration: none; }

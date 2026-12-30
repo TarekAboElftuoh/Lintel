@@ -1,5 +1,7 @@
 //! Explicitly offered files, addressed by random ID, never by path.
 
+mod offers;
+
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -10,8 +12,7 @@ use hyper::body::{Body, Frame, SizeHint};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
-use crate::PortalError;
-use crate::auth::{hex, random_secret};
+pub(crate) use offers::Offers;
 
 const READ_SIZE: u64 = 64 * 1024;
 /// A reader this slow loses the download.
@@ -21,7 +22,7 @@ pub(crate) struct Offer {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) size: u64,
-    path: PathBuf,
+    pub(super) path: PathBuf,
 }
 
 fn is_regular(meta: &std::fs::Metadata) -> bool {
@@ -36,7 +37,7 @@ fn is_regular(meta: &std::fs::Metadata) -> bool {
     meta.file_type().is_file() && !meta.file_type().is_symlink()
 }
 
-fn regular_file(path: &Path) -> Option<u64> {
+pub(super) fn regular_file(path: &Path) -> Option<u64> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     is_regular(&meta).then_some(meta.len())
 }
@@ -59,27 +60,6 @@ async fn open_regular(path: &Path) -> Option<(tokio::fs::File, u64)> {
     let file = options.open(path).await.ok()?;
     let meta = file.metadata().await.ok()?;
     is_regular(&meta).then_some((file, meta.len()))
-}
-
-pub(crate) fn offers(paths: Vec<PathBuf>) -> Result<Vec<Offer>, PortalError> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let size = regular_file(&path).ok_or(PortalError::BadOffer)?;
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .ok_or(PortalError::BadOffer)?
-                .to_owned();
-            let id = hex(random_secret()?.expose())[..32].to_owned();
-            Ok(Offer {
-                id,
-                name,
-                size,
-                path,
-            })
-        })
-        .collect()
 }
 
 /// Response body: a buffer, or a file streamed two blocks at a time.

@@ -44,7 +44,7 @@ async fn plaintext_gets_no_http_answer() {
 #[tokio::test]
 async fn assets_are_hardened_and_self_contained() {
     let h = harness(true);
-    for path in ["/", "/app.js", "/app.css"] {
+    for path in ["/", "/app.js", "/light.js", "/app.css"] {
         let reply = h.send("GET", path, &[], b"").await;
         assert_eq!(reply.status, 200);
         assert_hardened(&reply);

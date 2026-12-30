@@ -95,8 +95,9 @@ async fn p1_3_no_placeholder_and_abort_never_deletes_user_dest() {
     assert!(!dest.exists());
     // Local user writes `keep.txt` while the upload is paused.
     std::fs::write(&dest, b"user-data").unwrap();
-    // Finalizing must fail with 409 and preserve `user-data`.
-    assert_eq!(h.upload(&cookie, "keep.txt", 3, 6, b"def").await.status, 409);
+    // Finalizing takes the next free name and preserves `user-data`.
+    assert_eq!(h.upload(&cookie, "keep.txt", 3, 6, b"def").await.status, 201);
+    assert_eq!(std::fs::read(h.scratch.inbox().join("keep (2).txt")).unwrap(), b"abcdef");
     assert_eq!(std::fs::read(&dest).unwrap(), b"user-data");
     // Starting another upload (which drops any partial) must also preserve `user-data`.
     assert_eq!(h.upload(&cookie, "other.txt", 0, 2, b"ok").await.status, 201);

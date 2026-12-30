@@ -1,21 +1,26 @@
 //! The whole capability surface of the portal.
 
+mod sign_in;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 
 use crate::auth::{Approval, ApprovalGate, Auth, Refused};
-use crate::download::{Offer, PortalBody};
-use crate::headers::{self, COOKIE_NAME, percent_encode, single};
-use crate::upload::{CHUNK_DEADLINE, Inbox, MAX_CHUNK, READ_TIMEOUT, UploadError};
+use crate::download::{Offer, Offers, PortalBody};
+use crate::headers::{self, percent_encode, single};
+use crate::upload::{CHUNK_DEADLINE, Inbox, MAX_CHUNK, UploadError};
+use sign_in::{approved, authenticate};
 
+/// Changes whenever the PC offers other files; the page then asks for the list.
+const OFFERS_HEADER: &str = "x-lintel-offers";
 const INDEX: &str = include_str!("../assets/index.html");
 const SCRIPT: &str = include_str!("../assets/app.js");
+const LIGHT: &str = include_str!("../assets/light.js");
 const STYLE: &str = include_str!("../assets/app.css");
 
 pub(crate) struct Context {
@@ -25,7 +30,7 @@ pub(crate) struct Context {
     pub(crate) gate: Arc<dyn ApprovalGate>,
     pub(crate) approval_timeout: Duration,
     pub(crate) inbox: Inbox,
-    pub(crate) offers: Vec<Offer>,
+    pub(crate) offers: Offers,
 }
 
 type Reply = Response<PortalBody>;
@@ -87,19 +92,25 @@ async fn route(context: Arc<Context>, peer: SocketAddr, request: Request<Incomin
     match (request.method(), path.as_str()) {
         (&Method::GET, "/") => asset("text/html; charset=utf-8", INDEX),
         (&Method::GET, "/app.js") => asset("text/javascript; charset=utf-8", SCRIPT),
+        (&Method::GET, "/light.js") => asset("text/javascript; charset=utf-8", LIGHT),
         (&Method::GET, "/app.css") => asset("text/css; charset=utf-8", STYLE),
         (&Method::POST, "/api/auth") => authenticate(context, peer, request).await,
         (&Method::GET, "/api/status") => {
             let cookie = headers::session_cookie(request.headers());
             match context.auth.check(peer, cookie, Instant::now(), false) {
                 Ok(Approval::Pending) => text(StatusCode::OK, "pending"),
-                Ok(Approval::Approved) => text(StatusCode::OK, "approved"),
+                Ok(Approval::Approved) => {
+                    let mut response = text(StatusCode::OK, "approved");
+                    let turn = HeaderValue::from(context.offers.turn());
+                    response.headers_mut().insert(OFFERS_HEADER, turn);
+                    response
+                }
                 Ok(Approval::Denied) => text(StatusCode::OK, "denied"),
                 Err(refusal) => refused(refusal),
             }
         }
         (&Method::GET, "/api/files") => match approved(&context, peer, &request) {
-            Ok(()) => list(&context.offers),
+            Ok(()) => list(&context.offers.now()),
             Err(response) => response,
         },
         (&Method::GET, _) if path.starts_with("/api/files/") => {
@@ -116,61 +127,6 @@ async fn route(context: Arc<Context>, peer: SocketAddr, request: Request<Incomin
     }
 }
 
-/// Nothing below `/api/files` or `/api/upload` runs without the PC's yes.
-#[allow(clippy::result_large_err)]
-fn approved(context: &Context, peer: SocketAddr, request: &Request<Incoming>) -> Result<(), Reply> {
-    let cookie = headers::session_cookie(request.headers());
-    match context.auth.check(peer, cookie, Instant::now(), true) {
-        Ok(Approval::Approved) => Ok(()),
-        Ok(_) => Err(text(StatusCode::FORBIDDEN, "not approved")),
-        Err(refusal) => Err(refused(refusal)),
-    }
-}
-
-async fn authenticate(
-    context: Arc<Context>,
-    peer: SocketAddr,
-    request: Request<Incoming>,
-) -> Reply {
-    let body = Limited::new(request.into_body(), 64).collect();
-    let Ok(Ok(body)) = tokio::time::timeout(READ_TIMEOUT, body).await else {
-        return text(StatusCode::BAD_REQUEST, "bad body");
-    };
-    let token = zeroize::Zeroizing::new(body.to_bytes().to_vec());
-    let cookie = match context.auth.exchange(peer, &token, Instant::now()) {
-        Ok(cookie) => cookie,
-        Err(refusal) => return refused(refusal),
-    };
-    let parts = [
-        COOKIE_NAME,
-        "=",
-        cookie.as_str(),
-        "; Secure; HttpOnly; SameSite=Strict; Path=/",
-    ];
-    let length = parts.iter().map(|p| p.len()).sum();
-    let mut value = zeroize::Zeroizing::new(String::with_capacity(length));
-    parts.iter().for_each(|p| value.push_str(p));
-    let Ok(mut value) = HeaderValue::from_str(&value) else {
-        return text(StatusCode::INTERNAL_SERVER_ERROR, "error");
-    };
-    value.set_sensitive(true);
-    ask_owner(context, peer);
-    let mut response = text(StatusCode::OK, "pending");
-    response.headers_mut().insert(header::SET_COOKIE, value);
-    response
-}
-
-/// Asks in the background; silence, failure or a late answer all deny.
-fn ask_owner(context: Arc<Context>, peer: SocketAddr) {
-    let gate = Arc::clone(&context.gate);
-    let question = tokio::task::spawn_blocking(move || gate.allow_browser(peer.ip()));
-    tokio::spawn(async move {
-        let answer = tokio::time::timeout(context.approval_timeout, question).await;
-        let allowed = matches!(answer, Ok(Ok(true)));
-        context.auth.decide(allowed, Instant::now());
-    });
-}
-
 /// One `id size percent-encoded-name` line per offered file.
 fn list(offers: &[Offer]) -> Reply {
     let lines: String = offers
@@ -181,7 +137,8 @@ fn list(offers: &[Offer]) -> Reply {
 }
 
 async fn download(context: Arc<Context>, id: &str) -> Reply {
-    let Some(offer) = context.offers.iter().find(|o| o.id == id) else {
+    let offers = context.offers.now();
+    let Some(offer) = offers.iter().find(|o| o.id == id) else {
         return text(StatusCode::NOT_FOUND, "not found");
     };
     let session = Arc::clone(&context);
@@ -237,9 +194,7 @@ async fn upload(context: &Context, request: Request<Incoming>) -> Reply {
             let status = match error {
                 UploadError::BadName => StatusCode::BAD_REQUEST,
                 UploadError::Expired => StatusCode::UNAUTHORIZED,
-                UploadError::Exists | UploadError::Busy | UploadError::Sequence => {
-                    StatusCode::CONFLICT
-                }
+                UploadError::Busy | UploadError::Sequence => StatusCode::CONFLICT,
                 UploadError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
                 UploadError::Failed => StatusCode::INTERNAL_SERVER_ERROR,
             };

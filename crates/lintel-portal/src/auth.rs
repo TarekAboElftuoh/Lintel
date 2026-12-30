@@ -1,15 +1,17 @@
 //! Single-use token, one session cookie, and the PC-side approval state.
 
+mod secrets;
+
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lintel_crypto::{Backoff, SourceKey};
 use lintel_proto::Secret;
-use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
-use crate::PortalError;
+use secrets::unhex;
+pub(crate) use secrets::{hex, random_code, random_secret};
 
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 pub(crate) const HARD_CAP: Duration = Duration::from_secs(2 * 60 * 60);
@@ -50,8 +52,15 @@ impl Session {
     }
 }
 
+/// Wrong codes from anywhere before the short code is worth nothing: a hundred
+/// addresses guessing together still have one chance in a hundred thousand.
+const MAX_WRONG_CODES: u32 = 10;
+
 struct State {
     token: Option<Secret<32>>,
+    /// Six digits for a device without a camera. It ends together with the token.
+    code: Option<Secret<6>>,
+    wrong_codes: u32,
     minted: Instant,
     session: Option<Session>,
     backoff: Backoff<SourceKey>,
@@ -59,43 +68,17 @@ struct State {
 
 pub(crate) struct Auth(Mutex<State>);
 
-pub(crate) fn random_secret() -> Result<Secret<32>, PortalError> {
-    Secret::try_init(|bytes| {
-        SystemRandom::new()
-            .fill(bytes)
-            .map_err(|_| PortalError::Random)
-    })
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> Zeroizing<String> {
-    let mut out = Zeroizing::new(String::with_capacity(bytes.len() * 2));
-    for byte in bytes {
-        for nibble in [byte >> 4, byte & 0x0f] {
-            out.push(char::from_digit(u32::from(nibble), 16).unwrap_or('0'));
-        }
-    }
-    out
-}
-
-fn unhex(text: &[u8]) -> Option<Secret<32>> {
-    if text.len() != 64 {
-        return None;
-    }
-    Secret::try_init(|out| {
-        for (slot, pair) in out.iter_mut().zip(text.as_chunks::<2>().0) {
-            let high = char::from(pair[0]).to_digit(16).ok_or(())?;
-            let low = char::from(pair[1]).to_digit(16).ok_or(())?;
-            *slot = u8::try_from(high << 4 | low).map_err(|_| ())?;
-        }
-        Ok::<(), ()>(())
-    })
-    .ok()
-}
-
 impl Auth {
+    #[cfg(test)]
     pub(crate) fn new(token: Secret<32>, now: Instant) -> Self {
+        Self::with_code(token, None, now)
+    }
+
+    pub(crate) fn with_code(token: Secret<32>, code: Option<Secret<6>>, now: Instant) -> Self {
         Self(Mutex::new(State {
             token: Some(token),
+            code,
+            wrong_codes: 0,
             minted: now,
             session: None,
             backoff: Backoff::default(),
@@ -118,18 +101,31 @@ impl Auth {
         state.backoff.check(&key, now).map_err(Refused::Backoff)?;
         if now.saturating_duration_since(state.minted) >= IDLE_TIMEOUT {
             state.token = None;
+            state.code = None;
         }
-        let matches = match (unhex(offered), &state.token) {
-            (Some(offered), Some(token)) => token.ct_eq_bool(&offered),
+        let short: Option<&[u8; 6]> = offered.try_into().ok();
+        let matches = match (short, unhex(offered)) {
+            (Some(digits), _) => state.code.as_ref().is_some_and(|code| {
+                let mut digits = *digits;
+                code.ct_eq_bool(&Secret::take_from(&mut digits))
+            }),
+            (_, Some(offered)) => state.token.as_ref().is_some_and(|token| token.ct_eq_bool(&offered)),
             _ => false,
         };
         if !matches {
+            if short.is_some() {
+                state.wrong_codes += 1;
+                if state.wrong_codes >= MAX_WRONG_CODES {
+                    state.code = None;
+                }
+            }
             state.backoff.record_failure(key, now);
             return Err(Refused::Unauthorized);
         }
         let cookie = random_secret().map_err(|_| Refused::Unauthorized)?;
         let value = hex(cookie.expose());
         state.token = None;
+        state.code = None;
         state.backoff.record_success(&key);
         state.session = Some(Session {
             cookie,
@@ -221,10 +217,18 @@ impl Auth {
         (session.approval == Approval::Approved && !session.expired(now)).then_some(session.ip)
     }
 
-    /// Wipes the token and the session.
+    /// A browser can still sign in, or is signed in.
+    pub(crate) fn is_open(&self, now: Instant) -> bool {
+        let state = self.lock();
+        let unused = state.token.is_some() && now.saturating_duration_since(state.minted) < IDLE_TIMEOUT;
+        unused || state.session.as_ref().is_some_and(|s| !s.expired(now) && s.approval != Approval::Denied)
+    }
+
+    /// Wipes the token, the code and the session.
     pub(crate) fn close(&self) {
         let mut state = self.lock();
         state.token = None;
+        state.code = None;
         state.session = None;
     }
 }

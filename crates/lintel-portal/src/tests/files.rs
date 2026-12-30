@@ -21,8 +21,10 @@ async fn chunked_upload_lands_intact_and_never_overwrites() {
     assert_eq!(h.scratch.listing(), ["a b.txt"]);
     let path = h.scratch.inbox().join("a b.txt");
     assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
-    assert_eq!(h.upload(&c, "a%20b.txt", 0, 1, b"z").await.status, 409);
+    assert_eq!(h.upload(&c, "a%20b.txt", 0, 1, b"z").await.status, 201);
     assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
+    assert_eq!(std::fs::read(h.scratch.inbox().join("a b (2).txt")).unwrap(), b"z");
+    assert_eq!(h.portal.received(), 2);
     assert_eq!(h.upload(&c, "empty", 0, 0, b"").await.status, 201);
 }
 

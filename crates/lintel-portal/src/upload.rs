@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
 use http_body_util::BodyExt;
@@ -11,9 +12,9 @@ use tokio::fs::{File, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
-use crate::PortalError;
 use crate::auth::{hex, random_secret};
 use crate::headers::percent_decode;
+use crate::landing::{is_real_dir, land};
 
 /// Most bytes one request may carry.
 pub(crate) const MAX_CHUNK: u64 = 8 * 1024 * 1024;
@@ -25,7 +26,6 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UploadError {
     BadName,
-    Exists,
     Busy,
     Sequence,
     TooLarge,
@@ -33,39 +33,14 @@ pub(crate) enum UploadError {
     Failed,
 }
 
-fn is_real_dir(meta: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return false;
-        }
-    }
-    meta.file_type().is_dir() && !meta.file_type().is_symlink()
-}
-
-/// Ensures `dir` is an existing non-symlink, non-reparse directory.
-pub(crate) fn verify_inbox_dir(dir: &Path) -> Result<(), PortalError> {
-    let meta = std::fs::symlink_metadata(dir)?;
-    if !is_real_dir(&meta) {
-        return Err(PortalError::Io(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "inbox must be a regular directory",
-        )));
-    }
-    Ok(())
-}
-
 /// An unfinished file. Dropping it removes only the `.part` staging file,
-/// never touching `dest`.
+/// never what has landed.
 struct Partial {
     name: String,
     total: u64,
     written: u64,
     file: Option<File>,
     part: PathBuf,
-    dest: PathBuf,
     done: bool,
 }
 
@@ -90,15 +65,14 @@ pub(crate) struct Inbox {
     max_bytes: u64,
     max_files: u32,
     state: Mutex<State>,
+    /// `State::files`, for whoever only wants to show it.
+    pub(crate) landed: AtomicU32,
 }
 
 async fn create_new(path: &Path) -> Result<File, UploadError> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
-    options.open(path).await.map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => UploadError::Exists,
-        _ => UploadError::Failed,
-    })
+    options.open(path).await.map_err(|_| UploadError::Failed)
 }
 
 #[cfg(windows)]
@@ -130,6 +104,7 @@ impl Inbox {
             max_bytes,
             max_files,
             state: Mutex::default(),
+            landed: AtomicU32::new(0),
         }
     }
 
@@ -145,10 +120,6 @@ impl Inbox {
         if path.components().count() != 1 {
             return Err(UploadError::BadName);
         }
-        let dest = self.dir.join(path.as_str());
-        if tokio::fs::symlink_metadata(&dest).await.is_ok() {
-            return Err(UploadError::Exists);
-        }
         let tag = random_secret().map_err(|_| UploadError::Failed)?;
         let part = self
             .dir
@@ -160,7 +131,6 @@ impl Inbox {
             written: 0,
             file: Some(file),
             part,
-            dest,
             done: false,
         })
     }
@@ -231,15 +201,12 @@ impl Inbox {
         drop(file);
         #[cfg(windows)]
         mark_of_the_web(&partial.part).await?;
-        tokio::fs::hard_link(&partial.part, &partial.dest)
+        land(&partial.part, &self.dir, &partial.name)
             .await
-            .map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => UploadError::Exists,
-                _ => UploadError::Failed,
-            })?;
-        let _ = tokio::fs::remove_file(&partial.part).await;
+            .map_err(|_| UploadError::Failed)?;
         partial.done = true;
         state.files += 1;
+        self.landed.store(state.files, Relaxed);
         Ok(true)
     }
 }
