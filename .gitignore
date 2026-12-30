@@ -17,10 +17,12 @@ local.properties
 *.jks
 captures/
 
-# Web / Node
+# Web / Node / Cloudflare
 node_modules/
 dist/
 .vite/
+.wrangler/
+worker/.dev.vars
 
 # Environment & Secrets
 .env
