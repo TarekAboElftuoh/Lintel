@@ -137,6 +137,11 @@ fn files_and_clipboard_cross_a_tcp_link() {
     transfer_a_file(&pair);
     assert!(session::command(pair.a, &command(11, b"\x01copied")));
     assert_eq!(wait_for(pair.b, 12), b"\x01copied");
+    // A screenshot as a phone makes them, through the same door as Kotlin's.
+    let mut shot = b"\x02\x89PNG\r\n\x1a\n".to_vec();
+    shot.extend((0..5u32 << 20).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8));
+    assert!(session::command(pair.a, &command(11, &shot)));
+    assert!(wait_for(pair.b, 12) == shot);
 }
 
 #[test]

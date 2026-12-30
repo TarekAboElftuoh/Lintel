@@ -21,9 +21,9 @@ mod imp {
     use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
     use super::{Registration, register_hwnd, window_hwnd};
-    use crate::drop::{Run, handle};
+    use crate::drop::{Run, handle, takes_drops};
     use crate::scene::SharedScene;
-    use crate::{AppState, MainWindow, Sheet};
+    use crate::{AppState, MainWindow};
 
     /// Owns the registration and polling timer; revokes before the HWND dies.
     pub struct Guard {
@@ -81,7 +81,7 @@ mod imp {
                     move || {
                         ui_accept
                             .upgrade()
-                            .is_some_and(|u| u.global::<AppState>().get_sheet() == Sheet::None)
+                            .is_some_and(|u| takes_drops(u.global::<AppState>().get_sheet()))
                     },
                     move |event| handle(&ui_ev, &scene_ev, &run_ev, event),
                 ) {

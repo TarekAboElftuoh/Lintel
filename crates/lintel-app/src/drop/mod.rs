@@ -75,6 +75,11 @@ pub fn target_at(ui: &MainWindow, scene: &SharedScene, x: f32, y: f32) -> Target
     }
 }
 
+/// The stage takes drops, and so does the sheet for browsers, which offers them.
+pub fn takes_drops(sheet: Sheet) -> bool {
+    matches!(sheet, Sheet::None | Sheet::Portal)
+}
+
 /// Only a drop does anything. Dragging over the window changes nothing on
 /// screen: the system's own drag cursor already says that files are welcome.
 pub fn handle(ui: &slint::Weak<MainWindow>, scene: &SharedScene, run: &Run, event: DropEvent) {
@@ -86,7 +91,10 @@ pub fn handle(ui: &slint::Weak<MainWindow>, scene: &SharedScene, run: &Run, even
 /// Routes a payload to a target resolved at the moment of the drop.
 pub fn deliver(ui: &MainWindow, run: &Run, target: TargetKind, payload: Payload) {
     let app = ui.global::<AppState>();
-    match route_drop(app.get_sheet() != Sheet::None, target, payload) {
+    let sheet = app.get_sheet();
+    // A device behind the sheet cannot be aimed at.
+    let target = if sheet == Sheet::None { target } else { TargetKind::Tray };
+    match route_drop(!takes_drops(sheet), target, payload) {
         DropAction::Refused => {}
         DropAction::SendTo { peer_key, payload } => {
             app.set_selected_id(DeviceId::Paired(peer_key).encode().into());

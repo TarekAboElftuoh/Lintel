@@ -74,7 +74,10 @@ class EngineController private constructor(val context: Context) {
     private val service = ServiceBinding(context, ::shouldDiscover)
     val bluetooth = BluetoothLinks(context, ::nextRequest, { paired?.native }, { (pairing ?: paired)?.native })
     private val ticker = Ticker(this)
+    private var lastPeer: String? = null
+    private val laneProbe = LaneProbe()
 
+    // Opens the last device and starts to listen: every property has to be above it.
     init {
         loadStore()
         loadReceiveSettings()
@@ -127,9 +130,6 @@ class EngineController private constructor(val context: Context) {
     /** The user asked for a link that outlives the screen. */
     private val stays: Boolean
         get() = paired != null && ui.receiveSettings.run { background || clipboard }
-
-    private var lastPeer: String? = null
-    private val laneProbe = LaneProbe()
 
     /** Interfaces or lanes changed: listen for beacons a while, also during a transfer. */
     internal fun probe() {
