@@ -21,6 +21,7 @@ lintel-proto = { path = "../lintel-proto" }
 lintel-crypto = { path = "../lintel-crypto" }
 lintel-core = { path = "../lintel-core" }
 lintel-portal = { path = "../lintel-portal" }
+lintel-webrtc = { path = "../lintel-webrtc" }
 lintel-update = { path = "../lintel-update" }
 # Unpacks the Portable zip of an update; the PNG decoder brings it anyway.
 miniz_oxide = "0.9"

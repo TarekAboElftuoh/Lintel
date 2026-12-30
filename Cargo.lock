@@ -3119,6 +3119,7 @@ dependencies = [
  "lintel-portal",
  "lintel-proto",
  "lintel-update",
+ "lintel-webrtc",
  "miniz_oxide 0.9.1",
  "png",
  "raw-window-handle",

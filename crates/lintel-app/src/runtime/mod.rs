@@ -41,6 +41,7 @@ pub mod shell;
 pub mod startup;
 pub mod store;
 pub(crate) mod usb;
+pub mod web_peer;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

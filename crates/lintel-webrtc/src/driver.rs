@@ -151,10 +151,10 @@ async fn run_loop(
         let can_read_app = open_id.is_some() && pending_out.len() < 32;
         tokio::select! {
             res = peer.socket.recv_from(&mut udp_buf) => {
-                if let Ok((n, src)) = res {
-                    if let Ok(rx) = Receive::new(Protocol::Udp, src, peer.local_addr, &udp_buf[..n]) {
-                        let _ = peer.rtc.handle_input(Input::Receive(Instant::now(), rx));
-                    }
+                if let Ok((n, src)) = res
+                    && let Ok(rx) = Receive::new(Protocol::Udp, src, peer.local_addr, &udp_buf[..n])
+                {
+                    let _ = peer.rtc.handle_input(Input::Receive(Instant::now(), rx));
                 }
             }
             res = app_rx.read(&mut app_buf), if can_read_app => {
