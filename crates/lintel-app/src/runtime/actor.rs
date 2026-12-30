@@ -17,6 +17,7 @@ use crate::Sheet;
 use crate::port::{Alert, Channel, Command, DeviceId, LiveView, UiModel};
 pub(crate) use crate::runtime::actor_parts::{Inbound, PeerHandle, PendingOffer, SasSession, TraySource};
 use crate::runtime::bluetooth;
+use crate::runtime::own_net::OwnNet;
 use crate::runtime::clip_sync::HeldClip;
 use crate::runtime::clipboard::ClipboardBridge;
 use crate::runtime::discovery::DiscoveredPeer;
@@ -77,6 +78,10 @@ pub struct RuntimeActor {
     pub(crate) sized_tx: mpsc::UnboundedSender<(PathBuf, u64)>,
     /// Paired peers that are not on Bluetooth, for the RFCOMM dialer.
     pub(crate) bt_wanted: watch::Sender<bluetooth::Wanted>,
+    /// The network that the code on screen promises.
+    pub(crate) own_net: Option<OwnNet>,
+    /// It was asked for, and this PC has no Wi-Fi.
+    pub(crate) no_wifi: bool,
     /// Lanes through `adb`. `None` until the runtime runs.
     pub(crate) cable: Option<Cable>,
     /// Peers whose cable lane needs new keys.
@@ -128,7 +133,7 @@ impl RuntimeActor {
             qr_expires: None, sas: None, sas_dial: None, dial_seq: 0, offers: VecDeque::new(), portal,
             active_sheet: Sheet::None, sheet_request: None, sheet_seq: 0, save_failed: false,
             model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx, dialed_tx,
-            bt_wanted: watch::channel(Default::default()).0, cable: None, cable_due: HashSet::new(),
+            bt_wanted: watch::channel(Default::default()).0, own_net: None, no_wifi: false, cable: None, cable_due: HashSet::new(),
         };
         (actor, Inbound { core, link, sas, clip, sized, dialed })
     }

@@ -146,6 +146,7 @@ internal fun EngineController.dialLanes() {
 
 internal fun EngineController.onNearby(peers: List<Nearby>) {
     nearby = peers
+    lookForPc()
     refreshPeers()
     dialLanes()
 }

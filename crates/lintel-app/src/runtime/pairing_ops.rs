@@ -12,6 +12,7 @@ use crate::drop::data::expand_paths;
 use crate::port::{Channel, DeviceId, PortEvent, State};
 use crate::runtime::actor::{PeerHandle, RuntimeActor, SasSession, TraySource};
 use crate::runtime::net_if::pick_portal_ip;
+use crate::runtime::own_net::{OwnNet, is_group};
 use crate::runtime::pairing::{LinkOrigin, from_transport};
 use crate::runtime::sas::SasPrompt;
 
@@ -24,6 +25,7 @@ impl RuntimeActor {
         if std::mem::replace(&mut self.active_sheet, sheet) == sheet {
             return;
         }
+        if sheet != Sheet::Connect { self.own_network(false); }
         match sheet {
             Sheet::Connect => {
                 self.drop_attempt();
@@ -79,6 +81,16 @@ impl RuntimeActor {
         self.qr_payload = None;
         self.rebuild_qr();
         self.qr_expires = Some(now + QR_TTL);
+    }
+
+    /// Another way of connecting was chosen, or the sheet is gone. A network that
+    /// is in use stays until the phone closes it.
+    pub(crate) fn own_network(&mut self, on: bool) {
+        let in_use = self.ifaces.iter().any(|i| is_group(i.ip));
+        if !on && self.own_net.is_some() && !in_use { self.own_net = None; }
+        if on && !in_use { self.own_net = OwnNet::open(); }
+        self.no_wifi = on && !in_use && self.own_net.is_none();
+        if self.active_sheet == Sheet::Connect { self.rebuild_qr(); }
     }
 
     pub(crate) fn sas_pending(&self) -> bool { self.sas.as_ref().is_some_and(|s| s.phase < 2) }

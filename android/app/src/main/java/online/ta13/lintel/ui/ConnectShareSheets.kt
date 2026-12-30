@@ -1,5 +1,7 @@
 package online.ta13.lintel.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import online.ta13.lintel.net.OwnNetwork
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelFonts
 import online.ta13.lintel.ui.theme.LintelFormat
@@ -75,9 +78,12 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
             "connect.usb" -> if (cable == Cable.Idle) {
                 PrimaryButton(LintelStrings.get(lang, "connect.usb.open"), true, { openTethering(context) })
             }
-            "connect.norouter" -> Row(horizontalArrangement = Arrangement.spacedBy(LintelSpace.S)) {
-                SecondaryButton(LintelStrings.get(lang, "connect.norouter.open")) { openTethering(context) }
-                PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, actions::scanQr)
+            "connect.norouter" -> {
+                // Asked where it is needed. A no still scans: the code has addresses too.
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { actions.scanQr() }
+                PrimaryButton(LintelStrings.get(lang, "qr.scan"), true, {
+                    if (OwnNetwork.permitted(context)) actions.scanQr() else ask.launch(OwnNetwork.PERMISSION)
+                })
             }
             "connect.nearby", "connect.code" -> (if (way.key == "connect.nearby") stagePeers(ui) + unpairedPeers(ui) else unpairedPeers(ui)).forEach { peer ->
                 SecondaryButton(

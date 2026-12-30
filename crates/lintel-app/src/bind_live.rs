@@ -151,6 +151,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     app.set_folder(ltr(&middle_ellipsis(&live.prefs.folder, 46)).into());
     app.set_folder_custom(live.prefs.custom_folder);
     app.set_cable(live.cable);
+    app.set_no_wifi(live.no_wifi);
     app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
     app.set_portal_link(ltr(&live.portal.url).into());

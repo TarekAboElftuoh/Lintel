@@ -52,6 +52,7 @@ class EngineController private constructor(val context: Context) {
     internal var outgoing: Outgoing? = null
     internal var incoming: Incoming? = null
     internal val pairState = PairState()
+    internal val ownNetwork = online.ta13.lintel.net.OwnNetwork(context) { links.has(3) }
     internal var pendingPolicy: ConflictPolicy? = null
     internal var pendingPicker: Boolean = false
     /** Latest event 7, published by the tick. */

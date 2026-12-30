@@ -15,6 +15,7 @@ use lintel_proto::{Pattern, Preface, TransportChannel};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Semaphore, mpsc};
 
+use crate::runtime::own_net::Ticket;
 use crate::port::Channel;
 use crate::runtime::net_if::LocalInterface;
 use crate::runtime::prefixed::PrefixedStream;
@@ -39,18 +40,27 @@ pub fn from_transport(c: TransportChannel) -> Channel {
 }
 
 /// Encodes protocol §3 QR payload (raw bytes for QR Byte Mode).
-pub fn build_qr_payload(
+pub(crate) fn build_qr_payload(
     pc_static: &[u8; 32],
     psk: &Secret<32>,
     ifaces: &[LocalInterface],
     port: u16,
+    own: Option<&Ticket>,
 ) -> Option<Vec<u8>> {
-    let addrs: Vec<IpAddr> = ifaces
+    let mut addrs: Vec<IpAddr> = ifaces
         .iter()
         .map(|i| i.ip)
         .filter(|ip| !ip.is_loopback())
         .take(16)
         .collect();
+    if own.is_some() {
+        // The phone finds this PC on its own network. The code needs an address
+        // all the same: with none, the phone's own, where nobody answers.
+        addrs.retain(IpAddr::is_ipv4);
+        addrs.truncate(2);
+        if addrs.is_empty() { addrs.push(IpAddr::from([192, 168, 49, 1])); }
+    }
+    let port = if own.is_some() { port.max(1) } else { port };
     if addrs.is_empty() || port == 0 {
         return None;
     }
@@ -73,8 +83,10 @@ pub fn build_qr_payload(
         }
         out.extend_from_slice(&port.to_be_bytes());
     }
-    out.push(0); // ssid_len
-    out.push(0); // pass_len
+    for part in own.map_or(["", ""], |t| [&t.ssid, &t.passphrase]) {
+        out.push(part.len() as u8);
+        out.extend_from_slice(part.as_bytes());
+    }
     Some(out)
 }
 

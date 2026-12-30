@@ -58,6 +58,7 @@ class ZxingQrDecoderTest {
         assertArrayEquals(raw, decoded)
 
         val parsed = QrPayload.parse(decoded!!)
+        assertEquals("Lintel-Direct" to "0123456789abcdef", parsed!!.network)
         decoded.fill(0)
         assertNotNull("Expected valid protocol §3 payload", parsed)
         assertArrayEquals(pcStatic, parsed!!.pcStatic)

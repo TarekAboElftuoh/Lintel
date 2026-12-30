@@ -25,6 +25,7 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
     app.on_pause(send(Command::PauseToggle));
     app.on_cancel(send(Command::Abort));
     app.on_qr_new(send(Command::NewQr));
+    app.on_own_network({ let run = run.clone(); move |on| run(Command::OwnNetwork(on)) });
     app.on_peer_unpair({
         let run = run.clone();
         move |id| {

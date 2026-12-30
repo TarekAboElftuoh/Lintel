@@ -202,7 +202,7 @@ fn qr_encoder_handles_xxpsk3_payload() {
         channel: crate::port::Channel::Wifi,
         name: "Wi-Fi".into(),
     }];
-    let payload = build_qr_payload(&[0x11; 32], &psk, &ifaces, 48_000).unwrap();
+    let payload = build_qr_payload(&[0x11; 32], &psk, &ifaces, 48_000, None).unwrap();
     let (size, grid) = encode_matrix(&payload).unwrap();
     assert!(size >= 21);
     assert_eq!(grid.len(), size * size);

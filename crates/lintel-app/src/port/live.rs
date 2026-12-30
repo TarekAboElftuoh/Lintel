@@ -102,6 +102,8 @@ pub struct LiveView {
     pub tray_total_bytes: u64,
     /// A phone is on the USB cable, whether or not Lintel is open on it.
     pub cable: bool,
+    /// "No router" was chosen on a PC without Wi-Fi.
+    pub no_wifi: bool,
     pub qr_payload: Option<Vec<u8>>,
     pub qr_remaining_secs: u64,
     pub sas: Option<LiveSas>,

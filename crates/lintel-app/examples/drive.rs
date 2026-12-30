@@ -2,7 +2,7 @@
 //! `drive DATA_FOLDER`, then one command per line on standard input.
 //! `connect` `code` `close` open and close pairing, `pair [usb|wifi]` dials the
 //! first device nearby, `match`, `send PATH`, `pause`, `cancel`, `accept`,
-//! `portal`, `allow`, `clip on|off`, `folder [PATH]`, `unpair`, `show`, `quit`.
+//! `own [off]` ("No router"), `qr FILE`, `portal`, `allow`, `clip on|off`, `folder [PATH]`, `unpair`, `show`, `quit`.
 
 use std::io::BufRead;
 use std::sync::Arc;
@@ -71,7 +71,9 @@ fn main() -> std::io::Result<()> {
                 ("folder", _) => Some(Command::Folder((!rest.is_empty()).then(|| rest.into()))),
                 ("pause", _) => Some(Command::PauseToggle),
                 ("cancel", _) => Some(Command::Abort),
-                ("qr", _) => { println!("QR {:?}", view.qr_payload.as_ref().map(|q| q.len())); None }
+                ("own", _) => Some(Command::OwnNetwork(rest != "off")),
+                // The code itself goes into a file: it is a secret for two minutes.
+                ("qr", _) => { if let Some(code) = &view.qr_payload { std::fs::write(rest, code)?; } None }
                 ("show", _) => { last.clear(); None }
                 ("quit", _) => return Ok(()),
                 _ => { println!("? {text}"); None }

@@ -62,6 +62,8 @@ pub enum Command {
         allow: bool,
     },
     NewQr,
+    /// The code should also open a network of its own: "No router" is chosen.
+    OwnNetwork(bool),
     ReceiveSettings {
         trusted: bool,
         background: bool,

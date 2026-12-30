@@ -5,6 +5,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use lintel_core::net::is_local;
 use lintel_portal::is_local_bind_ip;
 
+use crate::runtime::own_net::is_group;
 use crate::port::Channel;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,7 +206,8 @@ pub fn try_enumerate_local_interfaces() -> Option<Vec<LocalInterface>> {
                 out.push(LocalInterface {
                     ip,
                     prefix: ua.OnLinkPrefixLength,
-                    channel,
+                    // A phone's own network, joined as an ordinary one.
+                    channel: if adapter.IfType == IF_TYPE_WIFI && is_group(ip) { Channel::Direct } else { channel },
                     name: name.clone(),
                 });
             }

@@ -70,6 +70,9 @@ export component ConnectSheet inherits SheetFrame {
     title: Tr.t("connect.title");
     // 0 nearby, 1 qr, 2 code, 3 usb, 4 no router, 5 browser.
     in-out property <int> mode: AppState.connect-nearby ? 0 : 1;
+    // "No router": the code then opens a network too.
+    property <bool> own: root.mode == 4;
+    changed own => { AppState.own-network(root.own); }
     property <int> found: AppState.devices.length + AppState.nearby.length;
     // Phones on the cable whose pairing screen is open.
     property <bool> wired: AppState.nearby.length > 0 && AppState.nearby[0].usb;
@@ -99,16 +102,18 @@ export component ConnectSheet inherits SheetFrame {
             alignment: center;
             spacing: 14px;
 
-            if root.mode == 1 || root.mode == 4: HorizontalLayout {
+            if root.mode == 1 || (root.own && !AppState.no-wifi): HorizontalLayout {
                 alignment: center;
                 QrPlate { source: AppState.qr-image; }
             }
             if root.mode != 1 && root.mode != 4: BigIcon { icon: root.icons[root.mode]; }
             // With a device already listed, the row itself says what to do.
-            if root.mode != 1 && root.mode != 3 && (root.mode != 0 || root.found == 0): Note { text: Tr.t("connect." + root.keys[root.mode] + ".how"); }
+            if root.mode != 1 && root.mode != 3 && (root.mode != 0 || root.found == 0): Note {
+                text: Tr.t(root.own && AppState.no-wifi ? "connect.norouter.none" : "connect." + root.keys[root.mode] + ".how");
+            }
             if root.mode == 3 && !root.wired: Note { text: AppState.cable ? Tr.t("connect.usb.found") : Tr.t("connect.usb.how"); }
 
-            if root.mode == 1 || root.mode == 4: VerticalLayout {
+            if root.mode == 1 || (root.own && !AppState.no-wifi): VerticalLayout {
                 Note { text: AppState.qr-time; }
                 HorizontalLayout {
                     alignment: center;

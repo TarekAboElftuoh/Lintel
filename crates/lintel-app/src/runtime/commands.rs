@@ -42,6 +42,7 @@ impl RuntimeActor {
             Command::SheetChanged(sheet) => self.on_sheet_changed(sheet).await,
             Command::PairWith { nearby_id } => self.pair_with(nearby_id),
             Command::NewQr => self.refresh_qr(),
+            Command::OwnNetwork(on) => self.own_network(on),
             Command::Send { peer_key } => self.start_send(peer_key).await,
             Command::PauseToggle => self.toggle_pause().await,
             Command::Abort => self.abort_active().await,

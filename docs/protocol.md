@@ -57,7 +57,7 @@ addr[4|16], port u16) | ssid_len u8 | ssid | pass_len u8 | passphrase`.
 Validate: `aes_hw in 0..=1`, `1 <= count <= 16`, `port != 0`, every IP passes §10 local-only
 (excluding loopback/multicast/broadcast/unspecified), `ssid_len in 0 | 1..=32`,
 `pass_len in 0 | 16..=63` (printable ASCII, per-session), `(ssid_len == 0) == (pass_len == 0)`,
-no trailing bytes.
+no trailing bytes. With an `ssid` the phone opens that Wi-Fi Direct group, the PC joins, beacons, is dialed.
 
 **IK (reconnect).** Msg 1 is exactly 96 B, empty payload (replayable). Responder scans peers in
 constant time, rejects an ephemeral key in that peer's last 256, and closes uniformly on error.

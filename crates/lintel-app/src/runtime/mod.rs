@@ -18,6 +18,7 @@ pub mod net_if;
 mod net_notify;
 pub(crate) mod net_watch;
 mod outgoing;
+mod own_net;
 pub mod pairing;
 mod pairing_dial;
 pub mod pairing_ops;

@@ -177,6 +177,7 @@ export global AppState {
     callback quit();
     // A phone is on the USB cable.
     in property <bool> cable;
+    in property <bool> no-wifi;
 
     // "Version 1.2.3", then what the updater has to say.
     in property <string> update-version;
@@ -197,6 +198,7 @@ export global AppState {
     callback peer-rename(string, string);
     callback peer-unpair(string);
     callback pair-with(string);
+    callback own-network(bool);
     // Unused by the stage: the fibre layer reads `MainWindow.fibre`.
     callback calm-moved(length, length, length, length);
     callback send();

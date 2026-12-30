@@ -101,6 +101,7 @@ impl RuntimeActor {
             devices, trusted, selected_device, tray, tray_total_bytes, sas, offer, prefs,
             prefs_rev: 1,
             cable: self.cable_plugged(),
+            no_wifi: self.no_wifi,
             qr_payload: self.qr_payload.clone(),
             qr_remaining_secs: self.qr_expires.map(|d| d.saturating_duration_since(now).as_secs()).unwrap_or(0),
             portal: LivePortal {
