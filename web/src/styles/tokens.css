@@ -1,0 +1,58 @@
+/* Mirrors C:\Lintel\design\tokens.json (v2.1.0). */
+:root {
+  color-scheme: dark;
+  --canvas: #000000;
+  --well: #050a0a;
+  --main: #7fffd4;
+  --main-hover: #a5ffe1;
+  --on-main: #02110f;
+  --text: #ffffff;
+  --text-dim: #94b8b2;
+  --unlit: #6b8587;
+  --edge: #4a6468;
+  --edge-quiet: #204036;
+  --hairline: #1c2b2d;
+  --pick: #04100e;
+  --track: #17262a;
+  --knob: #a3b6b4;
+  --aim: #0b2420;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+
+  --stone-obsidian: #030607;
+  --stone-day: #a3b6b4;
+  --stone-shade: #5f7175;
+  --stone-light: #7fffd4;
+
+  --radius-control: 12px;
+  --radius-chip: 10px;
+  --radius-sheet: 18px;
+
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 12px;
+  --space-l: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+  --space-huge: 56px;
+
+  --target: 44px;
+  --primary-h: 44px;
+  --edge-w: 1px;
+  --focus-w: 2px;
+  --focus-offset: 3px;
+  --node: 44px;
+  --bar: 44px;
+  --dock-max: 760px;
+
+  --font-ui: "Cairo", system-ui, sans-serif;
+  --font-numeric: "Archivo", system-ui, sans-serif;
+
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --press-ms: 140ms;
+  --sheet-ms: 190ms;
+  --fade-ms: 220ms;
+  --emerge-ms: 620ms;
+  --aim-ms: 180ms;
+}

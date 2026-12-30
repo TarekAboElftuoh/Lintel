@@ -1,0 +1,217 @@
+<script lang="ts">
+  import { store } from '../state/app.svelte';
+  import { fill, tr } from '../i18n/strings';
+  import { ellipsizeMiddle, formatBytes, formatSpeed, own } from '../i18n/bidi';
+  import { cssInk } from '../fibre/tone';
+  import Icon from './Icon.svelte';
+  import ArmButton from './ArmButton.svelte';
+
+  let {
+    onPick,
+    onSend,
+    onPause,
+    onCancel,
+    onReset,
+  }: {
+    onPick: () => void;
+    onSend: () => void;
+    onPause: () => void;
+    onCancel: () => void;
+    onReset: () => void;
+  } = $props();
+
+  let ready = $derived(store.phase === 'idle' || store.phase === 'held' || store.phase === 'pairing');
+  let ended = $derived(store.phase === 'done' || store.phase === 'failed');
+  let live = $derived(!ready && !ended);
+  let ink = $derived(cssInk(store.phase));
+  let sendLabel = $derived(
+    store.tray.length > 0
+      ? fill(store.lang, 'dock.send', { size: formatBytes(store.trayBytes) })
+      : tr(store.lang, 'dock.send.empty'),
+  );
+  let laneLabel = $derived(
+    store.activeLane === 'lan'
+      ? tr(store.lang, 'web.lane.lan')
+      : store.activeLane === 'wan'
+        ? tr(store.lang, 'web.lane.wan')
+        : tr(store.lang, 'web.lane.relay'),
+  );
+  let liveSpeed = $derived.by(() => {
+    const sp = formatSpeed(store.paused ? 0 : store.speedBps);
+    return `${sp.value} ${sp.unit}`;
+  });
+</script>
+
+<footer class="dock">
+  <div class="inner">
+    <div
+      class="rail"
+      class:visible={!ready}
+      role="progressbar"
+      aria-label={tr(store.lang, 'dock.progress')}
+      aria-valuenow={Math.round(store.progress * 100)}
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div class="fill" style="width: {Math.max(0, Math.min(1, store.rail)) * 100}%; background: {ink};"></div>
+    </div>
+
+    <div class="strip">
+      {#if ready && store.tray.length > 0}
+        <div class="tray">
+          {#each store.tray as item (item.id)}
+            <div class="chip">
+              <span class="bar"></span>
+              <Icon name={item.kind} size={18} color="var(--main)" />
+              <div class="chip-text">
+                <span class="chip-name">{own(ellipsizeMiddle(item.name, 22))}</span>
+                <span class="chip-size">{formatBytes(item.size)}</span>
+              </div>
+              <button
+                type="button"
+                class="rm"
+                aria-label={`${tr(store.lang, 'tray.remove.any')} ${item.name}`}
+                onclick={() => store.removeTray(item.id)}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          {/each}
+          <button type="button" class="add-more" onclick={onPick}>
+            <Icon name="plus" size={16} color="var(--main)" />
+            <span>{tr(store.lang, 'dock.add')}</span>
+          </button>
+        </div>
+      {:else if live}
+        <div class="route">
+          <div class="route-top">
+            <Icon name={store.activeLane === 'lan' ? 'wifi' : 'direct'} size={16} color="var(--main)" />
+            <span class="route-name">{laneLabel}</span>
+          </div>
+          <span class="route-speed numeric">{liveSpeed}</span>
+          <span class="route-bar"></span>
+        </div>
+      {:else if ended}
+        <p class="end-note">{store.endNote}</p>
+      {/if}
+    </div>
+
+    <div class="actions">
+      {#if ready}
+        <button
+          type="button"
+          class="primary"
+          onclick={() => {
+            if (store.tray.length === 0) onPick();
+            else if (store.selectedPeer?.connected) onSend();
+            else store.sheet = 'connect';
+          }}
+        >
+          <Icon name="send" size={18} color="var(--on-main)" />
+          <span>{sendLabel}</span>
+        </button>
+      {:else if live}
+        <button type="button" class="secondary" onclick={onPause}>
+          {store.paused ? tr(store.lang, 'dock.resume') : tr(store.lang, 'dock.pause')}
+        </button>
+        <ArmButton
+          label={tr(store.lang, 'dock.cancel')}
+          sure={tr(store.lang, 'dock.cancel.sure')}
+          onConfirm={onCancel}
+        />
+      {:else}
+        <button type="button" class="secondary" onclick={onReset}>
+          {tr(store.lang, 'dock.again')}
+        </button>
+      {/if}
+    </div>
+  </div>
+</footer>
+
+<style>
+  .dock {
+    position: relative;
+    z-index: 2;
+    height: 132px;
+    padding: 0 clamp(16px, 4vw, 56px);
+    flex: none;
+  }
+  .inner {
+    max-width: var(--dock-max);
+    margin: 0 auto;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .rail {
+    margin-top: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--hairline);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity var(--fade-ms) var(--ease);
+  }
+  .rail.visible { opacity: 1; }
+  .fill { height: 100%; border-radius: 1px; transition: background var(--fade-ms) var(--ease); }
+  .strip {
+    height: 48px;
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .tray {
+    display: flex;
+    align-items: center;
+    gap: var(--space-l);
+    overflow-x: auto;
+    max-width: 100%;
+    padding: 0 4px;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .bar { width: 2px; height: 30px; background: var(--main); }
+  .chip-text { display: flex; flex-direction: column; max-width: 150px; }
+  .chip-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip-size { font-size: 12px; color: var(--text-dim); }
+  .rm { width: 32px; height: 32px; display: grid; place-items: center; color: var(--text-dim); border-radius: 8px; }
+  .rm:hover { color: var(--danger); }
+  .add-more { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; flex: none; min-height: 36px; padding: 0 8px; }
+  .route { display: flex; flex-direction: column; align-items: center; }
+  .route-top { display: flex; align-items: center; gap: 6px; color: var(--main); font-weight: 700; font-size: 13px; }
+  .route-speed { font-size: 12px; color: var(--text); }
+  .route-bar { width: 96px; height: 2px; margin-top: 4px; border-radius: 1px; background: var(--main); }
+  .end-note { margin: 0; font-size: 13px; color: var(--text-dim); }
+  .actions {
+    margin-top: 8px;
+    height: var(--primary-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-s);
+  }
+  .primary, .secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 176px;
+    height: var(--primary-h);
+    padding: 0 22px;
+    border-radius: var(--radius-control);
+    font-weight: 700;
+    font-size: 14px;
+    transition: background var(--press-ms) var(--ease), transform var(--press-ms) var(--ease), border-color var(--press-ms) var(--ease);
+  }
+  .primary { background: var(--main); color: var(--on-main); }
+  .primary:hover { background: var(--main-hover); }
+  .primary:active, .secondary:active { transform: scale(0.97); }
+  .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); }
+  .secondary:hover { border-color: var(--main); }
+</style>
