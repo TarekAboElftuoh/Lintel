@@ -3,7 +3,8 @@
   import { store, type ConflictPolicy } from './state/app.svelte';
   import { release } from './state/release.svelte';
   import { tr } from './i18n/strings';
-  import { collectDroppedFiles, fromFileList } from './storage/files';
+  import { collectDroppedFiles, fromFileList, type QueuedFile } from './storage/files';
+  import { parseRoomInput } from './rtc/room-parse';
   import Splash from './ui/Splash.svelte';
   import TopBar from './ui/TopBar.svelte';
   import Stage from './ui/Stage.svelte';
@@ -22,11 +23,11 @@
   let fileInput: HTMLInputElement | null = null;
   let folderInput: HTMLInputElement | null = null;
   let controller: WebSessionController | null = null;
-  let joinedByHash = false;
+  const joinedByDeepLink = typeof window !== 'undefined' && Boolean(parseRoomInput(window.location.href));
+  if (joinedByDeepLink) store.splash = false;
 
   onMount(() => {
     store.setLang(store.lang);
-    joinedByHash = /r=(\d{6})/.test(window.location.hash);
     controller = new WebSessionController();
     controller.start();
     release.load();
@@ -35,18 +36,23 @@
 
   function onSplashDone() {
     store.splash = false;
-    if (!joinedByHash && store.sheet === 'none' && store.shouldShowOnboarding()) {
+    if (!joinedByDeepLink && store.sheet === 'none' && store.shouldShowOnboarding()) {
       store.sheet = 'onboarding';
+    }
+  }
+
+  function queueAndPrompt(items: QueuedFile[]) {
+    if (!items.length) return;
+    store.addQueuedFiles(items);
+    if (!store.selectedPeer?.connected && store.sheet === 'none') {
+      store.sheet = 'connect';
     }
   }
 
   async function onDrop(e: DragEvent) {
     e.preventDefault();
     if (store.phase === 'held') store.phase = 'idle';
-    if (e.dataTransfer) {
-      const items = await collectDroppedFiles(e.dataTransfer);
-      if (items.length) store.addQueuedFiles(items);
-    }
+    if (e.dataTransfer) queueAndPrompt(await collectDroppedFiles(e.dataTransfer));
   }
 
   function onDragOver(e: DragEvent) {
@@ -64,7 +70,7 @@
     const files = Array.from(e.clipboardData?.files ?? []);
     if (files.length > 0) {
       e.preventDefault();
-      store.addQueuedFiles(fromFileList(files));
+      queueAndPrompt(fromFileList(files));
       store.showToast(tr(store.lang, 'web.clip.pasted'));
       return;
     }
@@ -93,12 +99,12 @@
 
 <input bind:this={fileInput} type="file" multiple hidden onchange={(e) => {
   const el = e.currentTarget;
-  if (el.files?.length) store.addQueuedFiles(fromFileList(el.files));
+  if (el.files?.length) queueAndPrompt(fromFileList(el.files));
   el.value = '';
 }} />
 <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={(e) => {
   const el = e.currentTarget;
-  if (el.files?.length) store.addQueuedFiles(fromFileList(el.files));
+  if (el.files?.length) queueAndPrompt(fromFileList(el.files));
   el.value = '';
 }} />
 
@@ -107,6 +113,7 @@
     onPairNearby={(id) => controller?.connectToPeer(id)}
     onCreateRoom={() => controller?.createRoom()}
     onJoinRoom={(code) => controller?.joinRoom(code)}
+    onRetry={(turn) => controller?.retryConnection(turn)}
     onCreateOfflineOffer={() => controller!.createOfflineOffer()}
     onAcceptOfflineOffer={(t) => controller!.acceptOfflineOffer(t)}
     onApplyOfflineAnswer={(t) => controller!.applyOfflineAnswer(t)}

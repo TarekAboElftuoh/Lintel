@@ -127,6 +127,8 @@ export class LintelStore {
   offer = $state<OfferState | null>(null);
   roomCode = $state('');
   roomExpiresAt = $state(0);
+  roomRole = $state<'idle' | 'hosting' | 'joining' | 'connecting'>('idle');
+  connectError = $state('');
   toast = $state('');
 
   get rtl(): boolean { return this.lang === 'ar'; }

@@ -52,8 +52,8 @@
     {#if sas.phase === 'compare' || sas.phase === 'waiting'}
       <div class="code numeric" dir="ltr">{sas.code}</div>
       <div class="meta">
-        <span>{sas.transport}</span>
-        <span>{ltr(`${secs}s`)}</span>
+        <span>{tr(store.lang, 'web.sas.confirm')}</span>
+        <span>{sas.transport} · {ltr(`${secs}s`)}</span>
       </div>
 
       {#if sas.phase === 'compare'}
@@ -100,6 +100,9 @@
           }}
         />
       </div>
+      <button type="button" class="primary" onclick={() => (store.sheet = 'none')}>
+        {tr(store.lang, 'web.sas.done')}
+      </button>
     {:else}
       <p class="bad">{tr(store.lang, 'sas.rejected')}</p>
     {/if}
@@ -139,6 +142,16 @@
     border-color: var(--main);
     background: var(--well);
   }
+  .primary {
+    width: 100%;
+    min-height: var(--primary-h);
+    padding: 0 16px;
+    border-radius: var(--radius-control);
+    background: var(--main);
+    color: var(--on-main);
+    font-weight: 700;
+  }
+  .primary:hover { background: var(--main-hover); }
   .wait { text-align: center; color: var(--main); margin: 0; }
   .matched { font-size: 18px; font-weight: 700; color: var(--ok); }
   .bad { color: var(--danger); margin: 0; }

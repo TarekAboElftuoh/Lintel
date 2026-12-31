@@ -5,6 +5,9 @@
   "start_url": "/Lintel/",
   "scope": "/Lintel/",
   "display": "standalone",
+  "launch_handler": {
+    "client_mode": ["focus-existing", "navigate-existing"]
+  },
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [

@@ -12,6 +12,7 @@ export interface RtcPeerCallbacks {
   onOpen: () => void;
   onBytes: (chunk: Uint8Array) => void;
   onLane: (lane: LaneKind) => void;
+  onFailed?: (reason: string) => void;
   onClose: () => void;
 }
 
@@ -20,6 +21,8 @@ export class RtcPeer {
   private dc: RTCDataChannel | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteSet = false;
+  private closed = false;
+  private disconnectTimer = 0;
   private drainWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
 
   constructor(
@@ -38,10 +41,30 @@ export class RtcPeer {
     pc.onicecandidate = (e) => {
       if (e.candidate && !this.offlineOnly) this.cb.onSignalIce(e.candidate.toJSON());
     };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        this.clearDisconnectTimer();
+        this.detectLane();
+      } else if (pc.iceConnectionState === 'failed') {
+        this.failPeer('ice-failed');
+      }
+    };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') this.detectLane();
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
-        this.cb.onClose();
+      if (pc.connectionState === 'connected') {
+        this.clearDisconnectTimer();
+        this.detectLane();
+      } else if (pc.connectionState === 'disconnected') {
+        // Brief mobile network handoffs can recover within a few seconds.
+        if (!this.disconnectTimer) {
+          this.disconnectTimer = window.setTimeout(() => {
+            this.disconnectTimer = 0;
+            if (this.pc && this.pc.connectionState !== 'connected') this.failPeer('disconnected');
+          }, 6000);
+        }
+      } else if (pc.connectionState === 'failed') {
+        this.failPeer('ice-failed');
+      } else if (pc.connectionState === 'closed') {
+        this.notifyClose();
       }
     };
 
@@ -186,7 +209,30 @@ export class RtcPeer {
     }
   }
 
+  private clearDisconnectTimer(): void {
+    if (this.disconnectTimer) {
+      window.clearTimeout(this.disconnectTimer);
+      this.disconnectTimer = 0;
+    }
+  }
+
+  private failPeer(reason: string): void {
+    if (this.closed) return;
+    this.cb.onFailed?.(reason);
+    this.notifyClose();
+  }
+
+  private notifyClose(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearDisconnectTimer();
+    this.rejectDrainWaiters('Peer closed');
+    this.cb.onClose();
+  }
+
   close(): void {
+    this.closed = true;
+    this.clearDisconnectTimer();
     this.rejectDrainWaiters('Peer closed');
     this.dc?.close();
     this.pc?.close();

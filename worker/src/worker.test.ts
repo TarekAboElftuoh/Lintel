@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hashLanGroup, isOriginAllowed, ROOM_RE } from './auth';
+import { hashLanGroup, isOriginAllowed, normalizeLanIp, ROOM_RE } from './auth';
 import { FALLBACK_URL, parseLatestRelease } from './release';
 
 describe('lintel-signal worker helpers', () => {
@@ -30,6 +30,19 @@ describe('lintel-signal worker helpers', () => {
     expect(a).not.toBe(nextHour);
     expect(a).not.toContain('203');
     expect(a.length).toBe(24);
+  });
+
+  it('normalizes IPv6 /128 addresses to /64 prefix so same-Wi-Fi IPv6 peers share a Radar shard', async () => {
+    const t0 = 1_700_000_000_000;
+    expect(normalizeLanIp('2001:db8:abcd:12::1001')).toBe('2001:0db8:abcd:0012::/64');
+    expect(normalizeLanIp('2001:0db8:abcd:0012:9999:aaaa:bbbb:cccc')).toBe('2001:0db8:abcd:0012::/64');
+    expect(normalizeLanIp('::ffff:203.0.113.5')).toBe('203.0.113.5');
+
+    const devA = await hashLanGroup('2001:db8:abcd:12::1001', 'secret-1', t0);
+    const devB = await hashLanGroup('2001:0db8:abcd:12:4444:5555:6666:7777', 'secret-1', t0);
+    const otherWifi = await hashLanGroup('2001:db8:abcd:13::1001', 'secret-1', t0);
+    expect(devA).toBe(devB);
+    expect(devA).not.toBe(otherWifi);
   });
 
   it('parses latest GitHub release for .exe and .apk while ignoring signatures and hashes', () => {

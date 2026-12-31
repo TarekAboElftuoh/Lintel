@@ -31,14 +31,24 @@ function sanitizeName(raw: string | null): string {
 /** Same-LAN presence radar using Cloudflare WebSocket Hibernation API. */
 export class RadarDO extends DurableObject {
   async fetch(request: Request): Promise<Response> {
-    if (this.ctx.getWebSockets().length >= MAX_PEERS) {
-      return new Response('LAN radar full', { status: 429 });
-    }
     const url = new URL(request.url);
     const id = (url.searchParams.get('id') ?? crypto.randomUUID()).slice(0, 40);
     const name = sanitizeName(url.searchParams.get('name'));
     const kindParam = url.searchParams.get('kind');
     const kind: PeerMeta['kind'] = kindParam === 'phone' || kindParam === 'laptop' ? kindParam : 'nearby';
+
+    // Replace any stale socket from the same peer ID (e.g. mobile background resume).
+    for (const stale of this.ctx.getWebSockets(id)) {
+      safeClose(stale, 1000, 'Replaced by reconnect');
+    }
+
+    const active = this.ctx.getWebSockets().filter((s) => {
+      const m = s.deserializeAttachment() as PeerMeta | null;
+      return m !== null && m.id !== id;
+    });
+    if (active.length >= MAX_PEERS) {
+      return new Response('LAN radar full', { status: 429 });
+    }
 
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
@@ -48,10 +58,11 @@ export class RadarDO extends DurableObject {
 
     // Notify existing LAN peers of arrival and send current roster to newcomer.
     const existing: PeerMeta[] = [];
-    for (const sock of this.ctx.getWebSockets()) {
-      if (sock === server) continue;
+    const seen = new Set<string>();
+    for (const sock of active) {
       const other = sock.deserializeAttachment() as PeerMeta | null;
-      if (!other) continue;
+      if (!other || seen.has(other.id)) continue;
+      seen.add(other.id);
       existing.push(other);
       try {
         sock.send(JSON.stringify({ type: 'peer-joined', peer: meta }));
@@ -118,6 +129,9 @@ export class RadarDO extends DurableObject {
     const meta = ws.deserializeAttachment() as PeerMeta | null;
     safeClose(ws, code, reason);
     if (!meta) return;
+    // Do not broadcast peer-left if a newer socket for the same peer ID replaced this one.
+    const stillHere = this.ctx.getWebSockets(meta.id).some((s) => s !== ws);
+    if (stillHere) return;
     const notice = JSON.stringify({ type: 'peer-left', id: meta.id });
     for (const sock of this.ctx.getWebSockets()) {
       if (sock !== ws) {
@@ -128,5 +142,9 @@ export class RadarDO extends DurableObject {
         }
       }
     }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.webSocketClose(ws, 1006, 'Socket error');
   }
 }
