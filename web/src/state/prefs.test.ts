@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyDocumentLang, loadAllPrefs, PREF_KEYS, writeFlag, writePref } from './prefs';
+import { LintelStore } from './app.svelte';
+import { buildPeerQuery } from '../rtc/session-helpers';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -67,5 +69,14 @@ describe('localStorage preferences hydration & persistence', () => {
 
     applyDocumentLang('en');
     expect(docEl).toEqual({ lang: 'en', dir: 'ltr' });
+  });
+
+  it('hydrates custom deviceName synchronously across fresh LintelStore re-init before Radar/Room connect', () => {
+    writePref(PREF_KEYS.name, 'Tarek Studio');
+    const freshStore = new LintelStore();
+    expect(freshStore.deviceName).toBe('Tarek Studio');
+
+    const query = buildPeerQuery('peer-abc12345', freshStore.deviceName);
+    expect(query).toContain('name=Tarek%20Studio');
   });
 });

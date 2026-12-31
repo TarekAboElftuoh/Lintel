@@ -1,4 +1,4 @@
-/** Mirrors crates/lintel-app/src/fibre/state.rs + tether.rs (1:1 uniforms & animation). */
+/** Mirrors crates/lintel-app/src/fibre/state.rs + scene.rs + StageFibres.kt (1:1 uniforms & animation). */
 import { BUNDLES } from './shader-vert';
 import { advanceFlow, approach, BeatSmoother, flowFromBps, stepSpring } from './pace';
 import { CANCEL_GAP, CANCEL_SECS, heldInk, looseInk } from './tone';
@@ -50,7 +50,7 @@ export class FibreLight {
     else {
       const r = approach(this.u.rail, scene.progress, 6.0, dt);
       this.u.rail = r.value;
-      busy ||= r.moving;
+      busy = r.moving || busy;
     }
 
     const tiedNodes = scene.nodes.filter((n) => n.tied);
@@ -72,29 +72,36 @@ export class FibreLight {
         if (next === 0) this.u.wave[i] = 0;
       }
 
-      const severed = scene.broken[i]!;
-      const flowing = !severed && (scene.phase === 'active' || scene.phase === 'degraded');
+      const severed = Boolean(node) && (scene.phase === 'failed' || scene.broken[i]!);
+      const flowing = !severed && !cancelled && (scene.phase === 'active' || scene.phase === 'degraded');
       const flowTarget = flowing && !still ? flowFromBps(scene.speed[i]!) : 0;
       const adv = advanceFlow(this.u.flow[i]!, this.u.phase[i]!, flowTarget, dt, snap);
       this.u.flow[i] = adv.flow; this.u.rush[i] = adv.rush; this.u.phase[i] = adv.phase;
-      busy ||= adv.moving;
+      busy = adv.moving || busy;
 
       const slackTarget = scene.phase === 'idle' || scene.phase === 'held' || scene.phase === 'pairing'
-        ? 1.0 : severed ? 0.9 : flowing ? 0.34 - 0.29 * this.u.rush[i]! : 0.6;
+        ? (cancelled ? 0.9 : 1.0)
+        : severed || cancelled ? 0.9 : flowing && flowTarget > 0 ? 0.34 - 0.29 * this.u.rush[i]! : 0.6;
       if (snap) { this.u.slack[i] = slackTarget; this.pull[i] = 0; }
       else {
         const sp = stepSpring(this.u.slack[i]!, this.pull[i]!, slackTarget, dt);
-        this.u.slack[i] = sp.value; this.pull[i] = sp.speed; busy ||= sp.moving;
+        this.u.slack[i] = sp.value; this.pull[i] = sp.speed; busy = sp.moving || busy;
       }
 
-      const litTarget = !node ? 1.0 : live || holderIdx === scene.litSlot || scene.litSlot < 0 ? 0.9 : 0.3;
-      busy ||= this.moveFloat(this.u.cut, i, severed ? 0.5 : cancelled ? CANCEL_GAP : 0, severed ? 5 : 3, dt, snap);
-      busy ||= this.moveFloat(this.u.lit, i, litTarget, 5, dt, snap);
-      busy ||= this.moveFloat(this.u.hot, i, flowTarget > 0 ? 0.35 + 0.65 * flowTarget : 0, 4, dt, snap);
+      const litTarget = !node ? 1.0
+        : !live ? (holderIdx === scene.litSlot || scene.litSlot < 0 ? 1.0 : 0.3)
+        : scene.phase === 'waiting' || scene.phase === 'verifying' ? 0.7
+        : scene.phase === 'done' ? 0.9
+        : severed || cancelled || flowTarget > 0 || scene.phase === 'stalled' || scene.phase === 'failed' ? 1.0 : 0.3;
+
+      const cutTarget = severed ? 0.5 : cancelled ? CANCEL_GAP : 0;
+      busy = this.moveFloat(this.u.cut, i, cutTarget, severed || cancelled ? 5 : 3, dt, snap) || busy;
+      busy = this.moveFloat(this.u.lit, i, litTarget, 5, dt, snap) || busy;
+      busy = this.moveFloat(this.u.hot, i, flowTarget > 0 ? 0.35 + 0.65 * flowTarget : 0, 4, dt, snap) || busy;
 
       const inkTarget = heldInk(scene.phase, scene.speed[i]!, severed || cancelled);
       for (let c = 0; c < 3; c++) {
-        busy ||= this.moveFloat(this.u.ink, i * 3 + c, inkTarget[c]!, severed || cancelled ? 11 : 5, dt, snap);
+        busy = this.moveFloat(this.u.ink, i * 3 + c, inkTarget[c]!, severed || cancelled ? 11 : 5, dt, snap) || busy;
       }
 
       if (scene.waves[i] !== this.seenWaves[i]) { this.seenWaves[i] = scene.waves[i]!; this.u.wave[i] = 0; }
@@ -107,7 +114,7 @@ export class FibreLight {
     }
 
     const looseTarget = looseInk(scene.phase);
-    for (let c = 0; c < 3; c++) busy ||= this.moveFloat(this.u.loose, c, looseTarget[c]!, 5, dt, snap);
+    for (let c = 0; c < 3; c++) busy = this.moveFloat(this.u.loose, c, looseTarget[c]!, 5, dt, snap) || busy;
     return busy || !still;
   }
 

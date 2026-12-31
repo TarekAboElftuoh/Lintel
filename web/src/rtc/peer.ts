@@ -1,10 +1,10 @@
-/** WebRTC PeerConnection with 16 KiB SCTP chunking, early ICE queuing, readyState-safe DC attach, and lane detection. */
+/** WebRTC PeerConnection with 16 KiB SCTP chunking, tight backpressure, early ICE queuing, and lane detection. */
 import type { LaneKind } from '../state/app.svelte';
 import { fetchIceServers } from './signal';
 
 const SCTP_CHUNK = 16 * 1024;
-const LOW_WATER = 256 * 1024;
-const HIGH_WATER = 1024 * 1024;
+const LOW_WATER = 64 * 1024;
+const HIGH_WATER = 128 * 1024;
 
 export interface RtcPeerCallbacks {
   onSignalSdp: (sdp: RTCSessionDescriptionInit) => void;
@@ -37,9 +37,7 @@ export class RtcPeer {
   ) {}
 
   start(skipAutoOffer = false): Promise<void> {
-    if (!this.startPromise) {
-      this.startPromise = this.initPc(skipAutoOffer);
-    }
+    if (!this.startPromise) this.startPromise = this.initPc(skipAutoOffer);
     return this.startPromise;
   }
 
@@ -48,7 +46,6 @@ export class RtcPeer {
     if (this.closed) return;
     const pc = new RTCPeerConnection({ iceServers });
     this.pc = pc;
-
     pc.onicecandidate = (e) => {
       if (!this.closed && e.candidate && !this.offlineOnly) this.cb.onSignalIce(e.candidate.toJSON());
     };
@@ -57,9 +54,7 @@ export class RtcPeer {
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
         this.clearDisconnectTimer();
         void this.detectLane();
-      } else if (pc.iceConnectionState === 'failed') {
-        this.failPeer('ice-failed');
-      }
+      } else if (pc.iceConnectionState === 'failed') this.failPeer('ice-failed');
     };
     pc.onconnectionstatechange = () => {
       if (this.closed) return;
@@ -73,13 +68,9 @@ export class RtcPeer {
             if (!this.closed && this.pc && this.pc.connectionState !== 'connected') this.failPeer('disconnected');
           }, 6000);
         }
-      } else if (pc.connectionState === 'failed') {
-        this.failPeer('ice-failed');
-      } else if (pc.connectionState === 'closed') {
-        this.notifyClose();
-      }
+      } else if (pc.connectionState === 'failed') this.failPeer('ice-failed');
+      else if (pc.connectionState === 'closed') this.notifyClose();
     };
-
     if (this.initiator) {
       const dc = pc.createDataChannel('lintel-v2', { ordered: true });
       this.attachChannel(dc);
@@ -142,9 +133,7 @@ export class RtcPeer {
     dc.binaryType = 'arraybuffer';
     dc.bufferedAmountLowThreshold = LOW_WATER;
     dc.onopen = () => this.fireOpen();
-    dc.onbufferedamountlow = () => {
-      for (const w of this.drainWaiters.splice(0)) w.resolve();
-    };
+    dc.onbufferedamountlow = () => { for (const w of this.drainWaiters.splice(0)) w.resolve(); };
     dc.onmessage = (e) => {
       if (this.closed) return;
       if (e.data instanceof ArrayBuffer) {
@@ -182,10 +171,7 @@ export class RtcPeer {
 
   async handleRemoteIce(candidate: RTCIceCandidateInit): Promise<void> {
     if (this.closed) return;
-    if (!this.pc || !this.remoteSet) {
-      this.pendingIce.push(candidate);
-      return;
-    }
+    if (!this.pc || !this.remoteSet) { this.pendingIce.push(candidate); return; }
     await this.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
   }
 

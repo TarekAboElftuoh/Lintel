@@ -89,19 +89,21 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
       return;
     }
 
-    await link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, hooks.groupId, CAPS.PICTURE, store.deviceName));
+    await link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, hooks.groupId, CAPS.PICTURE | CAPS.CADENCE, store.deviceName));
     const hello = (await link.recvFrames()).find((f) => f.kind === FrameType.Hello);
-    const info = hello ? decodeHello(hello.body) : { name: 'Peer' };
-    const kind: RemotePeerMeta['kind'] = store.nearby.find((n) => n.id === peerId)?.kind ?? 'laptop';
+    const nearbyMeta = store.nearby.find((n) => n.id === peerId);
+    const rawName = hello ? sanitizeDeviceName(decodeHello(hello.body).name) : '';
+    const peerName = rawName || nearbyMeta?.name || 'Peer';
+    const kind: RemotePeerMeta['kind'] = nearbyMeta?.kind ?? 'laptop';
     store.nearby = store.nearby.filter((n) => n.id !== peerId);
-    store.peers = [...store.peers.filter((p) => p.id !== peerId), { id: peerId, name: info.name, kind, paired: true, lane: store.activeLane ?? 'lan', connected: true }];
+    store.peers = [...store.peers.filter((p) => p.id !== peerId), { id: peerId, name: peerName, kind, paired: true, lane: store.activeLane ?? 'lan', connected: true }];
     store.selectedPeerId = peerId;
     store.phase = 'idle';
     store.roomRole = 'idle';
     store.connectStep = 'idle';
     store.connectError = '';
     store.ripple();
-    if (store.sas?.peerId === peerId) store.sas = { ...store.sas, phase: 'matched', matchedName: info.name };
+    if (store.sas?.peerId === peerId) store.sas = { ...store.sas, phase: 'matched', matchedName: peerName };
     hooks.onPaired();
     hooks.onReadLoop();
     if (store.tray.length > 0) {

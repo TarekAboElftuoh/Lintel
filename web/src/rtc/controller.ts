@@ -1,6 +1,8 @@
 /** Coordinates signaling (RadarDO/RoomDO), offline host-only SDP, WebRTC peers, Noise/SAS, and TransferEngine. */
 import { store, type ConflictPolicy, type LaneKind } from '../state/app.svelte';
 import { tr } from '../i18n/strings';
+import { CAPS, CHANNEL_WEBRTC } from '../proto/frame';
+import { encodeHello } from '../proto/messages';
 import { generateKeyPair } from '../proto/noise';
 import { defaultSignalBase, type SignalEvent, SignalSocket } from './signal';
 import { decodeOfflineSdp, encodeOfflineSdp } from './offline-sdp';
@@ -29,6 +31,7 @@ export class WebSessionController {
       () => `${defaultSignalBase()}/ws/radar?${buildPeerQuery(this.selfId, store.deviceName)}`,
       (ev) => this.onSignal(ev, this.radar!),
       (online) => (store.signalOnline = online),
+      () => this.radar?.send({ type: 'rename', name: store.deviceName }),
     );
     this.radar.connect(); this.checkRoomUrl();
     window.addEventListener('hashchange', this.onHash);
@@ -45,6 +48,11 @@ export class WebSessionController {
     if (!clean) return;
     store.deviceName = clean; store.saveSettings();
     this.radar?.send({ type: 'rename', name: clean }); this.room?.send({ type: 'rename', name: clean });
+    for (const [peerId, link] of this.links) {
+      if (store.peers.some((p) => p.id === peerId && p.paired)) {
+        void link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, this.groupId, CAPS.PICTURE | CAPS.CADENCE, clean)).catch(() => {});
+      }
+    }
     store.showToast(tr(store.lang, 'web.device.saved'));
   }
   createRoom(): void { this.joinRoom(String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0'), 'hosting'); }
@@ -76,16 +84,14 @@ export class WebSessionController {
 
   async createOfflineOffer(): Promise<string> {
     if (this.offlinePeerId) this.unpairPeer(this.offlinePeerId);
-    const id = `offline-${crypto.randomUUID().slice(0, 8)}`;
-    this.offlinePeerId = id;
+    const id = (this.offlinePeerId = `offline-${crypto.randomUUID().slice(0, 8)}`);
     return encodeOfflineSdp(await this.startLink(id, true, null, true, 0).peer.createGatheredOffer());
   }
   async acceptOfflineOffer(token: string): Promise<string> {
     if (this.offlinePeerId) this.unpairPeer(this.offlinePeerId);
     const offer = decodeOfflineSdp(token);
     if (offer.type !== 'offer') throw new Error('Expected offer');
-    const id = `offline-${crypto.randomUUID().slice(0, 8)}`;
-    this.offlinePeerId = id;
+    const id = (this.offlinePeerId = `offline-${crypto.randomUUID().slice(0, 8)}`);
     return encodeOfflineSdp(await this.startLink(id, false, null, true, 0).peer.acceptGatheredOffer(offer));
   }
   async applyOfflineAnswer(token: string): Promise<void> {
@@ -118,6 +124,7 @@ export class WebSessionController {
     } else if (ev.type === 'peer-updated') {
       store.nearby = store.nearby.map((p) => (p.id === ev.peer.id ? { ...p, name: ev.peer.name } : p));
       store.peers = store.peers.map((p) => (p.id === ev.peer.id ? { ...p, name: ev.peer.name } : p));
+      if (store.selectedPeerId === ev.peer.id) store.activePeerName = ev.peer.name;
     } else if (ev.type === 'peer-left') {
       store.nearby = store.nearby.filter((p) => p.id !== ev.id);
     } else if (ev.type === 'room-joined') {
@@ -202,33 +209,26 @@ export class WebSessionController {
     return link;
   }
 
-  private async readLoop(link: LintelLink): Promise<void> {
-    try { while (true) for (const frame of await link.recvFrames()) await this.engine.handleFrame(link, frame); } catch { /* closed */ }
+  private readLoop(link: LintelLink): void {
+    void (async () => { try { while (true) for (const f of await link.recvFrames()) await this.engine.handleFrame(link, f); } catch { /* closed */ } })();
   }
-
   answerSas(match: boolean): void {
-    const peerId = store.sas?.peerId;
-    if (!peerId) return;
+    const id = store.sas?.peerId; if (!id) return;
     if (match && store.sas) store.sas = { ...store.sas, phase: 'waiting' };
-    this.links.get(peerId)?.confirmSas(match);
+    this.links.get(id)?.confirmSas(match);
   }
-
   async answerOffer(accept: boolean, conflict: ConflictPolicy): Promise<void> {
     const link = store.offer ? this.links.get(store.offer.peerId) : null;
     if (link) await this.engine.answerOffer(link, accept, conflict, true).catch(() => { store.phase = 'failed'; });
   }
-
   async sendTray(): Promise<void> {
     const peer = store.selectedPeer; const link = peer ? this.links.get(peer.id) : null;
-    if (peer && link && store.tray.length > 0) {
-      await this.engine.sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath }))).catch(() => { store.phase = 'failed'; });
-    }
+    if (peer && link && store.tray.length > 0) await this.engine.sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath }))).catch(() => { store.phase = 'failed'; });
   }
-
   async sendText(text: string): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendText(l, text).catch(() => {}); }
   async sendImage(pngBytes: Uint8Array): Promise<void> { const p = store.selectedPeer; const l = p ? this.links.get(p.id) : null; if (p && l) await this.engine.sendImage(l, pngBytes, p.name); }
   async sendClipboard(): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendClipboard(l).catch(() => {}); }
-  togglePause(): void { store.paused = !store.paused; }
+  togglePause(): void { this.engine.setPaused(store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null, !store.paused); }
   async cancelTransfer(): Promise<void> { await this.engine.cancel(store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null); }
   resetDone(): void { store.phase = 'idle'; store.progress = 0; store.speedBps = 0; }
   renamePeer(peerId: string, name: string): void { store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, name } : p)); }

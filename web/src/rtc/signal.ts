@@ -61,6 +61,7 @@ export class SignalSocket {
     urlOrFn: string | (() => string),
     private readonly onEvent: (ev: SignalEvent) => void,
     private readonly onStatus?: (online: boolean) => void,
+    private readonly onOpen?: () => void,
   ) {
     this.getUrl = typeof urlOrFn === 'function' ? urlOrFn : () => urlOrFn;
   }
@@ -101,6 +102,7 @@ export class SignalSocket {
       if (this.ws !== ws) return;
       this.retryMs = 500;
       this.onStatus?.(true);
+      this.onOpen?.();
       this.pingTimer = window.setInterval(() => this.sendPing(8000), 20_000);
     };
 

@@ -24,10 +24,11 @@
     onReset: () => void;
   } = $props();
 
-  let ready = $derived(store.phase === 'idle' || store.phase === 'held' || store.phase === 'pairing');
-  let ended = $derived(store.phase === 'done' || store.phase === 'failed');
+  let phase = $derived(store.shownPhase);
+  let ready = $derived(phase === 'idle' || phase === 'held' || phase === 'pairing');
+  let ended = $derived(phase === 'done' || phase === 'failed');
   let live = $derived(!ready && !ended);
-  let ink = $derived(cssInk(store.phase));
+  let ink = $derived(cssInk(phase, store.cancelPulse));
   let isConnected = $derived(store.connectedCount > 0 && Boolean(store.selectedPeer?.connected));
   let sendLabel = $derived(
     store.tray.length > 0
@@ -93,9 +94,9 @@
             </button>
           </div>
         {:else if live}
-          <div class="route">
+          <div class="route" style="--ink: {ink};">
             <div class="route-top">
-              <Icon name={store.activeLane === 'lan' ? 'wifi' : 'direct'} size={16} color="var(--main)" />
+              <Icon name={store.activeLane === 'lan' ? 'wifi' : 'direct'} size={16} color={ink} />
               <span class="route-name">{laneLabel}</span>
             </div>
             <span class="route-speed numeric">{liveSpeed}</span>
@@ -133,7 +134,7 @@
           </button>
         {/if}
       {:else if live}
-        <button type="button" class="secondary" onclick={onPause}>
+        <button type="button" class="secondary" class:paused-btn={store.paused} onclick={onPause}>
           {store.paused ? tr(store.lang, 'dock.resume') : tr(store.lang, 'dock.pause')}
         </button>
         <ArmButton label={tr(store.lang, 'dock.cancel')} sure={tr(store.lang, 'dock.cancel.sure')} onConfirm={onCancel} />
@@ -174,9 +175,9 @@
   .rm:hover { color: var(--danger); }
   .add-more { display: inline-flex; align-items: center; gap: 6px; color: var(--main); font-weight: 600; font-size: 13px; flex: none; min-height: var(--target); padding: 0 8px; }
   .route { display: flex; flex-direction: column; align-items: center; }
-  .route-top { display: flex; align-items: center; gap: 6px; color: var(--main); font-weight: 700; font-size: 13px; }
+  .route-top { display: flex; align-items: center; gap: 6px; color: var(--ink, var(--main)); font-weight: 700; font-size: 13px; transition: color var(--fade-ms) var(--ease); }
   .route-speed { font-size: 12px; color: var(--text); }
-  .route-bar { width: 96px; height: 2px; margin-top: 4px; border-radius: 1px; background: var(--main); }
+  .route-bar { width: 96px; height: 2px; margin-top: 4px; border-radius: 1px; background: var(--ink, var(--main)); transition: background var(--fade-ms) var(--ease); }
   .end-note { margin: 0; font-size: 13px; color: var(--text-dim); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
   .primary, .secondary {
@@ -190,6 +191,7 @@
   .primary:active, .secondary:active { transform: scale(0.97); }
   .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); min-width: 112px; }
   .secondary:hover { border-color: var(--main); }
+  .secondary.paused-btn { border-color: var(--warn); color: var(--warn); }
   .corner-bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
     width: 100%; min-height: var(--target);

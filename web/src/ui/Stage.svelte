@@ -17,13 +17,14 @@
   let height = $state(500);
   let renderer: FibreRenderer | null = null;
 
-  let ended = $derived(store.phase === 'done' || store.phase === 'failed');
-  let live = $derived(!ended && store.phase !== 'idle' && store.phase !== 'held' && store.phase !== 'pairing');
-  let fast = $derived(live && store.phase !== 'waiting' && store.phase !== 'verifying');
+  let phase = $derived(store.shownPhase);
+  let ended = $derived(phase === 'done' || phase === 'failed');
+  let live = $derived(!ended && phase !== 'idle' && phase !== 'held' && phase !== 'pairing');
+  let fast = $derived(live && phase !== 'waiting' && phase !== 'verifying');
   let gathered = $derived(live || (ended && store.peers.length > 0));
-  let showWords = $derived(store.phase !== 'idle' && store.sheet !== 'sas');
+  let showWords = $derived(phase !== 'idle' && store.sheet !== 'sas');
   let shownPeers = $derived(store.peers.slice(0, 3));
-  let tone = $derived(cssInk(store.phase));
+  let tone = $derived(cssInk(phase, store.cancelPulse));
   let speed = $derived(formatSpeed(store.paused ? 0 : store.speedBps));
   let pct = $derived(`${Math.round(store.progress * 100)}%`);
 
@@ -42,7 +43,7 @@
   let headline = $derived.by(() => {
     const l = store.lang;
     const pName = own(store.activePeerName || store.selectedPeer?.name || '');
-    switch (store.phase) {
+    switch (phase) {
       case 'held': return tr(l, 'state.held');
       case 'pairing': return tr(l, 'state.pairing.sas');
       case 'waiting': return fill(l, 'state.waiting', { name: pName });
@@ -58,12 +59,12 @@
 
   let subline = $derived.by(() => {
     const l = store.lang;
-    if (store.phase === 'stalled') return tr(l, 'sub.stalled');
-    if (store.phase === 'done') {
+    if (phase === 'stalled') return tr(l, 'sub.stalled');
+    if (phase === 'done') {
       const pName = own(store.activePeerName || store.selectedPeer?.name || '');
       return fill(l, store.receiving ? 'sub.done.from' : 'sub.done.to', { name: pName });
     }
-    if ((store.phase === 'active' || store.phase === 'degraded') && store.etaSec > 0) {
+    if ((phase === 'active' || phase === 'degraded') && store.etaSec > 0) {
       const s = Math.ceil(store.etaSec);
       if (s < 60) return fill(l, 'eta.secs', { n: String(s) });
       if (s < 3600) return fill(l, 'eta.mins', { n: String(Math.ceil(s / 60)) });
@@ -81,6 +82,11 @@
     const y = axis + (!gathered && count > 2 ? (slot === 1 ? 24 : -14) : 0);
     return { x, y };
   }
+
+  $effect(() => {
+    void phase; void store.paused; void store.cancels; void store.waves; void store.peers.length;
+    renderer?.wake();
+  });
 
   onMount(() => {
     const ro = new ResizeObserver(() => {
@@ -102,9 +108,10 @@
             return { x: pos.x, y: top + pos.y, nameWidth: 120, tied: true };
           });
           const peerIdx = Math.max(0, shownPeers.findIndex((p) => p.id === store.selectedPeer?.id));
+          const spd = store.paused ? 0 : store.speedBps;
           return {
-            phase: store.phase, rtl: store.rtl, receiving: store.receiving, progress: store.progress,
-            speed: [store.speedBps, 0, 0, 0], broken: [false, false, false, false],
+            phase: store.shownPhase, rtl: store.rtl, receiving: store.receiving, progress: store.progress,
+            speed: [spd, spd, spd, spd], broken: [false, false, false, false],
             waves: store.waves, cancels: store.cancels, stageTop: top, stageHeight: rect?.height ?? height,
             nodes, peerSlot: peerIdx, litSlot: peerIdx,
             calm: wRect
@@ -127,7 +134,16 @@
 
 <canvas bind:this={canvasEl} class="fibre-canvas" aria-hidden="true"></canvas>
 
-<main bind:this={stageEl} class="stage">
+<main
+  bind:this={stageEl}
+  class="stage"
+  style="--tone: {tone};"
+  data-phase={phase}
+  data-paused={store.paused ? '1' : '0'}
+  data-cancelled={store.cancelPulse ? '1' : '0'}
+  data-transferred-bytes={store.transferredBytes}
+  data-tone={tone}
+>
   {#each shownPeers as peer, idx (peer.id)}
     {@const pos = nodePos(idx, shownPeers.length)}
     {@const isSelected = store.selectedPeer?.id === peer.id}
@@ -138,7 +154,7 @@
 
   {#if fast}
     <div class="speed" dir="ltr" aria-label={`${speed.value} ${speed.unit}, ${pct}`}>
-      <div class="digits numeric">{speed.value}</div>
+      <div class="digits numeric" class:held-digits={store.paused}>{speed.value}</div>
       <div class="meta numeric">
         <span class="unit">{speed.unit}</span>
         <span class="dot" aria-hidden="true"></span>
@@ -158,7 +174,7 @@
     </div>
   {/if}
 
-  {#if store.phase === 'held'}
+  {#if phase === 'held'}
     <div class="drop-veil" aria-hidden="true">
       <div class="drop-frame">
         <strong>{tr(store.lang, 'web.drop.title')}</strong>
@@ -176,9 +192,10 @@
     display: flex; justify-content: center; width: max-content; max-width: calc(100% - 24px);
   }
   .speed { position: absolute; left: 0; right: 0; bottom: 72px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
-  .digits { font-size: clamp(64px, min(11vw, 23vh), 120px); line-height: 0.82; letter-spacing: -0.045em; color: var(--text); }
+  .digits { font-size: clamp(64px, min(11vw, 23vh), 120px); line-height: 0.82; letter-spacing: -0.045em; color: var(--text); transition: color var(--fade-ms) var(--ease); }
+  .digits.held-digits { color: var(--tone); }
   .meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 16px; }
-  .unit { color: var(--main); }
+  .unit { color: var(--tone); transition: color var(--fade-ms) var(--ease); }
   .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--unlit); }
   .words {
     position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);

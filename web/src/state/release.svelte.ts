@@ -31,11 +31,11 @@ class ReleaseStore {
   private fetching = false;
 
   get windowsDownloadUrl(): string {
-    return this.windows?.url ?? `${signalHttpBase()}/api/download/windows`;
+    return `${signalHttpBase()}/api/download/windows`;
   }
 
   get androidDownloadUrl(): string {
-    return this.android?.url ?? `${signalHttpBase()}/api/download/android`;
+    return `${signalHttpBase()}/api/download/android`;
   }
 
   async load(): Promise<void> {

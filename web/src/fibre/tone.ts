@@ -28,6 +28,14 @@ export const INK_SEVERED: Ink = hexToRgb(tokens.color.danger);
 export const CANCEL_SECS = tokens.fibre['cancel-ms'] / 1000;
 export const CANCEL_GAP = tokens.fibre['cancel-gap'];
 
+/** Blueprint 1.4 / crates/lintel-app/src/port/model.rs: a paused transfer is `stalled`. */
+export function effectivePhase(phase: ScreenPhase, paused: boolean): ScreenPhase {
+  if (paused && (phase === 'active' || phase === 'degraded' || phase === 'stalled')) {
+    return 'stalled';
+  }
+  return phase;
+}
+
 export function looseInk(phase: ScreenPhase): Ink {
   return phase === 'pairing' ? INK_WAITING : INK_LOOSE;
 }
@@ -53,16 +61,18 @@ export function heldInk(phase: ScreenPhase, speedBps: number, cut: boolean): Ink
   }
 }
 
-export function cssInk(phase: ScreenPhase): string {
+export function cssInk(phase: ScreenPhase, cancelled = false): string {
+  if (cancelled || phase === 'failed') return tokens.color.danger;
   switch (phase) {
     case 'pairing':
     case 'waiting':
     case 'stalled':
       return tokens.color.warn;
+    case 'active':
+    case 'degraded':
+      return tokens.color['main-hover'];
     case 'done':
       return tokens.color.ok;
-    case 'failed':
-      return tokens.color.danger;
     default:
       return tokens.color.main;
   }

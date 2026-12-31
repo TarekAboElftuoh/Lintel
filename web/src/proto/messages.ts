@@ -146,3 +146,12 @@ export function decodeClip(body: Uint8Array): { total: number; kind: number; chu
   const v = new DataView(body.buffer, body.byteOffset, body.byteLength);
   return { total: v.getUint32(0, false), kind: body[4]!, chunk: body.subarray(5) };
 }
+
+export function encodePause(transfer: number, paused: boolean): RawFrame {
+  return { kind: FrameType.Cadence, transfer, file: 0, offset: 0n, body: new Uint8Array([paused ? 1 : 0]) };
+}
+
+export function decodePause(body: Uint8Array): boolean | null {
+  if (body.length !== 1 || (body[0] !== 0 && body[0] !== 1)) return null;
+  return body[0] === 1;
+}

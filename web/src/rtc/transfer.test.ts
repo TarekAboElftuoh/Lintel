@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FrameType, type RawFrame } from '../proto/frame';
 import {
-  CLIP_KIND, decodeCredit, encodeClip, encodeDone, encodeManifestEntry, encodeOffer, DONE_SCOPE,
+  CLIP_KIND, decodeCredit, decodePause, encodeAccept, encodeClip, encodeCredit, encodeDone,
+  encodeHello, encodeManifestEntry, encodeOffer, encodePause, DONE_SCOPE,
 } from '../proto/messages';
+import { CAPS, CHANNEL_WEBRTC } from '../proto/frame';
 import { blake3Hash, fileRootFromLeaves } from '../proto/blake3';
 import { store } from '../state/app.svelte';
 import { openReceiveSink, prepareSaveSink } from '../storage/sink';
@@ -113,5 +115,78 @@ describe('TransferEngine & Sink regression tests', () => {
     engine.onPeerClosed();
     await sendPromise;
     expect(store.phase).toBe('idle');
+  });
+
+  it('halts chunk emission instantaneously on Pause (0 bleed) and resumes to exact BLAKE3 match', async () => {
+    const sender = new TransferEngine();
+    const receiver = new TransferEngine();
+    let rangeCount = 0;
+    let pausedAtCount = -1;
+    let pauseFrameSent = false;
+
+    const rxLink = {
+      peer: { peerId: 'peer-1' },
+      sendFrame: vi.fn(async (f: RawFrame) => {
+        await sender.handleFrame(txLink, f);
+      }),
+    } as unknown as LintelLink;
+
+    const txLink = {
+      peer: { peerId: 'peer-1' },
+      sendFrame: vi.fn(async (f: RawFrame) => {
+        if (f.kind === FrameType.Cadence && decodePause(f.body) === true) pauseFrameSent = true;
+        if (f.kind === FrameType.Range) {
+          rangeCount += 1;
+          if (rangeCount === 3) {
+            sender.setPaused(txLink, true);
+            pausedAtCount = rangeCount;
+          }
+        }
+        // Small async yield to simulate wire delivery
+        await new Promise((r) => setTimeout(r, 2));
+        await receiver.handleFrame(rxLink, f);
+      }),
+    } as unknown as LintelLink;
+
+    store.autoAccept = true;
+    const payload = new Uint8Array(600 * 1024);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 31) & 0xff;
+    const file = new File([payload], 'pause-test.bin');
+
+    const sendPromise = sender.sendFiles(txLink, 'Phone', [{ file, relPath: 'pause-test.bin' }]);
+    await new Promise((r) => setTimeout(r, 120));
+
+    expect(pausedAtCount).toBe(3);
+    expect(store.paused).toBe(true);
+    expect(store.shownPhase).toBe('stalled');
+    expect(pauseFrameSent).toBe(true);
+    // Zero additional Range chunks emitted while paused!
+    expect(rangeCount).toBe(3);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(rangeCount).toBe(3);
+
+    // Resume and verify clean completion with exact BLAKE3 match
+    sender.setPaused(txLink, false);
+    await sendPromise;
+    expect(store.phase).toBe('done');
+    expect(store.paused).toBe(false);
+    expect(store.transferredBytes).toBe(payload.length);
+  });
+
+  it('updates peer name live on encrypted HELLO frame and syncs receiver-initiated Pause', async () => {
+    const engine = new TransferEngine();
+    const { link } = makeMockLink('peer-1');
+    store.selectedPeerId = 'peer-1';
+    const sid = new Uint8Array(16).fill(1);
+    const gid = new Uint8Array(16).fill(2);
+
+    await engine.handleFrame(link, encodeHello(sid, CHANNEL_WEBRTC, gid, CAPS.PICTURE | CAPS.CADENCE, 'Tarek Studio'));
+    expect(store.peers[0]!.name).toBe('Tarek Studio');
+    expect(store.activePeerName).toBe('Tarek Studio');
+
+    await engine.handleFrame(link, encodePause(1, true));
+    expect(store.paused).toBe(true);
+    await engine.handleFrame(link, encodePause(1, false));
+    expect(store.paused).toBe(false);
   });
 });

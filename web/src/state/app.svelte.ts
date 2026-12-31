@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n/strings';
-import type { ScreenPhase } from '../fibre/tone';
+import { CANCEL_SECS, effectivePhase, type ScreenPhase } from '../fibre/tone';
 import type { QueuedFile } from '../storage/files';
 import { applyDocumentLang, loadAllPrefs, PREF_KEYS, readPref, writeFlag, writePref } from './prefs';
 
@@ -97,12 +97,10 @@ export function detectDeviceName(): string {
 }
 
 const isHistoryList = (v: unknown): v is HistoryItem[] => Array.isArray(v);
-const bootPrefs = loadAllPrefs(detectDeviceName());
-applyDocumentLang(bootPrefs.lang);
 
 export class LintelStore {
   splash = $state(true);
-  lang = $state<Lang>(bootPrefs.lang);
+  lang = $state<Lang>('en');
   sheet = $state<SheetKind>('none');
   phase = $state<ScreenPhase>('idle');
   receiving = $state(false);
@@ -110,28 +108,31 @@ export class LintelStore {
   progress = $state(0);
   rail = $state(0);
   speedBps = $state(0);
+  transferredBytes = $state(0);
   etaSec = $state(0);
   activeLane = $state<LaneKind | null>(null);
   activePeerName = $state('');
   endNote = $state('');
   cancels = $state(0);
+  cancelPulse = $state(false);
   waves = $state<[number, number, number, number]>([0, 0, 0, 0]);
   signalOnline = $state(false);
 
-  deviceName = $state<string>(bootPrefs.deviceName);
-  autoAccept = $state<boolean>(bootPrefs.autoAccept);
-  skipExisting = $state<boolean>(bootPrefs.skipExisting);
-  clipboardSync = $state<boolean>(bootPrefs.clipboardSync);
-  turnFallback = $state<boolean>(bootPrefs.turnFallback);
-  onboardingSeen = $state<boolean>(bootPrefs.onboardingSeen);
+  deviceName = $state<string>(detectDeviceName());
+  autoAccept = $state<boolean>(false);
+  skipExisting = $state<boolean>(false);
+  clipboardSync = $state<boolean>(false);
+  turnFallback = $state<boolean>(false);
+  onboardingSeen = $state<boolean>(false);
   saveDirName = $state<string>('');
 
   peers = $state<PeerInfo[]>([]);
   nearby = $state<PeerInfo[]>([]);
   selectedPeerId = $state<string | null>(null);
   tray = $state<TrayItem[]>([]);
-  history = $state<HistoryItem[]>(readPref(PREF_KEYS.history, isHistoryList, []));
+  history = $state<HistoryItem[]>([]);
   receivedClip = $state<ReceivedClip | null>(null);
+  private cancelTimer = 0;
 
   sas = $state<SasState | null>(null);
   offer = $state<OfferState | null>(null);
@@ -142,10 +143,36 @@ export class LintelStore {
   connectError = $state('');
   toast = $state('');
 
+  constructor() {
+    this.hydratePrefs();
+  }
+
+  hydratePrefs(): void {
+    const p = loadAllPrefs(detectDeviceName());
+    this.lang = p.lang;
+    this.deviceName = p.deviceName;
+    this.autoAccept = p.autoAccept;
+    this.skipExisting = p.skipExisting;
+    this.clipboardSync = p.clipboardSync;
+    this.turnFallback = p.turnFallback;
+    this.onboardingSeen = p.onboardingSeen;
+    this.history = readPref(PREF_KEYS.history, isHistoryList, []);
+    applyDocumentLang(p.lang);
+  }
+
   get rtl(): boolean { return this.lang === 'ar'; }
+  get shownPhase(): ScreenPhase { return effectivePhase(this.phase, this.paused); }
   get connectedCount(): number { return this.peers.filter((p) => p.connected && p.paired).length; }
   get selectedPeer(): PeerInfo | null { return this.peers.find((p) => p.id === this.selectedPeerId) ?? this.peers[0] ?? null; }
   get trayBytes(): number { return this.tray.reduce((sum, item) => sum + item.size, 0); }
+
+  triggerCancelPulse(): void {
+    this.cancels += 1;
+    this.cancelPulse = true;
+    if (typeof window === 'undefined') return;
+    if (this.cancelTimer) window.clearTimeout(this.cancelTimer);
+    this.cancelTimer = window.setTimeout(() => { this.cancelTimer = 0; this.cancelPulse = false; }, Math.round(CANCEL_SECS * 1000));
+  }
 
   setLang(next: Lang): void {
     this.lang = next;
@@ -204,11 +231,7 @@ export class LintelStore {
 
   clearHistory(): void { this.history = []; writePref(PREF_KEYS.history, []); }
   ripple(): void { this.waves = [this.waves[0] + 1, this.waves[1] + 1, this.waves[2] + 1, this.waves[3] + 1]; }
-
-  showToast(msg: string): void {
-    this.toast = msg;
-    window.setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 2800);
-  }
+  showToast(msg: string): void { this.toast = msg; window.setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 2800); }
 }
 
 export const store = new LintelStore();
