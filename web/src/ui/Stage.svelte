@@ -49,7 +49,7 @@
       case 'waiting': return fill(l, 'state.waiting', { name: pName });
       case 'active': return fill(l, store.receiving ? 'state.active.receive' : 'state.active.send', { name: pName });
       case 'degraded': return tr(l, 'state.degraded');
-      case 'stalled': return tr(l, 'state.stalled');
+      case 'stalled': return tr(l, store.paused ? 'web.state.paused' : 'state.stalled');
       case 'verifying': return tr(l, 'state.verifying');
       case 'done': return tr(l, 'state.done');
       case 'failed': return tr(l, 'state.failed');
@@ -59,7 +59,7 @@
 
   let subline = $derived.by(() => {
     const l = store.lang;
-    if (phase === 'stalled') return tr(l, 'sub.stalled');
+    if (phase === 'stalled') return tr(l, store.paused ? 'web.sub.paused' : 'sub.stalled');
     if (phase === 'done') {
       const pName = own(store.activePeerName || store.selectedPeer?.name || '');
       return fill(l, store.receiving ? 'sub.done.from' : 'sub.done.to', { name: pName });

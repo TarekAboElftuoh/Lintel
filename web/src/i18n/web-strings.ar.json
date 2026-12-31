@@ -115,5 +115,7 @@
   "web.guide.s3.d": "أفلت ملفات أو مجلدات، أو اضغط \u2066Ctrl+V\u2069 لإرسال نصوص ولقطات شاشة.",
   "web.guide.start": "ابدأ الآن",
   "web.guide.connect": "اتصل بجهاز",
-  "web.help.tip": "كيف يعمل"
+  "web.help.tip": "كيف يعمل",
+  "web.state.paused": "متوقف مؤقتاً",
+  "web.sub.paused": "اضغط استئناف للمتابعة"
 }
