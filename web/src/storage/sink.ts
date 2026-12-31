@@ -13,6 +13,7 @@ export interface ReceiveSink {
 }
 
 let chosenDir: FileSystemDirectoryHandle | null = null;
+const FSA_THRESHOLD = 16 * 1024 * 1024;
 
 export function hasDirectoryPicker(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -75,58 +76,68 @@ async function openInChosenDir(relPath: string): Promise<ReceiveSink | null> {
   }
 }
 
-/** Opens a streaming disk sink for a received file (bounded RAM). */
-export async function openReceiveSink(filename: string, size: number): Promise<ReceiveSink> {
+/**
+ * Tier 1: Call ONLY directly inside a real user click gesture (before any await)
+ * so Chromium never throws SecurityError. Returns null if unsupported, small, or dismissed.
+ */
+export async function prepareSaveSink(filename: string, size: number): Promise<ReceiveSink | null> {
+  if (chosenDir || size <= FSA_THRESHOLD) return null;
+  const picker = (window as unknown as {
+    showSaveFilePicker?: (opts: { suggestedName: string }) => Promise<{ createWritable: () => Promise<WritableLike> }>;
+  }).showSaveFilePicker;
+  if (!picker) return null;
+  try {
+    const handle = await picker({ suggestedName: sanitizeFilename(filename) });
+    const writable = await handle.createWritable();
+    return {
+      writeChunk: (chunk) => writable.write(chunk),
+      commit: () => writable.close(),
+      abort: () => writable.abort(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Opens a streaming disk sink for a received file (never calls showSaveFilePicker outside gesture). */
+export async function openReceiveSink(filename: string, _size: number, preopened?: ReceiveSink | null): Promise<ReceiveSink> {
+  if (preopened) return preopened;
   const dirSink = await openInChosenDir(filename);
   if (dirSink) return dirSink;
 
   const safeName = sanitizeFilename(filename);
 
-  // Tier 1: File System Access API (Chromium desktop/Android)
-  const picker = (window as unknown as {
-    showSaveFilePicker?: (opts: { suggestedName: string }) => Promise<{ createWritable: () => Promise<WritableLike> }>;
-  }).showSaveFilePicker;
-
-  if (picker && size > 16 * 1024 * 1024) {
-    try {
-      const handle = await picker({ suggestedName: safeName });
-      const writable = await handle.createWritable();
-      return {
-        writeChunk: (chunk) => writable.write(chunk),
-        commit: () => writable.close(),
-        abort: () => writable.abort(),
-      };
-    } catch {
-      // User dismissed picker or headless mode; fall through to OPFS / Blob.
-    }
-  }
-
-  // Tier 2: OPFS streaming (Safari/Firefox/Chromium headless)
+  // Tier 2: OPFS streaming (Chromium / Safari / Firefox)
   if (navigator.storage?.getDirectory) {
+    let root: FileSystemDirectoryHandle | null = null;
+    let tempName = '';
     try {
-      const root = await navigator.storage.getDirectory();
-      const tempName = `lintel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.part`;
+      root = await navigator.storage.getDirectory();
+      tempName = `lintel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.part`;
       const fileHandle = await root.getFileHandle(tempName, { create: true });
       const writable = await (fileHandle as unknown as { createWritable?: () => Promise<WritableLike> }).createWritable?.();
       if (writable) {
+        const opfsRoot = root;
+        const name = tempName;
         return {
           writeChunk: (chunk) => writable.write(chunk),
           async commit() {
             await writable.close();
             const file = await fileHandle.getFile();
             triggerDownload(file, safeName);
-            window.setTimeout(() => { root.removeEntry(tempName).catch(() => {}); }, 30_000);
+            window.setTimeout(() => { opfsRoot.removeEntry(name).catch(() => {}); }, 30_000);
           },
           async abort() {
             await writable.abort().catch(() => {});
-            await root.removeEntry(tempName).catch(() => {});
+            await opfsRoot.removeEntry(name).catch(() => {});
           },
         };
       }
       const workerSink = await openOpfsWorkerSink(root, tempName, safeName);
       if (workerSink) return workerSink;
+      await root.removeEntry(tempName).catch(() => {});
     } catch {
-      // Fall through to in-memory Blob for small files.
+      if (root && tempName) await root.removeEntry(tempName).catch(() => {});
     }
   }
 
@@ -165,17 +176,32 @@ async function openOpfsWorkerSink(
   safeName: string,
 ): Promise<ReceiveSink | null> {
   if (typeof Worker === 'undefined') return null;
-  const worker = new Worker(new URL('./opfs-worker.ts', import.meta.url), { type: 'module' });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./opfs-worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
+  }
   let seq = 0;
+  const pending = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
+  const failAll = (msg: string) => {
+    const err = new Error(msg);
+    for (const p of pending.values()) p.reject(err);
+    pending.clear();
+  };
+  worker.addEventListener('message', (ev: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
+    const p = pending.get(ev.data.id);
+    if (!p) return;
+    pending.delete(ev.data.id);
+    ev.data.ok ? p.resolve() : p.reject(new Error(ev.data.error ?? 'OPFS worker error'));
+  });
+  worker.addEventListener('error', () => failAll('OPFS worker crashed'));
+  worker.addEventListener('messageerror', () => failAll('OPFS worker message error'));
+
   const call = (payload: Record<string, unknown>, transfer: Transferable[] = []) =>
     new Promise<void>((resolve, reject) => {
       const id = ++seq;
-      const onMsg = (ev: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
-        if (ev.data.id !== id) return;
-        worker.removeEventListener('message', onMsg);
-        ev.data.ok ? resolve() : reject(new Error(ev.data.error ?? 'OPFS worker error'));
-      };
-      worker.addEventListener('message', onMsg);
+      pending.set(id, { resolve, reject });
       worker.postMessage({ ...payload, id }, transfer);
     });
   try {

@@ -20,7 +20,7 @@ export class RtcPeer {
   private dc: RTCDataChannel | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteSet = false;
-  private drainWaiters: Array<() => void> = [];
+  private drainWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
 
   constructor(
     public readonly peerId: string,
@@ -107,15 +107,17 @@ export class RtcPeer {
       this.cb.onOpen();
     };
     dc.onbufferedamountlow = () => {
-      const waiters = this.drainWaiters.splice(0);
-      for (const resolve of waiters) resolve();
+      for (const w of this.drainWaiters.splice(0)) w.resolve();
     };
     dc.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer) {
         this.cb.onBytes(new Uint8Array(e.data));
       }
     };
-    dc.onclose = () => this.cb.onClose();
+    dc.onclose = () => {
+      this.rejectDrainWaiters('DataChannel closed');
+      this.cb.onClose();
+    };
   }
 
   async handleRemoteSdp(sdp: RTCSessionDescriptionInit): Promise<void> {
@@ -141,13 +143,19 @@ export class RtcPeer {
     await this.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
   }
 
+  private rejectDrainWaiters(reason: string): void {
+    const err = new Error(reason);
+    for (const w of this.drainWaiters.splice(0)) w.reject(err);
+  }
+
   /** Sends raw bytes in <=16 KiB SCTP chunks with bounded bufferedAmount backpressure. */
   async writeBytes(data: Uint8Array): Promise<void> {
     const dc = this.dc;
     if (!dc || dc.readyState !== 'open') throw new Error('DataChannel not open');
     for (let off = 0; off < data.length; off += SCTP_CHUNK) {
       if (dc.bufferedAmount >= HIGH_WATER) {
-        await new Promise<void>((resolve) => this.drainWaiters.push(resolve));
+        await new Promise<void>((resolve, reject) => this.drainWaiters.push({ resolve, reject }));
+        if (dc.readyState !== 'open') throw new Error('DataChannel closed');
       }
       const slice = data.subarray(off, Math.min(off + SCTP_CHUNK, data.length));
       dc.send(slice as Uint8Array<ArrayBuffer>);
@@ -179,6 +187,7 @@ export class RtcPeer {
   }
 
   close(): void {
+    this.rejectDrainWaiters('Peer closed');
     this.dc?.close();
     this.pc?.close();
     this.dc = null;

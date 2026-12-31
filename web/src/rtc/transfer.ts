@@ -4,13 +4,14 @@ import { formatBytes } from '../i18n/bidi';
 import { fill, tr } from '../i18n/strings';
 import { FrameType, LEAF_SIZE, MAX_BODY, type RawFrame } from '../proto/frame';
 import {
-  ACK_STATUS, CLIP_KIND, decodeAck, decodeClip, decodeCredit, decodeManifestEntry, decodeOffer,
-  DONE_SCOPE, encodeAbort, encodeAccept, encodeAck, encodeClip, encodeCredit, encodeDecline,
+  ACK_STATUS, decodeAck, decodeCredit, decodeManifestEntry, decodeOffer,
+  DONE_SCOPE, encodeAbort, encodeAccept, encodeAck, encodeCredit, encodeDecline,
   encodeDone, encodeManifestEntry, encodeOffer,
 } from '../proto/messages';
 import { blake3Hash, ctEqual, fileRootFromLeaves } from '../proto/blake3';
-import { checkQuota, openReceiveSink, type ReceiveSink } from '../storage/sink';
+import { checkQuota, openReceiveSink, prepareSaveSink, type ReceiveSink } from '../storage/sink';
 import type { QueuedFile } from '../storage/files';
+import { ClipChannel } from './clip';
 import type { LintelLink } from './link';
 
 const RECV_WINDOW = 8 * 1024 * 1024;
@@ -22,25 +23,29 @@ export class TransferEngine {
   private offerWaiter: ((accepted: boolean) => void) | null = null;
   private cancelled = false;
   private nextTransferId = 1;
-  private nextClipId = 1;
+  private readonly clip = new ClipChannel();
 
+  private preopenedSink: ReceiveSink | null = null;
   private recvSink: ReceiveSink | null = null;
   private recvLeafChunks: Uint8Array[] = [];
   private recvLeafBytes = 0;
   private recvLeaves: Uint8Array[] = [];
   private recvFileTotal = 0;
-  private recvFileDone = 0;
   private recvFileName = '';
+  private recvTotalBytes = 0;
+  private recvDoneBytes = 0;
+  private recvEntries = 0;
+  private recvFirstName = '';
   private recvTransferId = 0;
   private recvStartMs = 0;
   private recvCreditGranted = RECV_WINDOW;
   private recvCreditReleased = 0;
-  private clipBuf: { id: number; total: number; kind: number; parts: Uint8Array[]; got: number } | null = null;
+  private recvCreditInit = false;
 
   async handleFrame(link: LintelLink, f: RawFrame): Promise<void> {
     const peerName = store.peers.find((p) => p.id === link.peer.peerId)?.name ?? 'Peer';
     if (f.kind === FrameType.Credit) {
-      this.creditGranted = Number(decodeCredit(f.body));
+      this.creditGranted = Math.max(this.creditGranted, Number(decodeCredit(f.body)));
       for (const w of this.creditWaiters.splice(0)) w();
     } else if (f.kind === FrameType.Accept || f.kind === FrameType.Decline) {
       this.offerWaiter?.(f.kind === FrameType.Accept);
@@ -52,42 +57,59 @@ export class TransferEngine {
         await link.sendFrame(encodeDecline(f.transfer, 4));
         return;
       }
+      this.recvTransferId = f.transfer; this.recvTotalBytes = Number(o.bytes); this.recvDoneBytes = 0;
+      this.recvEntries = o.entries; this.recvFirstName = o.title;
+      this.recvCreditGranted = RECV_WINDOW; this.recvCreditReleased = 0; this.recvCreditInit = false;
+      this.recvStartMs = performance.now();
       store.offer = { peerId: link.peer.peerId, peerName, transferId: f.transfer, title: o.title, entries: o.entries, bytes: Number(o.bytes), conflict: 1 };
-      if (store.autoAccept) await this.answerOffer(link, true, store.skipExisting ? 2 : 1);
+      if (store.autoAccept) await this.answerOffer(link, true, store.skipExisting ? 2 : 1, false);
       else store.sheet = 'offer';
     } else if (f.kind === FrameType.Manifest) {
       const entry = decodeManifestEntry(f.body);
+      const pre = this.preopenedSink; this.preopenedSink = null;
       this.recvTransferId = f.transfer; this.recvFileName = entry.path; this.recvFileTotal = Number(entry.size);
-      this.recvFileDone = 0; this.recvLeaves = []; this.recvLeafChunks = []; this.recvLeafBytes = 0;
-      this.recvStartMs = performance.now(); this.recvSink = await openReceiveSink(entry.path, this.recvFileTotal);
+      if (!this.recvFirstName) {
+        this.recvFirstName = entry.path; this.recvTotalBytes = this.recvFileTotal;
+        this.recvEntries = 1; this.recvStartMs = performance.now();
+      }
+      this.recvLeaves = []; this.recvLeafChunks = []; this.recvLeafBytes = 0;
+      this.recvSink = await openReceiveSink(entry.path, this.recvFileTotal, pre);
       store.receiving = true; store.activePeerName = peerName; store.phase = 'active';
-      this.recvCreditGranted = RECV_WINDOW; this.recvCreditReleased = 0;
       await link.sendFrame(encodeAck(f.transfer, f.file, 0n, 1n, ACK_STATUS.MANIFEST_RX));
-      await link.sendFrame(encodeCredit(BigInt(this.recvCreditGranted)));
+      if (!this.recvCreditInit) {
+        this.recvCreditInit = true;
+        await link.sendFrame(encodeCredit(BigInt(this.recvCreditGranted)));
+      }
     } else if (f.kind === FrameType.Range) {
       this.recvLeafChunks.push(f.body);
       this.recvLeafBytes += f.body.length;
-      this.recvFileDone += f.body.length;
-      this.updateProgress(this.recvFileDone, this.recvFileTotal, this.recvStartMs);
+      this.recvDoneBytes += f.body.length;
+      this.updateProgress(this.recvDoneBytes, this.recvTotalBytes || this.recvFileTotal, this.recvStartMs);
       await link.sendFrame(encodeAck(f.transfer, f.file, f.offset, BigInt(f.body.length), ACK_STATUS.STORED));
     } else if (f.kind === FrameType.Done) {
       await this.handleDone(link, f, peerName);
     } else if (f.kind === FrameType.Abort) {
-      await this.recvSink?.abort();
-      this.recvSink = null;
+      await this.abortReceive();
       store.cancels += 1;
       store.phase = 'idle';
-    } else if (f.kind === FrameType.Clip && store.clipboardSync) {
-      await this.handleClip(f);
+    } else if (f.kind === FrameType.Clip) {
+      await this.clip.handle(f, peerName);
     } else if (f.kind === FrameType.Ack) {
       decodeAck(f.body);
     }
   }
 
+  private async abortReceive(): Promise<void> {
+    await this.recvSink?.abort().catch(() => {});
+    await this.preopenedSink?.abort().catch(() => {});
+    this.recvSink = null;
+    this.preopenedSink = null;
+  }
+
   private updateProgress(done: number, total: number, startMs: number): void {
     const elapsed = Math.max(0.05, (performance.now() - startMs) / 1000);
     store.speedBps = done / elapsed;
-    store.progress = total > 0 ? done / total : 1;
+    store.progress = total > 0 ? Math.min(1, done / total) : 1;
     store.etaSec = store.speedBps > 0 ? Math.max(0, (total - done) / store.speedBps) : 0;
   }
 
@@ -98,15 +120,22 @@ export class TransferEngine {
       const merged = new Uint8Array(this.recvLeafBytes);
       let p = 0;
       for (const c of this.recvLeafChunks) { merged.set(c, p); p += c.length; }
-      this.recvLeafChunks = [];
-      this.recvLeafBytes = 0;
+      this.recvLeafChunks = []; this.recvLeafBytes = 0;
       const hash = await blake3Hash(merged);
       if (!ctEqual(hash, digest)) {
         await link.sendFrame(encodeAck(f.transfer, f.file, f.offset, BigInt(merged.length), ACK_STATUS.RESEND));
         return;
       }
       this.recvLeaves.push(hash);
-      await this.recvSink?.writeChunk(merged);
+      try {
+        await this.recvSink?.writeChunk(merged);
+      } catch {
+        await this.abortReceive();
+        store.phase = 'failed';
+        store.showToast(tr(store.lang, 'web.storage.low'));
+        await link.sendFrame(encodeAbort(f.transfer, 4)).catch(() => {});
+        return;
+      }
       this.recvCreditReleased += merged.length;
       if (this.recvCreditReleased + RECV_WINDOW - this.recvCreditGranted >= RECV_WINDOW / 4) {
         this.recvCreditGranted = this.recvCreditReleased + RECV_WINDOW;
@@ -116,47 +145,38 @@ export class TransferEngine {
     } else if (scope === DONE_SCOPE.FILE) {
       const root = await fileRootFromLeaves(this.recvLeaves);
       if (!ctEqual(root, digest)) {
-        await this.recvSink?.abort();
+        await this.abortReceive();
         store.phase = 'failed';
         return;
       }
-      await this.recvSink?.commit();
+      try {
+        await this.recvSink?.commit();
+      } catch {
+        await this.abortReceive();
+        store.phase = 'failed';
+        store.showToast(tr(store.lang, 'web.storage.low'));
+        return;
+      }
       this.recvSink = null;
       await link.sendFrame(encodeAck(f.transfer, f.file, 0n, BigInt(this.recvFileTotal), ACK_STATUS.FILE_COMMITTED));
     } else if (scope === DONE_SCOPE.TRANSFER) {
       await link.sendFrame(encodeAck(f.transfer, 0, 0n, 0n, ACK_STATUS.TRANSFER_DONE));
-      store.progress = 1;
-      store.phase = 'done';
-      store.endNote = fill(store.lang, 'dock.end', { size: formatBytes(this.recvFileTotal) });
-      store.pushHistory({ title: this.recvFileName, peerName, bytes: this.recvFileTotal, received: true, more: 0 });
+      const total = this.recvTotalBytes || this.recvFileTotal;
+      const title = this.recvFirstName || this.recvFileName;
+      store.progress = 1; store.phase = 'done';
+      store.endNote = fill(store.lang, 'dock.end', { size: formatBytes(total) });
+      store.pushHistory({ title, peerName, bytes: total, received: true, more: Math.max(0, this.recvEntries - 1) });
       store.ripple();
     }
   }
 
-  private async handleClip(f: RawFrame): Promise<void> {
-    const c = decodeClip(f.body);
-    if (!this.clipBuf || this.clipBuf.id !== f.transfer) {
-      this.clipBuf = { id: f.transfer, total: c.total, kind: c.kind, parts: [], got: 0 };
-    }
-    this.clipBuf.parts.push(c.chunk);
-    this.clipBuf.got += c.chunk.length;
-    if (this.clipBuf.got >= this.clipBuf.total) {
-      const full = new Uint8Array(this.clipBuf.total);
-      let p = 0;
-      for (const part of this.clipBuf.parts) { full.set(part, p); p += part.length; }
-      if (this.clipBuf.kind === CLIP_KIND.TEXT) {
-        await navigator.clipboard?.writeText(new TextDecoder().decode(full)).catch(() => {});
-        store.showToast(tr(store.lang, 'web.clip.copied'));
-      }
-      this.clipBuf = null;
-    }
-  }
-
-  async answerOffer(link: LintelLink, accept: boolean, conflict: ConflictPolicy): Promise<void> {
+  async answerOffer(link: LintelLink, accept: boolean, conflict: ConflictPolicy, fromGesture = true): Promise<void> {
     const o = store.offer;
+    if (!o) return;
+    const pre = accept && fromGesture && o.entries === 1 ? await prepareSaveSink(o.title, o.bytes) : null;
+    this.preopenedSink = pre;
     store.offer = null;
     store.sheet = 'none';
-    if (!o) return;
     await link.sendFrame(accept ? encodeAccept(o.transferId, conflict) : encodeDecline(o.transferId, 2));
   }
 
@@ -165,26 +185,22 @@ export class TransferEngine {
     const transferId = this.nextTransferId++;
     this.cancelled = false; this.creditGranted = 0; this.creditUsed = 0;
     store.receiving = false; store.activePeerName = peerName; store.progress = 0; store.phase = 'waiting';
-
     await link.sendFrame(encodeOffer(transferId, items.length, BigInt(totalBytes), items[0]!.relPath));
     const accepted = await new Promise<boolean>((r) => { this.offerWaiter = r; });
-    if (!accepted) { store.phase = 'idle'; return; }
+    if (!accepted || this.cancelled) { store.phase = 'idle'; return; }
 
     store.phase = 'active';
     const startMs = performance.now();
     let sentTotal = 0;
-
     for (let idx = 0; idx < items.length; idx++) {
       const { file, relPath } = items[idx]!;
       await link.sendFrame(encodeManifestEntry(transferId, idx, relPath, BigInt(file.size), BigInt(file.lastModified)));
       const leaves: Uint8Array[] = [];
-
       for (let leafStart = 0; leafStart < file.size; leafStart += LEAF_SIZE) {
         if (this.cancelled) return;
         const leafBytes = new Uint8Array(await file.slice(leafStart, Math.min(leafStart + LEAF_SIZE, file.size)).arrayBuffer());
         const leafDigest = await blake3Hash(leafBytes);
         leaves.push(leafDigest);
-
         for (let off = 0; off < leafBytes.length; off += MAX_BODY) {
           while (store.paused && !this.cancelled) await new Promise((r) => setTimeout(r, 100));
           if (this.cancelled) return;
@@ -202,36 +218,29 @@ export class TransferEngine {
       }
       await link.sendFrame(encodeDone(transferId, idx, 0n, DONE_SCOPE.FILE, await fileRootFromLeaves(leaves)));
     }
-
     await link.sendFrame(encodeDone(transferId, 0, 0n, DONE_SCOPE.TRANSFER));
-    store.progress = 1;
-    store.phase = 'done';
+    store.progress = 1; store.phase = 'done';
     store.endNote = fill(store.lang, 'dock.end', { size: formatBytes(totalBytes) });
     store.pushHistory({ title: items[0]!.relPath, peerName, bytes: totalBytes, received: false, more: items.length - 1 });
-    store.tray = [];
-    store.ripple();
+    store.tray = []; store.ripple();
   }
 
-  async sendText(link: LintelLink, text: string): Promise<void> {
-    if (!text) return;
-    const bytes = new TextEncoder().encode(text).slice(0, 1024 * 1024);
-    const id = this.nextClipId++;
-    for (let off = 0; off < bytes.length; off += MAX_BODY - 5) {
-      await link.sendFrame(encodeClip(id, BigInt(off), bytes.length, CLIP_KIND.TEXT, bytes.subarray(off, Math.min(off + MAX_BODY - 5, bytes.length))));
-    }
-    store.showToast(tr(store.lang, 'web.text.sent'));
-  }
+  async sendText(link: LintelLink, text: string): Promise<void> { await this.clip.sendText(link, text); }
+  async sendClipboard(link: LintelLink): Promise<void> { await this.clip.sendClipboard(link); }
 
-  async sendClipboard(link: LintelLink): Promise<void> {
-    const text = await navigator.clipboard.readText();
-    if (text) await this.sendText(link, text);
+  onPeerClosed(): void {
+    this.cancelled = true;
+    this.offerWaiter?.(false); this.offerWaiter = null;
+    for (const w of this.creditWaiters.splice(0)) w();
+    void this.abortReceive();
+    if (store.phase === 'waiting' || store.phase === 'active') store.phase = 'failed';
   }
 
   async cancel(link: LintelLink | null): Promise<void> {
     this.cancelled = true;
+    this.offerWaiter?.(false); this.offerWaiter = null;
     for (const w of this.creditWaiters.splice(0)) w();
-    await this.recvSink?.abort().catch(() => {});
-    this.recvSink = null;
+    await this.abortReceive();
     if (link) await link.sendFrame(encodeAbort(this.recvTransferId, 1)).catch(() => {});
     store.cancels += 1;
     store.phase = 'idle';

@@ -69,7 +69,8 @@ export class WebSessionController {
 
   connectToPeer(peerId: string): void {
     this.startLink(peerId, true, this.radar!);
-    store.sheet = 'sas';
+    store.sheet = 'none';
+    store.phase = 'pairing';
   }
 
   /** Starts a 0-KB offline hotspot pairing as initiator and returns compact L1O: offer token. */
@@ -139,6 +140,7 @@ export class WebSessionController {
       onClose: () => {
         link.fail('closed');
         this.links.delete(peerId);
+        this.engine.onPeerClosed();
         store.peers = store.peers.filter((p) => p.id !== peerId);
       },
     }, offlineOnly);
@@ -178,6 +180,8 @@ export class WebSessionController {
       if (store.sas?.peerId === peerId) store.sas = { ...store.sas, phase: 'matched', matchedName: info.name };
       this.room?.close();
       this.room = null;
+      store.roomCode = '';
+      store.roomExpiresAt = 0;
       this.readLoop(link);
     } catch {
       store.phase = 'idle';
@@ -204,14 +208,16 @@ export class WebSessionController {
 
   async answerOffer(accept: boolean, conflict: ConflictPolicy): Promise<void> {
     const link = store.offer ? this.links.get(store.offer.peerId) : null;
-    if (link) await this.engine.answerOffer(link, accept, conflict);
+    if (link) await this.engine.answerOffer(link, accept, conflict, true).catch(() => { store.phase = 'failed'; });
   }
 
   async sendTray(): Promise<void> {
     const peer = store.selectedPeer;
     const link = peer ? this.links.get(peer.id) : null;
     if (peer && link && store.tray.length > 0) {
-      await this.engine.sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath })));
+      await this.engine
+        .sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath })))
+        .catch(() => { store.phase = 'failed'; });
     }
   }
 
