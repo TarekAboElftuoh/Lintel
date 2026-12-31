@@ -4,6 +4,7 @@ import type { QueuedFile } from '../storage/files';
 
 export type SheetKind = 'none' | 'connect' | 'sas' | 'offer' | 'settings' | 'history' | 'device' | 'about' | 'onboarding' | 'text';
 export type LaneKind = 'lan' | 'wan' | 'relay';
+export type ConnectStep = 'idle' | 'waiting' | 'connecting' | 'securing' | 'sas';
 export type ConflictPolicy = 1 | 2 | 3; // 1 keep both, 2 skip, 3 replace
 
 export interface PeerInfo {
@@ -128,10 +129,12 @@ export class LintelStore {
   roomCode = $state('');
   roomExpiresAt = $state(0);
   roomRole = $state<'idle' | 'hosting' | 'joining' | 'connecting'>('idle');
+  connectStep = $state<ConnectStep>('idle');
   connectError = $state('');
   toast = $state('');
 
   get rtl(): boolean { return this.lang === 'ar'; }
+  get connectedCount(): number { return this.peers.filter((p) => p.connected && p.paired).length; }
   get selectedPeer(): PeerInfo | null { return this.peers.find((p) => p.id === this.selectedPeerId) ?? this.peers[0] ?? null; }
   get trayBytes(): number { return this.tray.reduce((sum, item) => sum + item.size, 0); }
 

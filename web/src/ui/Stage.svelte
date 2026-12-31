@@ -21,7 +21,7 @@
   let live = $derived(!ended && store.phase !== 'idle' && store.phase !== 'held' && store.phase !== 'pairing');
   let fast = $derived(live && store.phase !== 'waiting' && store.phase !== 'verifying');
   let gathered = $derived(live || (ended && store.peers.length > 0));
-  let showWords = $derived(store.phase !== 'idle');
+  let showWords = $derived(store.phase !== 'idle' && store.sheet !== 'sas');
   let shownPeers = $derived(store.peers.slice(0, 3));
   let tone = $derived(cssInk(store.phase));
   let speed = $derived(formatSpeed(store.paused ? 0 : store.speedBps));

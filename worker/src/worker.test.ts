@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hashLanGroup, isOriginAllowed, normalizeLanIp, ROOM_RE } from './auth';
 import { FALLBACK_URL, parseLatestRelease } from './release';
+import { dedupeOtherRoomSockets, pickRoomInitiator } from './room-logic';
 
 describe('lintel-signal worker helpers', () => {
   it('enforces strict origin allowlist while allowing native clients without Origin', () => {
@@ -39,10 +40,39 @@ describe('lintel-signal worker helpers', () => {
     expect(normalizeLanIp('::ffff:203.0.113.5')).toBe('203.0.113.5');
 
     const devA = await hashLanGroup('2001:db8:abcd:12::1001', 'secret-1', t0);
-    const devB = await hashLanGroup('2001:0db8:abcd:12:4444:5555:6666:7777', 'secret-1', t0);
+    const devB = await hashLanGroup('2001:db8:abcd:12:4444:5555:6666:7777', 'secret-1', t0);
     const otherWifi = await hashLanGroup('2001:db8:abcd:13::1001', 'secret-1', t0);
     expect(devA).toBe(devB);
     expect(devA).not.toBe(otherWifi);
+  });
+
+  it('picks deterministic room initiator with zero glare and respects replayed offers', () => {
+    const pc = { id: 'client-aaa', name: 'PC', kind: 'laptop' as const };
+    const mobile = { id: 'client-zzz', name: 'Phone', kind: 'phone' as const };
+
+    expect(pickRoomInitiator(pc.id, [], false)).toBe(false);
+    expect(pickRoomInitiator(pc.id, [mobile], false)).toBe(true);
+    expect(pickRoomInitiator(mobile.id, [pc], false)).toBe(false);
+    // If an offer is already buffered for replay, newcomer is always answerer
+    expect(pickRoomInitiator(pc.id, [mobile], true)).toBe(false);
+  });
+
+  it('deduplicates same-clientId room sockets on reconnect so peer count never becomes 2', () => {
+    const closed: string[] = [];
+    const entries = [
+      { socket: 'ws-pc-1', meta: { id: 'pc-1', name: 'PC', kind: 'laptop' as const } },
+      { socket: 'ws-mob-old', meta: { id: 'mob-1', name: 'Phone', kind: 'phone' as const } },
+      { socket: 'ws-mob-new', meta: { id: 'mob-1', name: 'Phone', kind: 'phone' as const } },
+    ];
+    // When mob-1 reconnects, excludeId = 'mob-1' -> only pc-1 remains (count 1, never 2)
+    const fromMobView = dedupeOtherRoomSockets(entries, 'mob-1', (s) => closed.push(s));
+    expect(fromMobView.peers.map((p) => p.id)).toEqual(['pc-1']);
+
+    // When pc-1 inspects others, duplicate mob-1 sockets collapse to 1 and older socket is closed
+    const fromPcView = dedupeOtherRoomSockets(entries, 'pc-1', (s) => closed.push(s));
+    expect(fromPcView.peers.map((p) => p.id)).toEqual(['mob-1']);
+    expect(fromPcView.sockets).toEqual(['ws-mob-new']);
+    expect(closed).toEqual(['ws-mob-old']);
   });
 
   it('parses latest GitHub release for .exe and .apk while ignoring signatures and hashes', () => {

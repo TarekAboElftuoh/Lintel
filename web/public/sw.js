@@ -1,5 +1,5 @@
 /* Scoped strictly to /Lintel/ — caches static app shell for 0-KB offline hotspot reopen. */
-const CACHE = 'lintel-web-v4';
+const CACHE = 'lintel-web-v6';
 const BASE = '/Lintel/';
 
 self.addEventListener('install', (event) => {

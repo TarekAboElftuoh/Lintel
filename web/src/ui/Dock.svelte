@@ -1,7 +1,7 @@
 <script lang="ts">
   import { store } from '../state/app.svelte';
   import { fill, tr } from '../i18n/strings';
-  import { ellipsizeMiddle, formatBytes, formatSpeed, ltr, own } from '../i18n/bidi';
+  import { ellipsizeMiddle, formatBytes, formatSpeed, own } from '../i18n/bidi';
   import { cssInk } from '../fibre/tone';
   import Icon from './Icon.svelte';
   import ArmButton from './ArmButton.svelte';
@@ -28,7 +28,7 @@
   let ended = $derived(store.phase === 'done' || store.phase === 'failed');
   let live = $derived(!ready && !ended);
   let ink = $derived(cssInk(store.phase));
-  let nearbyCount = $derived(store.nearby.length);
+  let isConnected = $derived(store.connectedCount > 0 && Boolean(store.selectedPeer?.connected));
   let sendLabel = $derived(
     store.tray.length > 0
       ? fill(store.lang, 'dock.send', { size: formatBytes(store.trayBytes) })
@@ -87,6 +87,10 @@
               <Icon name="plus" size={16} color="var(--main)" />
               <span>{tr(store.lang, 'dock.add')}</span>
             </button>
+            <button type="button" class="add-more" onclick={onPickFolder}>
+              <Icon name="folder" size={15} color="var(--main)" />
+              <span>{tr(store.lang, 'web.dock.folder')}</span>
+            </button>
           </div>
         {:else if live}
           <div class="route">
@@ -110,28 +114,22 @@
           class="primary"
           onclick={() => {
             if (store.tray.length === 0) onPick();
-            else if (store.selectedPeer?.connected) onSend();
+            else if (isConnected) onSend();
             else store.sheet = 'connect';
           }}
         >
           <Icon name="send" size={18} color="var(--on-main)" />
           <span>{sendLabel}</span>
         </button>
-        <button type="button" class="secondary icon-btn" onclick={onPickFolder} aria-label={tr(store.lang, 'web.dock.folder')} title={tr(store.lang, 'web.dock.folder')}>
-          <Icon name="folder" size={17} color="var(--main)" />
-          <span class="sec-lbl">{tr(store.lang, 'web.dock.folder')}</span>
-        </button>
-        {#if store.selectedPeer?.connected}
-          <button type="button" class="secondary icon-btn" onclick={() => (store.sheet = 'text')} aria-label={tr(store.lang, 'web.dock.text')} title={tr(store.lang, 'web.dock.text')}>
+        {#if isConnected}
+          <button type="button" class="secondary" onclick={() => (store.sheet = 'text')} aria-label={tr(store.lang, 'web.dock.text')}>
             <Icon name="text" size={17} color="var(--main)" />
-            <span class="sec-lbl">{tr(store.lang, 'web.dock.text')}</span>
+            <span>{tr(store.lang, 'web.dock.text')}</span>
           </button>
         {:else}
-          <button type="button" class="secondary icon-btn" class:accent={nearbyCount > 0} onclick={() => (store.sheet = 'connect')} aria-label={tr(store.lang, 'nav.connect')}>
+          <button type="button" class="secondary" onclick={() => (store.sheet = 'connect')} aria-label={tr(store.lang, 'nav.connect')}>
             <Icon name="connect" size={17} color="var(--main)" />
-            <span>
-              {tr(store.lang, 'nav.connect')}{#if nearbyCount > 0}{' '}{ltr(`(${nearbyCount})`)}{/if}
-            </span>
+            <span>{tr(store.lang, 'nav.connect')}</span>
           </button>
         {/if}
       {:else if live}
@@ -180,32 +178,24 @@
   .route-speed { font-size: 12px; color: var(--text); }
   .route-bar { width: 96px; height: 2px; margin-top: 4px; border-radius: 1px; background: var(--main); }
   .end-note { margin: 0; font-size: 13px; color: var(--text-dim); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-s); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
   .primary, .secondary {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: var(--primary-h); padding: 0 16px; border-radius: var(--radius-control);
+    min-height: var(--primary-h); padding: 0 20px; border-radius: var(--radius-control);
     font-weight: 700; font-size: 14px; white-space: nowrap;
     transition: background var(--press-ms) var(--ease), transform var(--press-ms) var(--ease), border-color var(--press-ms) var(--ease);
   }
-  .primary { background: var(--main); color: var(--on-main); min-width: clamp(104px, 28vw, 152px); padding: 0 20px; }
+  .primary { background: var(--main); color: var(--on-main); min-width: clamp(120px, 32vw, 168px); }
   .primary:hover { background: var(--main-hover); }
   .primary:active, .secondary:active { transform: scale(0.97); }
-  .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); }
+  .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); min-width: 112px; }
   .secondary:hover { border-color: var(--main); }
-  .secondary.accent { border-color: var(--main); color: var(--main); }
-  .icon-btn { padding: 0 14px; min-width: var(--target); }
   .corner-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    min-height: var(--target);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; min-height: var(--target);
   }
   @media (max-width: 380px) {
     .dock { padding: 0 8px max(4px, env(safe-area-inset-bottom, 0px)); }
-    .primary { padding: 0 14px; min-width: 96px; }
-    .sec-lbl { display: none; }
-    .icon-btn { padding: 0 11px; }
+    .primary, .secondary { padding: 0 14px; min-width: 0; }
   }
 </style>

@@ -52,7 +52,6 @@
     {#if sas.phase === 'compare' || sas.phase === 'waiting'}
       <div class="code numeric" dir="ltr">{sas.code}</div>
       <div class="meta">
-        <span>{tr(store.lang, 'web.sas.confirm')}</span>
         <span>{sas.transport} · {ltr(`${secs}s`)}</span>
       </div>
 

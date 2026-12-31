@@ -11,8 +11,8 @@ export type SignalEvent =
   | { type: 'peer-joined'; peer: RemotePeerMeta }
   | { type: 'peer-updated'; peer: RemotePeerMeta }
   | { type: 'peer-left'; id: string }
-  | { type: 'sdp'; from: string; fromName: string; fromKind: RemotePeerMeta['kind']; sdp: RTCSessionDescriptionInit }
-  | { type: 'ice'; from: string; candidate: RTCIceCandidateInit };
+  | { type: 'sdp'; from: string; fromName: string; fromKind: RemotePeerMeta['kind']; epoch?: number; sdp: RTCSessionDescriptionInit }
+  | { type: 'ice'; from: string; epoch?: number; candidate: RTCIceCandidateInit };
 
 export function defaultSignalBase(): string {
   const envUrl = import.meta.env.VITE_SIGNAL_URL as string | undefined;

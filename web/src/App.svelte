@@ -36,7 +36,7 @@
 
   function onSplashDone() {
     store.splash = false;
-    if (!joinedByDeepLink && store.sheet === 'none' && store.shouldShowOnboarding()) {
+    if (!joinedByDeepLink && store.sheet === 'none' && !store.sas && store.shouldShowOnboarding()) {
       store.sheet = 'onboarding';
     }
   }
@@ -84,7 +84,7 @@
 
 <svelte:window ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} onpaste={onPaste} />
 
-<div class="shell">
+<div class="shell" data-connected-count={store.connectedCount}>
   <TopBar />
   <Stage onRenameSelf={(n) => controller?.renameSelf(n)} />
   <Dock

@@ -56,3 +56,10 @@
   --emerge-ms: 620ms;
   --aim-ms: 180ms;
 }
+
+@media (max-width: 600px) {
+  :root {
+    --target: 48px;
+    --primary-h: 48px;
+  }
+}

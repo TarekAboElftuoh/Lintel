@@ -159,12 +159,11 @@ export class LintelLink {
     }
 
     const code = await sasCode(handshakeHash, sInit, sResp, rInit, rResp);
-    onSasReady(code);
-
     const localDecision = new Promise<boolean>((resolve) => {
       this.localSasResolve = resolve;
     });
     const remoteMatchPromise = this.readRecordPlain().then((msg) => ctEqual(msg, SAS_MATCH_MSG)).catch(() => false);
+    onSasReady(code);
 
     const userMatched = await localDecision;
     if (!userMatched) return false;
