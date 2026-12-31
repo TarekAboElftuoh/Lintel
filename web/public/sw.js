@@ -1,12 +1,12 @@
 /* Scoped strictly to /Lintel/ — caches static app shell for 0-KB offline hotspot reopen. */
-const CACHE = 'lintel-web-v1';
+const CACHE = 'lintel-web-v2';
 const BASE = '/Lintel/';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll([BASE, `${BASE}manifest.webmanifest`]))
+      .then((cache) => cache.addAll([BASE, `${BASE}manifest.webmanifest`, `${BASE}favicon.svg`]))
       .then(() => self.skipWaiting()),
   );
 });

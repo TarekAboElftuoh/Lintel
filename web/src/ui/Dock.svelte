@@ -1,7 +1,7 @@
 <script lang="ts">
   import { store } from '../state/app.svelte';
   import { fill, tr } from '../i18n/strings';
-  import { ellipsizeMiddle, formatBytes, formatSpeed, own } from '../i18n/bidi';
+  import { ellipsizeMiddle, formatBytes, formatSpeed, ltr, own } from '../i18n/bidi';
   import { cssInk } from '../fibre/tone';
   import Icon from './Icon.svelte';
   import ArmButton from './ArmButton.svelte';
@@ -28,6 +28,7 @@
   let ended = $derived(store.phase === 'done' || store.phase === 'failed');
   let live = $derived(!ready && !ended);
   let ink = $derived(cssInk(store.phase));
+  let nearbyCount = $derived(store.nearby.length);
   let sendLabel = $derived(
     store.tray.length > 0
       ? fill(store.lang, 'dock.send', { size: formatBytes(store.trayBytes) })
@@ -116,19 +117,21 @@
           <Icon name="send" size={18} color="var(--on-main)" />
           <span>{sendLabel}</span>
         </button>
-        <button type="button" class="secondary icon-btn" onclick={onPickFolder} aria-label={tr(store.lang, 'web.dock.folder')}>
+        <button type="button" class="secondary icon-btn" onclick={onPickFolder} aria-label={tr(store.lang, 'web.dock.folder')} title={tr(store.lang, 'web.dock.folder')}>
           <Icon name="folder" size={17} color="var(--main)" />
           <span class="sec-lbl">{tr(store.lang, 'web.dock.folder')}</span>
         </button>
         {#if store.selectedPeer?.connected}
-          <button type="button" class="secondary icon-btn" onclick={() => (store.sheet = 'text')} aria-label={tr(store.lang, 'web.dock.text')}>
+          <button type="button" class="secondary icon-btn" onclick={() => (store.sheet = 'text')} aria-label={tr(store.lang, 'web.dock.text')} title={tr(store.lang, 'web.dock.text')}>
             <Icon name="text" size={17} color="var(--main)" />
             <span class="sec-lbl">{tr(store.lang, 'web.dock.text')}</span>
           </button>
         {:else}
-          <button type="button" class="secondary icon-btn" onclick={() => (store.sheet = 'connect')} aria-label={tr(store.lang, 'nav.connect')}>
-            <Icon name="link" size={17} color="var(--main)" />
-            <span class="sec-lbl">{tr(store.lang, 'nav.connect')}</span>
+          <button type="button" class="secondary icon-btn" class:accent={nearbyCount > 0} onclick={() => (store.sheet = 'connect')} aria-label={tr(store.lang, 'nav.connect')}>
+            <Icon name="connect" size={17} color="var(--main)" />
+            <span>
+              {tr(store.lang, 'nav.connect')}{#if nearbyCount > 0}{' '}{ltr(`(${nearbyCount})`)}{/if}
+            </span>
           </button>
         {/if}
       {:else if live}
@@ -140,17 +143,25 @@
         <button type="button" class="secondary" onclick={onReset}>{tr(store.lang, 'dock.again')}</button>
       {/if}
     </div>
+  </div>
 
-    <div class="subbar">
-      <div class="sub-dl"><NativeDownloads compact /></div>
-      <div class="sub-sig"><Signature /></div>
-    </div>
+  <div class="corner-bar">
+    <NativeDownloads compact />
+    <Signature compact />
   </div>
 </footer>
 
 <style>
-  .dock { position: relative; z-index: 2; padding: 0 clamp(12px, 4vw, 48px) max(8px, env(safe-area-inset-bottom, 0px)); flex: none; }
-  .inner { max-width: var(--dock-max); margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  .dock {
+    position: relative;
+    z-index: 2;
+    padding: 0 clamp(12px, 2.5vw, 24px) max(4px, env(safe-area-inset-bottom, 0px));
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .inner { max-width: var(--dock-max); width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
   .rail { height: 2px; border-radius: 1px; background: var(--hairline); overflow: hidden; opacity: 0; transition: opacity var(--fade-ms) var(--ease); }
   .rail.visible { opacity: 1; }
   .fill { height: 100%; border-radius: 1px; transition: background var(--fade-ms) var(--ease); }
@@ -172,23 +183,29 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-s); }
   .primary, .secondary {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: var(--primary-h); padding: 0 18px; border-radius: var(--radius-control);
-    font-weight: 700; font-size: 14px;
+    min-height: var(--primary-h); padding: 0 16px; border-radius: var(--radius-control);
+    font-weight: 700; font-size: 14px; white-space: nowrap;
     transition: background var(--press-ms) var(--ease), transform var(--press-ms) var(--ease), border-color var(--press-ms) var(--ease);
   }
-  .primary { background: var(--main); color: var(--on-main); min-width: min(168px, 44vw); }
+  .primary { background: var(--main); color: var(--on-main); min-width: clamp(104px, 28vw, 152px); padding: 0 20px; }
   .primary:hover { background: var(--main-hover); }
   .primary:active, .secondary:active { transform: scale(0.97); }
   .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); }
   .secondary:hover { border-color: var(--main); }
+  .secondary.accent { border-color: var(--main); color: var(--main); }
   .icon-btn { padding: 0 14px; min-width: var(--target); }
-  .subbar {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    padding-top: 8px; border-top: 1px solid var(--hairline);
+  .corner-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: var(--target);
   }
-  .sub-dl, .sub-sig { display: flex; justify-content: center; width: 100%; }
-  @media (max-width: 400px) {
+  @media (max-width: 380px) {
+    .dock { padding: 0 8px max(4px, env(safe-area-inset-bottom, 0px)); }
+    .primary { padding: 0 14px; min-width: 96px; }
     .sec-lbl { display: none; }
-    .icon-btn { padding: 0 12px; }
+    .icon-btn { padding: 0 11px; }
   }
 </style>

@@ -21,6 +21,7 @@
   let live = $derived(!ended && store.phase !== 'idle' && store.phase !== 'held' && store.phase !== 'pairing');
   let fast = $derived(live && store.phase !== 'waiting' && store.phase !== 'verifying');
   let gathered = $derived(live || (ended && store.peers.length > 0));
+  let showWords = $derived(store.phase !== 'idle');
   let shownPeers = $derived(store.peers.slice(0, 3));
   let tone = $derived(cssInk(store.phase));
   let speed = $derived(formatSpeed(store.paused ? 0 : store.speedBps));
@@ -51,16 +52,12 @@
       case 'verifying': return tr(l, 'state.verifying');
       case 'done': return tr(l, 'state.done');
       case 'failed': return tr(l, 'state.failed');
-      default: return tr(l, 'state.idle');
+      default: return '';
     }
   });
 
   let subline = $derived.by(() => {
     const l = store.lang;
-    if (store.phase === 'idle') {
-      if (store.nearby.length > 0) return tr(l, 'sub.nearby');
-      return store.peers.length > 0 ? tr(l, 'web.dock.pasteHint') : tr(l, 'web.radar.empty');
-    }
     if (store.phase === 'stalled') return tr(l, 'sub.stalled');
     if (store.phase === 'done') {
       const pName = own(store.activePeerName || store.selectedPeer?.name || '');
@@ -76,8 +73,8 @@
   });
 
   function nodePos(slot: number, count: number): { x: number; y: number } {
-    const open = height - (fast ? 190 : 88);
-    const axis = Math.max(open * 0.52, 56);
+    const open = height - (fast ? 180 : 64);
+    const axis = Math.max(open * 0.5, 56);
     const step = count > 2 ? Math.min(width * 0.26, 300) : Math.min(width * 0.32, 380);
     const off = slot - (Math.max(count, slot + 1) - 1) / 2;
     const x = width / 2 + (gathered ? 0 : off * step * (store.rtl ? -1 : 1));
@@ -98,8 +95,8 @@
         canvasEl,
         () => {
           const rect = stageEl?.getBoundingClientRect();
-          const wRect = wordsEl?.getBoundingClientRect();
-          const top = rect?.top ?? 52;
+          const wRect = showWords ? wordsEl?.getBoundingClientRect() : null;
+          const top = rect?.top ?? 56;
           const nodes = shownPeers.map((_, i) => {
             const pos = nodePos(i, shownPeers.length);
             return { x: pos.x, y: top + pos.y, nameWidth: 120, tied: true };
@@ -110,10 +107,9 @@
             speed: [store.speedBps, 0, 0, 0], broken: [false, false, false, false],
             waves: store.waves, cancels: store.cancels, stageTop: top, stageHeight: rect?.height ?? height,
             nodes, peerSlot: peerIdx, litSlot: peerIdx,
-            calm: {
-              x: wRect?.left ?? width * 0.25, y: wRect?.top ?? height - 90,
-              w: wRect?.width ?? width * 0.5, h: (wRect?.height ?? 64) + (fast ? 110 : 0),
-            },
+            calm: wRect
+              ? { x: wRect.left, y: wRect.top, w: wRect.width, h: wRect.height + (fast ? 110 : 0) }
+              : { x: 0, y: 0, w: 0, h: 0 },
           };
         },
         (rail) => { store.rail = rail; },
@@ -132,16 +128,6 @@
 <canvas bind:this={canvasEl} class="fibre-canvas" aria-hidden="true"></canvas>
 
 <main bind:this={stageEl} class="stage">
-  <div class="status-strip">
-    <div class="route-pill" role="status">
-      <span class="dot-live" class:on={statusPill.live} aria-hidden="true"></span>
-      <span class="route-txt">{statusPill.text}</span>
-    </div>
-    <div class="mob-pill">
-      <DevicePill compact onRename={onRenameSelf} />
-    </div>
-  </div>
-
   {#each shownPeers as peer, idx (peer.id)}
     {@const pos = nodePos(idx, shownPeers.length)}
     {@const isSelected = store.selectedPeer?.id === peer.id}
@@ -161,10 +147,16 @@
     </div>
   {/if}
 
-  <section bind:this={wordsEl} class="words" aria-live="polite">
-    <h1 class:live>{headline}</h1>
-    <p class="sub">{subline}</p>
-  </section>
+  {#if showWords}
+    <section bind:this={wordsEl} class="words" aria-live="polite">
+      <h2 class:live>{headline}</h2>
+      {#if subline}<p class="sub">{subline}</p>{/if}
+    </section>
+  {:else}
+    <div class="self-anchor">
+      <DevicePill onRename={onRenameSelf} statusText={statusPill.text} live={statusPill.live} />
+    </div>
+  {/if}
 
   {#if store.phase === 'held'}
     <div class="drop-veil" aria-hidden="true">
@@ -179,22 +171,11 @@
 <style>
   .fibre-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
   .stage { position: relative; z-index: 1; flex: 1; width: 100%; overflow: hidden; }
-  .status-strip {
-    position: absolute; top: 6px; inset-inline: 12px; z-index: 3;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
-    pointer-events: none;
+  .self-anchor {
+    position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 3;
+    display: flex; justify-content: center; width: max-content; max-width: calc(100% - 24px);
   }
-  .status-strip > * { pointer-events: auto; }
-  .route-pill {
-    display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--hairline);
-    background: var(--well); color: var(--text-dim); font-size: 12px; font-weight: 600;
-  }
-  .route-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--unlit); flex: none; }
-  .dot-live.on { background: var(--main); }
-  .mob-pill { display: none; }
-  .speed { position: absolute; left: 0; right: 0; bottom: 78px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+  .speed { position: absolute; left: 0; right: 0; bottom: 72px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
   .digits { font-size: clamp(64px, min(11vw, 23vh), 120px); line-height: 0.82; letter-spacing: -0.045em; color: var(--text); }
   .meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 16px; }
   .unit { color: var(--main); }
@@ -203,9 +184,9 @@
     position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
     width: min(calc(100% - 32px), 620px); text-align: center; pointer-events: none;
   }
-  h1 { margin: 0; font-size: clamp(20px, 2.4vw, 24px); font-weight: 700; line-height: 1.22; }
-  h1.live { font-size: clamp(18px, 2vw, 22px); }
-  .sub { margin: 4px 0 0; min-height: 22px; color: var(--text-dim); font-size: 14px; }
+  h2 { margin: 0; font-size: clamp(19px, 2.2vw, 22px); font-weight: 700; line-height: 1.22; }
+  h2.live { font-size: clamp(18px, 2vw, 21px); }
+  .sub { margin: 4px 0 0; color: var(--text-dim); font-size: 14px; }
   .drop-veil {
     position: fixed; inset: 16px; z-index: 50; display: grid; place-items: center;
     background: rgba(0, 0, 0, 0.82); border: 1px solid var(--main); border-radius: var(--radius-sheet);
@@ -214,7 +195,4 @@
   .drop-frame { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px; text-align: center; }
   .drop-frame strong { font-size: 20px; color: var(--main); }
   .drop-frame span { font-size: 14px; color: var(--text-dim); }
-  @media (max-width: 720px) {
-    .mob-pill { display: inline-flex; }
-  }
 </style>

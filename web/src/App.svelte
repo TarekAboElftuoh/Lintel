@@ -79,7 +79,7 @@
 <svelte:window ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} onpaste={onPaste} />
 
 <div class="shell">
-  <TopBar onRenameSelf={(n) => controller?.renameSelf(n)} />
+  <TopBar />
   <Stage onRenameSelf={(n) => controller?.renameSelf(n)} />
   <Dock
     onPick={() => fileInput?.click()}

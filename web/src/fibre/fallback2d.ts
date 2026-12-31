@@ -16,13 +16,13 @@ export function drawFallback2d(
   const b = Math.round(Math.min(1, u.ink[2] ?? 0.83) * 255);
   ctx.lineWidth = Math.max(1, 1.2 * dpr);
 
-  const count = 14;
+  const count = 22;
   for (let i = 0; i < count; i++) {
     const t = i / (count - 1);
-    const y0 = h * (0.14 + t * 0.62);
-    const amp = (18 + (i % 4) * 14) * dpr;
-    const phase = u.tau * 0.45 + i * 0.7;
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.06 + (i % 3) * 0.04).toFixed(3)})`;
+    const y0 = h * (0.14 + t * 0.64);
+    const amp = (18 + (i % 5) * 16) * dpr;
+    const phase = u.tau * 0.45 + i * 0.65;
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(0.12 + (i % 4) * 0.045).toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(0, y0);
     ctx.bezierCurveTo(

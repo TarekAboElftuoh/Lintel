@@ -1,17 +1,20 @@
 <script lang="ts">
-  /** Centered TA13 signature (v2.1.0 brand.slint / Brand.kt): always LTR. */
+  /** TA13 signature (v2.1.0 brand.slint / Brand.kt): always LTR. */
   import Doorway from './Doorway.svelte';
+
+  let { compact = false }: { compact?: boolean } = $props();
 </script>
 
 <a
   class="sig"
+  class:compact
   href="https://ta13.online"
   target="_blank"
   rel="noopener noreferrer"
   dir="ltr"
   aria-label="Tarek AboElftouh. ta13.online"
 >
-  <Doorway size={14} />
+  <Doorway size={compact ? 11 : 14} />
   <span class="numeric">Tarek AboElftouh</span>
 </a>
 
@@ -27,6 +30,13 @@
     text-decoration: none;
     font-size: 13px;
     transition: color var(--press-ms) var(--ease);
+    flex: none;
+  }
+  .sig.compact {
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 11px;
+    color: var(--unlit);
   }
   .sig:hover, .sig:focus-visible {
     color: var(--text);

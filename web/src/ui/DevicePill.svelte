@@ -6,16 +6,17 @@
 
   let {
     onRename,
-    compact = false,
+    statusText = '',
+    live = false,
   }: {
     onRename: (name: string) => void;
-    compact?: boolean;
+    statusText?: string;
+    live?: boolean;
   } = $props();
 
   let editing = $state(false);
   let draft = $state('');
   let inputEl = $state<HTMLInputElement | null>(null);
-  const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
 
   function begin() {
     draft = store.deviceName;
@@ -43,7 +44,8 @@
 </script>
 
 {#if editing}
-  <form class="edit-box" class:compact onsubmit={(e) => { e.preventDefault(); commit(); }}>
+  <form class="edit-row" onsubmit={(e) => { e.preventDefault(); commit(); }}>
+    <span class="dot" class:on={live} aria-hidden="true"></span>
     <input
       bind:this={inputEl}
       type="text"
@@ -61,57 +63,91 @@
 {:else}
   <button
     type="button"
-    class="pill"
-    class:compact
-    title={tr(store.lang, 'web.device.edit')}
-    aria-label={`${tr(store.lang, 'web.device.edit')}: ${store.deviceName}`}
+    class="identity"
+    title={statusText ? `${tr(store.lang, 'web.device.edit')} · ${statusText}` : tr(store.lang, 'web.device.edit')}
+    aria-label={`${tr(store.lang, 'web.device.edit')}: ${store.deviceName}${statusText ? `. ${statusText}` : ''}`}
     onclick={begin}
   >
-    <Icon name={isMobile ? 'phone' : 'laptop'} size={15} color="var(--main)" />
+    <span class="dot" class:on={live} aria-hidden="true"></span>
     <span class="name">{own(store.deviceName)}</span>
-    <Icon name="pencil" size={13} color="var(--text-dim)" />
+    <span class="edit-cue" aria-hidden="true">
+      <Icon name="pencil" size={12} />
+    </span>
   </button>
 {/if}
 
 <style>
-  .pill {
+  .identity {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-height: var(--target);
-    max-width: 210px;
-    padding: 0 12px;
-    border-radius: var(--radius-chip);
-    border: 1px solid var(--hairline);
-    background: var(--well);
-    color: var(--text);
+    max-width: min(280px, calc(100vw - 32px));
+    padding: 0 14px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-dim);
     font-size: 13px;
-    font-weight: 600;
-    transition: border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
+    font-weight: 500;
+    transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
   }
-  .pill:hover {
-    border-color: var(--edge);
-    background: var(--pick);
+  .identity:hover, .identity:focus-visible {
+    color: var(--text);
+    background: var(--well);
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--unlit);
+    flex: none;
+  }
+  .dot.on {
+    background: var(--main);
   }
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 2px;
+    transition: border-color var(--press-ms) var(--ease);
   }
-  .edit-box {
+  .identity:hover .name, .identity:focus-visible .name {
+    border-bottom-color: var(--main);
+  }
+  .edit-cue {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    max-width: 230px;
+    color: var(--unlit);
+    flex: none;
+    transition: color var(--press-ms) var(--ease);
+  }
+  .identity:hover .edit-cue, .identity:focus-visible .edit-cue {
+    color: var(--main);
+  }
+  .edit-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--target);
+    max-width: min(296px, calc(100vw - 32px));
+    padding-inline-start: 10px;
   }
   .input {
-    width: 164px;
+    width: min(196px, calc(100vw - 110px));
     min-height: var(--target);
-    padding: 0 10px;
-    border-radius: var(--radius-chip);
-    border: 1px solid var(--main);
-    background: var(--well);
+    padding: 4px 2px;
+    border: 0;
+    border-bottom: 1.5px solid var(--main);
+    border-radius: 0;
+    background: transparent;
+    color: var(--text);
     font-size: 13px;
+    font-weight: 600;
+  }
+  .input:focus-visible {
+    outline: none;
   }
   .save-btn {
     width: var(--target);
@@ -121,8 +157,5 @@
     display: grid;
     place-items: center;
     flex: none;
-  }
-  .compact {
-    max-width: 196px;
   }
 </style>

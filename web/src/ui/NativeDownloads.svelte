@@ -21,30 +21,98 @@
     if (release.android?.size) parts.push(formatBytes(release.android.size));
     return parts.join(' · ');
   });
+  let winTitle = $derived(winMeta ? `${tr(store.lang, 'web.apps.win')} · ${winMeta}` : tr(store.lang, 'web.apps.win'));
+  let apkTitle = $derived(apkMeta ? `${tr(store.lang, 'web.apps.android')} · ${apkMeta}` : tr(store.lang, 'web.apps.android'));
 </script>
 
-<div class="dl-group" class:compact>
-  <a class="dl-btn" href={winUrl} target="_blank" rel="noopener noreferrer" download={release.windows?.name || undefined}>
-    <Icon name="download" size={compact ? 15 : 16} color="var(--main)" />
-    <span class="dl-text">
-      <span class="dl-label">{tr(store.lang, 'web.apps.win')}</span>
-      {#if winMeta}
-        <span class="dl-meta numeric" dir="ltr">{ltr(winMeta)}</span>
-      {/if}
-    </span>
-  </a>
-  <a class="dl-btn" href={apkUrl} target="_blank" rel="noopener noreferrer" download={release.android?.name || undefined}>
-    <Icon name="phone" size={compact ? 15 : 16} color="var(--main)" />
-    <span class="dl-text">
-      <span class="dl-label">{tr(store.lang, 'web.apps.android')}</span>
-      {#if apkMeta}
-        <span class="dl-meta numeric" dir="ltr">{ltr(apkMeta)}</span>
-      {/if}
-    </span>
-  </a>
-</div>
+{#if compact}
+  <div class="mini-dl" dir="ltr">
+    <a
+      class="mini-link"
+      href={winUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={release.windows?.name || undefined}
+      title={winTitle}
+      aria-label={winTitle}
+    >
+      <Icon name="download" size={13} />
+      <span class="plat">Windows</span>
+      <span class="numeric">.exe</span>
+    </a>
+    <span class="sep" aria-hidden="true">·</span>
+    <a
+      class="mini-link"
+      href={apkUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={release.android?.name || undefined}
+      title={apkTitle}
+      aria-label={apkTitle}
+    >
+      <span class="plat">Android</span>
+      <span class="numeric">.apk</span>
+    </a>
+  </div>
+{:else}
+  <div class="dl-group">
+    <a class="dl-btn" href={winUrl} target="_blank" rel="noopener noreferrer" download={release.windows?.name || undefined}>
+      <Icon name="download" size={16} color="var(--main)" />
+      <span class="dl-text">
+        <span class="dl-label">{tr(store.lang, 'web.apps.win')}</span>
+        {#if winMeta}
+          <span class="dl-meta numeric" dir="ltr">{ltr(winMeta)}</span>
+        {/if}
+      </span>
+    </a>
+    <a class="dl-btn" href={apkUrl} target="_blank" rel="noopener noreferrer" download={release.android?.name || undefined}>
+      <Icon name="phone" size={16} color="var(--main)" />
+      <span class="dl-text">
+        <span class="dl-label">{tr(store.lang, 'web.apps.android')}</span>
+        {#if apkMeta}
+          <span class="dl-meta numeric" dir="ltr">{ltr(apkMeta)}</span>
+        {/if}
+      </span>
+    </a>
+  </div>
+{/if}
 
 <style>
+  .mini-dl {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .mini-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: var(--target);
+    min-height: var(--target);
+    padding: 0 8px;
+    border-radius: var(--radius-chip);
+    color: var(--unlit);
+    font-size: 12px;
+    text-decoration: none;
+    transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
+  }
+  .mini-link:hover, .mini-link:focus-visible {
+    color: var(--main);
+    background: var(--well);
+  }
+  .sep {
+    color: var(--edge);
+    font-size: 12px;
+    user-select: none;
+  }
+  .plat {
+    font-weight: 500;
+  }
+  @media (max-width: 600px) {
+    .plat { display: none; }
+  }
   .dl-group {
     display: flex;
     flex-wrap: wrap;
@@ -84,27 +152,5 @@
     color: var(--text-dim);
     line-height: 1.1;
     white-space: nowrap;
-  }
-  .compact {
-    justify-content: center;
-    gap: 6px;
-  }
-  .compact .dl-btn {
-    padding: 0 12px;
-    border-color: var(--hairline);
-    background: var(--canvas);
-  }
-  .compact .dl-text {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6px;
-  }
-  .compact .dl-label {
-    font-size: 12px;
-  }
-  @media (max-width: 480px) {
-    .compact .dl-meta {
-      display: none;
-    }
   }
 </style>
