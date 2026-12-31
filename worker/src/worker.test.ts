@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashLanGroup, isOriginAllowed, normalizeLanIp, ROOM_RE } from './auth';
-import { FALLBACK_URL, parseLatestRelease, REPO_URL, resolveDirectDownloadTarget } from './release';
+import { FALLBACK_URL, parseExpandedAssetsHtml, parseLatestRelease, REPO_URL, resolveDirectDownloadTarget } from './release';
 import { dedupeOtherRoomSockets, pickRoomInitiator } from './room-logic';
 
 describe('lintel-signal worker helpers', () => {
@@ -115,5 +115,18 @@ describe('lintel-signal worker helpers', () => {
     expect(parsed.stale).toBe(true);
     expect(resolveDirectDownloadTarget(parsed, 'windows')).toBe(FALLBACK_URL);
     expect(resolveDirectDownloadTarget(parsed, 'android')).toBe(FALLBACK_URL);
+  });
+
+  it('parses expanded_assets HTML fallback cleanly when api.github.com is rate-limited', () => {
+    const html = `
+      <a href="/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-windows-x64.exe">win</a>
+      <a href="/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-android-arm64.apk">apk</a>
+    `;
+    const parsed = parseExpandedAssetsHtml('v2.1.0', html);
+    expect(parsed.tag).toBe('v2.1.0');
+    expect(parsed.windows?.url).toBe('https://github.com/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-windows-x64.exe');
+    expect(parsed.android?.url).toBe('https://github.com/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-android-arm64.apk');
+    expect(resolveDirectDownloadTarget(parsed, 'windows')).toMatch(/\.exe$/);
+    expect(resolveDirectDownloadTarget(parsed, 'android')).toMatch(/\.apk$/);
   });
 });
