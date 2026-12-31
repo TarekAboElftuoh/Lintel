@@ -1,6 +1,7 @@
 import type { Lang } from '../i18n/strings';
 import type { ScreenPhase } from '../fibre/tone';
 import type { QueuedFile } from '../storage/files';
+import { applyDocumentLang, loadAllPrefs, PREF_KEYS, readPref, writeFlag, writePref } from './prefs';
 
 export type SheetKind = 'none' | 'connect' | 'sas' | 'offer' | 'settings' | 'history' | 'device' | 'about' | 'onboarding' | 'text';
 export type LaneKind = 'lan' | 'wan' | 'relay';
@@ -35,6 +36,16 @@ export interface HistoryItem {
   more: number;
 }
 
+export interface ReceivedClip {
+  id: string;
+  peerName: string;
+  bytes: Uint8Array;
+  size: number;
+  url: string;
+  at: number;
+  autoCopied: boolean;
+}
+
 export interface SasState {
   peerId: string;
   code: string;
@@ -54,8 +65,9 @@ export interface OfferState {
   conflict: ConflictPolicy;
 }
 
-export const RELEASES_URL = 'https://github.com/TarekAboElftuoh/Lintel/releases/latest';
-export const ONBOARDING_KEY = 'lintel_onboarding_v1';
+export const REPO_URL = 'https://github.com/TarekAboElftuoh/Lintel';
+export const RELEASES_URL = `${REPO_URL}/releases/latest`;
+export const ONBOARDING_KEY = PREF_KEYS.onboarding;
 
 export function detectDeviceName(): string {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -84,18 +96,13 @@ export function detectDeviceName(): string {
   return `${os} · ${browser}`;
 }
 
-function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
+const isHistoryList = (v: unknown): v is HistoryItem[] => Array.isArray(v);
+const bootPrefs = loadAllPrefs(detectDeviceName());
+applyDocumentLang(bootPrefs.lang);
 
 export class LintelStore {
   splash = $state(true);
-  lang = $state<Lang>(loadJson<Lang>('lintel.lang', 'en'));
+  lang = $state<Lang>(bootPrefs.lang);
   sheet = $state<SheetKind>('none');
   phase = $state<ScreenPhase>('idle');
   receiving = $state(false);
@@ -111,18 +118,20 @@ export class LintelStore {
   waves = $state<[number, number, number, number]>([0, 0, 0, 0]);
   signalOnline = $state(false);
 
-  deviceName = $state<string>(loadJson('lintel.name', detectDeviceName()));
-  autoAccept = $state<boolean>(loadJson('lintel.autoAccept', false));
-  skipExisting = $state<boolean>(loadJson('lintel.skipExisting', false));
-  clipboardSync = $state<boolean>(loadJson('lintel.clipboardSync', false));
-  turnFallback = $state<boolean>(loadJson('lintel.turnFallback', false));
+  deviceName = $state<string>(bootPrefs.deviceName);
+  autoAccept = $state<boolean>(bootPrefs.autoAccept);
+  skipExisting = $state<boolean>(bootPrefs.skipExisting);
+  clipboardSync = $state<boolean>(bootPrefs.clipboardSync);
+  turnFallback = $state<boolean>(bootPrefs.turnFallback);
+  onboardingSeen = $state<boolean>(bootPrefs.onboardingSeen);
   saveDirName = $state<string>('');
 
   peers = $state<PeerInfo[]>([]);
   nearby = $state<PeerInfo[]>([]);
   selectedPeerId = $state<string | null>(null);
   tray = $state<TrayItem[]>([]);
-  history = $state<HistoryItem[]>(loadJson('lintel.history', []));
+  history = $state<HistoryItem[]>(readPref(PREF_KEYS.history, isHistoryList, []));
+  receivedClip = $state<ReceivedClip | null>(null);
 
   sas = $state<SasState | null>(null);
   offer = $state<OfferState | null>(null);
@@ -140,27 +149,33 @@ export class LintelStore {
 
   setLang(next: Lang): void {
     this.lang = next;
-    this.save('lintel.lang', next);
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = next;
-      document.documentElement.dir = next === 'ar' ? 'rtl' : 'ltr';
-    }
+    writePref(PREF_KEYS.lang, next);
+    applyDocumentLang(next);
   }
 
   saveSettings(): void {
-    this.save('lintel.name', this.deviceName);
-    this.save('lintel.autoAccept', this.autoAccept);
-    this.save('lintel.skipExisting', this.skipExisting);
-    this.save('lintel.clipboardSync', this.clipboardSync);
-    this.save('lintel.turnFallback', this.turnFallback);
+    writePref(PREF_KEYS.name, this.deviceName);
+    writePref(PREF_KEYS.autoAccept, this.autoAccept);
+    writePref(PREF_KEYS.skipExisting, this.skipExisting);
+    writePref(PREF_KEYS.clipboardSync, this.clipboardSync);
+    writePref(PREF_KEYS.turnFallback, this.turnFallback);
   }
 
-  shouldShowOnboarding(): boolean {
-    try { return localStorage.getItem(ONBOARDING_KEY) !== '1'; } catch { return false; }
-  }
+  shouldShowOnboarding(): boolean { return !this.onboardingSeen; }
 
   markOnboardingSeen(): void {
-    try { localStorage.setItem(ONBOARDING_KEY, '1'); } catch { /* ignore */ }
+    this.onboardingSeen = true;
+    writeFlag(PREF_KEYS.onboarding, true);
+  }
+
+  setReceivedClip(clip: ReceivedClip): void {
+    if (this.receivedClip?.url) URL.revokeObjectURL(this.receivedClip.url);
+    this.receivedClip = clip;
+  }
+
+  dismissReceivedClip(): void {
+    if (this.receivedClip?.url) URL.revokeObjectURL(this.receivedClip.url);
+    this.receivedClip = null;
   }
 
   addQueuedFiles(entries: QueuedFile[]): void {
@@ -184,19 +199,15 @@ export class LintelStore {
   pushHistory(entry: Omit<HistoryItem, 'id' | 'at'>): void {
     const item: HistoryItem = { ...entry, id: crypto.randomUUID(), at: Date.now() };
     this.history = [item, ...this.history].slice(0, 50);
-    this.save('lintel.history', this.history);
+    writePref(PREF_KEYS.history, this.history);
   }
 
-  clearHistory(): void { this.history = []; this.save('lintel.history', []); }
+  clearHistory(): void { this.history = []; writePref(PREF_KEYS.history, []); }
   ripple(): void { this.waves = [this.waves[0] + 1, this.waves[1] + 1, this.waves[2] + 1, this.waves[3] + 1]; }
 
   showToast(msg: string): void {
     this.toast = msg;
     window.setTimeout(() => { if (this.toast === msg) this.toast = ''; }, 2800);
-  }
-
-  private save(key: string, val: unknown): void {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* ignore */ }
   }
 }
 

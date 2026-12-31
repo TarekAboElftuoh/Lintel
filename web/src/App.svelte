@@ -18,6 +18,7 @@
   import AboutSheet from './ui/sheets/AboutSheet.svelte';
   import OnboardingSheet from './ui/sheets/OnboardingSheet.svelte';
   import TextSheet from './ui/sheets/TextSheet.svelte';
+  import ReceivedClipCard from './ui/ReceivedClipCard.svelte';
   import { WebSessionController } from './rtc/controller';
 
   let fileInput: HTMLInputElement | null = null;
@@ -27,7 +28,6 @@
   if (joinedByDeepLink) store.splash = false;
 
   onMount(() => {
-    store.setLang(store.lang);
     controller = new WebSessionController();
     controller.start();
     release.load();
@@ -133,8 +133,10 @@
 {:else if store.sheet === 'onboarding'}
   <OnboardingSheet />
 {:else if store.sheet === 'text'}
-  <TextSheet onSendText={(t) => controller?.sendText(t)} />
+  <TextSheet onSendText={(t) => controller?.sendText(t)} onSendImage={(b) => controller?.sendImage(b)} />
 {/if}
+
+<ReceivedClipCard />
 
 {#if store.toast}
   <div class="toast" role="status">{store.toast}</div>

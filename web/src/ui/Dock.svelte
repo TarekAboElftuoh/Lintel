@@ -191,7 +191,7 @@
   .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); min-width: 112px; }
   .secondary:hover { border-color: var(--main); }
   .corner-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
     width: 100%; min-height: var(--target);
   }
   @media (max-width: 380px) {

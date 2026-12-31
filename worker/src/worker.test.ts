@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashLanGroup, isOriginAllowed, normalizeLanIp, ROOM_RE } from './auth';
-import { FALLBACK_URL, parseLatestRelease } from './release';
+import { FALLBACK_URL, parseLatestRelease, REPO_URL, resolveDirectDownloadTarget } from './release';
 import { dedupeOtherRoomSockets, pickRoomInitiator } from './room-logic';
 
 describe('lintel-signal worker helpers', () => {
@@ -99,15 +99,21 @@ describe('lintel-signal worker helpers', () => {
       url: 'https://github.com/a/Lintel.apk',
       size: 11_400_000,
     });
+    expect(parsed.repoUrl).toBe(REPO_URL);
     expect(parsed.fallbackUrl).toBe('https://github.com/TarekAboElftuoh/Lintel/releases/tag/v2.1.0');
+    expect(resolveDirectDownloadTarget(parsed, 'windows')).toBe('https://github.com/a/Lintel.exe');
+    expect(resolveDirectDownloadTarget(parsed, 'android')).toBe('https://github.com/a/Lintel.apk');
   });
 
-  it('falls back safely on invalid or empty release payloads', () => {
+  it('falls back safely on invalid or empty release payloads and direct download targets', () => {
     const parsed = parseLatestRelease(null);
     expect(parsed.tag).toBeNull();
     expect(parsed.windows).toBeNull();
     expect(parsed.android).toBeNull();
+    expect(parsed.repoUrl).toBe(REPO_URL);
     expect(parsed.fallbackUrl).toBe(FALLBACK_URL);
     expect(parsed.stale).toBe(true);
+    expect(resolveDirectDownloadTarget(parsed, 'windows')).toBe(FALLBACK_URL);
+    expect(resolveDirectDownloadTarget(parsed, 'android')).toBe(FALLBACK_URL);
   });
 });

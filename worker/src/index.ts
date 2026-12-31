@@ -1,6 +1,6 @@
 import { corsHeaders, hashLanGroup, isOriginAllowed, ROOM_RE } from './auth';
 import { RadarDO } from './radar-do';
-import { handleLatestRelease } from './release';
+import { handleDirectDownload, handleLatestRelease } from './release';
 import { RoomDO } from './room-do';
 import { mintTurnCredentials } from './turn';
 
@@ -32,6 +32,14 @@ export default {
 
     if (url.pathname === '/api/latest-release' && request.method === 'GET') {
       return handleLatestRelease(corsHeaders(origin), ctx);
+    }
+
+    if (
+      (url.pathname === '/api/download/windows' || url.pathname === '/api/download/android') &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const platform = url.pathname.endsWith('/windows') ? 'windows' : 'android';
+      return handleDirectDownload(platform, corsHeaders(origin), ctx);
     }
 
     if (url.pathname === '/api/turn' && request.method === 'POST') {

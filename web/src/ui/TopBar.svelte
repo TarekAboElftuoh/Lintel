@@ -32,15 +32,6 @@
     </button>
     <button
       type="button"
-      class="qbtn lang-btn"
-      title={tr(store.lang, 'lang.title')}
-      aria-label={tr(store.lang, 'lang.title')}
-      onclick={() => store.setLang(store.lang === 'en' ? 'ar' : 'en')}
-    >
-      <span class="numeric" dir="ltr">{store.lang === 'en' ? 'AR' : 'EN'}</span>
-    </button>
-    <button
-      type="button"
       class="qbtn icon-only"
       title={tr(store.lang, 'web.help.tip')}
       aria-label={tr(store.lang, 'web.help.tip')}
@@ -102,7 +93,6 @@
     transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
   }
   .qbtn.icon-only { padding: 0; }
-  .qbtn.lang-btn { padding: 0 8px; }
   .qbtn:hover { color: var(--text); background: var(--well); }
   @media (max-width: 400px) {
     .topbar { padding: 6px 8px 2px; }

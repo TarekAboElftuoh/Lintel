@@ -17,30 +17,16 @@ import type { LintelLink } from './link';
 const RECV_WINDOW = 8 * 1024 * 1024;
 
 export class TransferEngine {
-  private creditGranted = 0;
-  private creditUsed = 0;
+  private creditGranted = 0; private creditUsed = 0;
   private creditWaiters: Array<() => void> = [];
   private offerWaiter: ((accepted: boolean) => void) | null = null;
-  private cancelled = false;
-  private nextTransferId = 1;
+  private cancelled = false; private nextTransferId = 1;
   private readonly clip = new ClipChannel();
-
-  private preopenedSink: ReceiveSink | null = null;
-  private recvSink: ReceiveSink | null = null;
-  private recvLeafChunks: Uint8Array[] = [];
-  private recvLeafBytes = 0;
-  private recvLeaves: Uint8Array[] = [];
-  private recvFileTotal = 0;
-  private recvFileName = '';
-  private recvTotalBytes = 0;
-  private recvDoneBytes = 0;
-  private recvEntries = 0;
-  private recvFirstName = '';
-  private recvTransferId = 0;
-  private recvStartMs = 0;
-  private recvCreditGranted = RECV_WINDOW;
-  private recvCreditReleased = 0;
-  private recvCreditInit = false;
+  private preopenedSink: ReceiveSink | null = null; private recvSink: ReceiveSink | null = null;
+  private recvLeafChunks: Uint8Array[] = []; private recvLeafBytes = 0; private recvLeaves: Uint8Array[] = [];
+  private recvFileTotal = 0; private recvFileName = ''; private recvTotalBytes = 0; private recvDoneBytes = 0;
+  private recvEntries = 0; private recvFirstName = ''; private recvTransferId = 0; private recvStartMs = 0;
+  private recvCreditGranted = RECV_WINDOW; private recvCreditReleased = 0; private recvCreditInit = false;
 
   async handleFrame(link: LintelLink, f: RawFrame): Promise<void> {
     const peerName = store.peers.find((p) => p.id === link.peer.peerId)?.name ?? 'Peer';
@@ -226,6 +212,7 @@ export class TransferEngine {
   }
 
   async sendText(link: LintelLink, text: string): Promise<void> { await this.clip.sendText(link, text); }
+  async sendImage(link: LintelLink, pngBytes: Uint8Array, peerName?: string): Promise<void> { await this.clip.sendImage(link, pngBytes, peerName); }
   async sendClipboard(link: LintelLink): Promise<void> { await this.clip.sendClipboard(link); }
 
   onPeerClosed(): void {

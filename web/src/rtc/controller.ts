@@ -19,13 +19,9 @@ export class WebSessionController {
   private readonly groupId = crypto.getRandomValues(new Uint8Array(16));
   private readonly engine = new TransferEngine();
   private readonly earlyIce = new EarlyIceQueue();
-  private radar: SignalSocket | null = null;
-  private room: SignalSocket | null = null;
-  private links = new Map<string, LintelLink>();
-  private peerEpoch = new Map<string, number>();
-  private epochSeq = 0;
-  private connectTimer = 0;
-  private offlinePeerId: string | null = null;
+  private radar: SignalSocket | null = null; private room: SignalSocket | null = null;
+  private links = new Map<string, LintelLink>(); private peerEpoch = new Map<string, number>();
+  private epochSeq = 0; private connectTimer = 0; private offlinePeerId: string | null = null;
   private onHash = () => { this.checkRoomUrl(); };
 
   start(): void {
@@ -34,18 +30,14 @@ export class WebSessionController {
       (ev) => this.onSignal(ev, this.radar!),
       (online) => (store.signalOnline = online),
     );
-    this.radar.connect();
-    this.checkRoomUrl();
+    this.radar.connect(); this.checkRoomUrl();
     window.addEventListener('hashchange', this.onHash);
   }
-
   private checkRoomUrl(): void {
     const code = parseRoomInput(window.location.href);
     if (!code) return;
     history.replaceState(null, '', window.location.pathname);
-    store.splash = false;
-    this.joinRoom(code, 'joining');
-    store.sheet = 'connect';
+    store.splash = false; this.joinRoom(code, 'joining'); store.sheet = 'connect';
   }
 
   renameSelf(raw: string): void {
@@ -61,11 +53,8 @@ export class WebSessionController {
     const clean = parseRoomInput(code);
     if (!clean) return;
     this.clearConnectTimeout();
-    store.roomCode = clean;
-    store.roomExpiresAt = Date.now() + ROOM_TTL_MS;
-    store.roomRole = role;
-    store.connectStep = 'waiting';
-    store.connectError = '';
+    store.roomCode = clean; store.roomExpiresAt = Date.now() + ROOM_TTL_MS;
+    store.roomRole = role; store.connectStep = 'waiting'; store.connectError = '';
     this.room?.close();
     this.room = new SignalSocket(
       () => `${defaultSignalBase()}/ws/room/${clean}?${buildPeerQuery(this.selfId, store.deviceName)}`,
@@ -134,16 +123,12 @@ export class WebSessionController {
     } else if (ev.type === 'room-joined') {
       store.roomExpiresAt = Date.now() + ROOM_TTL_MS;
       const others = ev.peers.filter((p) => p.id !== this.selfId);
-      if (others.length > 0) {
-        store.roomRole = 'connecting'; store.connectStep = 'connecting';
-        if (ev.initiator) this.beginOffer(others[0]!.id, via);
-      }
+      if (others.length > 0) { store.roomRole = 'connecting'; store.connectStep = 'connecting'; if (ev.initiator) this.beginOffer(others[0]!.id, via); }
     } else if (ev.type === 'sdp' && ev.from !== this.selfId) {
       const epoch = ev.epoch ?? 0;
       if (ev.sdp.type === 'offer') {
         if (epoch < (this.peerEpoch.get(ev.from) ?? 0)) return;
-        this.peerEpoch.set(ev.from, epoch);
-        store.roomRole = 'connecting'; store.connectStep = 'connecting';
+        this.peerEpoch.set(ev.from, epoch); store.roomRole = 'connecting'; store.connectStep = 'connecting';
         const link = this.startLink(ev.from, false, via, false, epoch);
         for (const c of this.earlyIce.take(ev.from, epoch)) link.peer.handleRemoteIce(c).catch(() => {});
         link.peer.handleRemoteSdp(ev.sdp).catch(() => {});
@@ -151,15 +136,11 @@ export class WebSessionController {
         this.links.get(ev.from)?.peer.handleRemoteSdp(ev.sdp).catch(() => {});
       }
     } else if (ev.type === 'ice' && ev.from !== this.selfId) {
-      const epoch = ev.epoch ?? 0;
-      const known = this.peerEpoch.get(ev.from);
+      const epoch = ev.epoch ?? 0; const known = this.peerEpoch.get(ev.from);
       if (known !== undefined && epoch < known) return;
       const link = this.links.get(ev.from);
-      if (link && (known === undefined || epoch === known || epoch === 0)) {
-        link.peer.handleRemoteIce(ev.candidate).catch(() => {});
-      } else {
-        this.earlyIce.push(ev.from, epoch, ev.candidate);
-      }
+      if (link && (known === undefined || epoch === known || epoch === 0)) link.peer.handleRemoteIce(ev.candidate).catch(() => {});
+      else this.earlyIce.push(ev.from, epoch, ev.candidate);
     }
   }
 
@@ -245,6 +226,7 @@ export class WebSessionController {
   }
 
   async sendText(text: string): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendText(l, text).catch(() => {}); }
+  async sendImage(pngBytes: Uint8Array): Promise<void> { const p = store.selectedPeer; const l = p ? this.links.get(p.id) : null; if (p && l) await this.engine.sendImage(l, pngBytes, p.name); }
   async sendClipboard(): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendClipboard(l).catch(() => {}); }
   togglePause(): void { store.paused = !store.paused; }
   async cancelTransfer(): Promise<void> { await this.engine.cancel(store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null); }

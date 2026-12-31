@@ -7,8 +7,9 @@
 
   let { compact = false }: { compact?: boolean } = $props();
 
-  let winUrl = $derived(release.windows?.url ?? release.fallbackUrl);
-  let apkUrl = $derived(release.android?.url ?? release.fallbackUrl);
+  let winUrl = $derived(release.windowsDownloadUrl);
+  let apkUrl = $derived(release.androidDownloadUrl);
+  let repoUrl = $derived(release.repoUrl);
   let winMeta = $derived.by(() => {
     const parts: string[] = [];
     if (release.tag) parts.push(release.tag);
@@ -23,55 +24,74 @@
   });
   let winTitle = $derived(winMeta ? `${tr(store.lang, 'web.apps.win')} · ${winMeta}` : tr(store.lang, 'web.apps.win'));
   let apkTitle = $derived(apkMeta ? `${tr(store.lang, 'web.apps.android')} · ${apkMeta}` : tr(store.lang, 'web.apps.android'));
+  let repoTitle = $derived(tr(store.lang, 'web.apps.source'));
 </script>
 
 {#if compact}
   <div class="mini-dl" dir="ltr">
     <a
-      class="mini-link"
+      class="dl-pill"
       href={winUrl}
-      target="_blank"
-      rel="noopener noreferrer"
       download={release.windows?.name || undefined}
       title={winTitle}
       aria-label={winTitle}
     >
-      <Icon name="download" size={13} />
+      <Icon name="windows" size={14} color="var(--main)" />
       <span class="plat">Windows</span>
-      <span class="numeric">.exe</span>
+      <span class="ext numeric">.exe</span>
+      {#if winMeta}<span class="meta numeric">{winMeta}</span>{/if}
     </a>
-    <span class="sep" aria-hidden="true">·</span>
     <a
-      class="mini-link"
+      class="dl-pill"
       href={apkUrl}
-      target="_blank"
-      rel="noopener noreferrer"
       download={release.android?.name || undefined}
       title={apkTitle}
       aria-label={apkTitle}
     >
+      <Icon name="android" size={14} color="var(--main)" />
       <span class="plat">Android</span>
-      <span class="numeric">.apk</span>
+      <span class="ext numeric">.apk</span>
+      {#if apkMeta}<span class="meta numeric">{apkMeta}</span>{/if}
+    </a>
+    <a
+      class="src-pill"
+      href={repoUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={repoTitle}
+      aria-label={repoTitle}
+    >
+      <Icon name="github" size={14} />
+      <span class="src-label">{tr(store.lang, 'web.apps.sourceShort')}</span>
     </a>
   </div>
 {:else}
   <div class="dl-group">
-    <a class="dl-btn" href={winUrl} target="_blank" rel="noopener noreferrer" download={release.windows?.name || undefined}>
-      <Icon name="download" size={16} color="var(--main)" />
+    <a class="dl-btn" href={winUrl} download={release.windows?.name || undefined}>
+      <Icon name="windows" size={18} color="var(--main)" />
       <span class="dl-text">
         <span class="dl-label">{tr(store.lang, 'web.apps.win')}</span>
         {#if winMeta}
           <span class="dl-meta numeric" dir="ltr">{ltr(winMeta)}</span>
         {/if}
       </span>
+      <Icon name="download" size={15} color="var(--main)" />
     </a>
-    <a class="dl-btn" href={apkUrl} target="_blank" rel="noopener noreferrer" download={release.android?.name || undefined}>
-      <Icon name="phone" size={16} color="var(--main)" />
+    <a class="dl-btn" href={apkUrl} download={release.android?.name || undefined}>
+      <Icon name="android" size={18} color="var(--main)" />
       <span class="dl-text">
         <span class="dl-label">{tr(store.lang, 'web.apps.android')}</span>
         {#if apkMeta}
           <span class="dl-meta numeric" dir="ltr">{ltr(apkMeta)}</span>
         {/if}
+      </span>
+      <Icon name="download" size={15} color="var(--main)" />
+    </a>
+    <a class="dl-btn src-btn" href={repoUrl} target="_blank" rel="noopener noreferrer">
+      <Icon name="github" size={18} color="var(--text-dim)" />
+      <span class="dl-text">
+        <span class="dl-label">{repoTitle}</span>
+        <span class="dl-meta numeric" dir="ltr">TarekAboElftuoh/Lintel</span>
       </span>
     </a>
   </div>
@@ -81,37 +101,54 @@
   .mini-dl {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    flex: none;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
   }
-  .mini-link {
+  .dl-pill, .src-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
     min-width: var(--target);
     min-height: var(--target);
-    padding: 0 8px;
+    padding: 0 11px;
     border-radius: var(--radius-chip);
-    color: var(--unlit);
     font-size: 12px;
     text-decoration: none;
-    transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
+    white-space: nowrap;
+    transition: border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease), color var(--press-ms) var(--ease);
   }
-  .mini-link:hover, .mini-link:focus-visible {
-    color: var(--main);
+  .dl-pill {
+    background: var(--pick);
+    border: 1px solid var(--edge-quiet);
+    color: var(--text);
+  }
+  .dl-pill:hover, .dl-pill:focus-visible {
+    border-color: var(--main);
+    background: var(--aim);
+  }
+  .plat { font-weight: 700; color: var(--text); }
+  .ext { font-weight: 700; color: var(--main); }
+  .meta { font-size: 11px; color: var(--text-dim); padding-inline-start: 2px; }
+  .src-pill {
     background: var(--well);
+    border: 1px solid var(--edge);
+    color: var(--text-dim);
+    font-weight: 600;
   }
-  .sep {
-    color: var(--edge);
-    font-size: 12px;
-    user-select: none;
+  .src-pill:hover, .src-pill:focus-visible {
+    border-color: var(--main);
+    color: var(--text);
+    background: var(--pick);
   }
-  .plat {
-    font-weight: 500;
+  @media (max-width: 960px) {
+    .meta { display: none; }
   }
-  @media (max-width: 600px) {
-    .plat { display: none; }
+  @media (max-width: 640px) {
+    .plat, .src-label { display: none; }
+    .mini-dl { gap: 4px; }
+    .dl-pill, .src-pill { padding: 0 8px; }
   }
   .dl-group {
     display: flex;
@@ -121,36 +158,30 @@
   .dl-btn {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: var(--target);
-    padding: 6px 14px;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 14px;
     border-radius: var(--radius-control);
-    border: 1px solid var(--edge);
-    background: var(--well);
+    border: 1px solid var(--edge-quiet);
+    background: var(--pick);
     color: var(--text);
     text-decoration: none;
     transition: border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
   }
-  .dl-btn:hover {
+  .dl-btn:hover, .dl-btn:focus-visible {
     border-color: var(--main);
-    background: var(--pick);
+    background: var(--aim);
+  }
+  .src-btn {
+    border-color: var(--edge);
+    background: var(--well);
   }
   .dl-text {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
   }
-  .dl-label {
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-  .dl-meta {
-    font-size: 11px;
-    color: var(--text-dim);
-    line-height: 1.1;
-    white-space: nowrap;
-  }
+  .dl-label { font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+  .dl-meta { font-size: 11px; color: var(--text-dim); line-height: 1.1; white-space: nowrap; }
 </style>
