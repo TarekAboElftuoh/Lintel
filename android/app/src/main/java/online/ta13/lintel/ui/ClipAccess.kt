@@ -49,11 +49,13 @@ internal fun ClipAccessRows(lang: LintelLang) {
     val context = LocalContext.current
     // Read again on the way back from the settings.
     val here = LocalWindowInfo.current.isWindowFocused
-    val copies = CopyWatch.on || (here && CopyWatch.isAllowed(context))
-    val awake = ClipAccess.staysAwake(context)
-    ToggleRow(LintelStrings.get(lang, "clip.auto"), LintelIcons.Clipboard, copies, LintelStrings.get(lang, if (copies) "clip.auto.on" else "clip.auto.off")) {
-        ClipAccess.openCopies(context)
+    if (CopyWatch.supported) {
+        val copies = CopyWatch.on || (here && CopyWatch.isAllowed(context))
+        ToggleRow(LintelStrings.get(lang, "clip.auto"), LintelIcons.Clipboard, copies, LintelStrings.get(lang, if (copies) "clip.auto.on" else "clip.auto.off")) {
+            ClipAccess.openCopies(context)
+        }
     }
+    val awake = ClipAccess.staysAwake(context)
     ToggleRow(LintelStrings.get(lang, "clip.awake"), LintelIcons.Bell, awake, LintelStrings.get(lang, if (awake) "clip.awake.on" else "clip.awake.off")) {
         ClipAccess.askAwake(context)
     }

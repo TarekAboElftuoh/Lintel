@@ -90,6 +90,7 @@ class CopyWatch : AccessibilityService() {
     }
 
     companion object {
+        const val supported = true
         /** Whether the user has turned it on. Main thread. */
         var on by mutableStateOf(false)
             private set

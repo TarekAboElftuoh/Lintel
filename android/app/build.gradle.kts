@@ -28,6 +28,18 @@ android {
         versionName = lintelVersion
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        // Browser-installable official APK: no AccessibilityService, zero Play Protect block.
+        create("standard") {
+            dimension = "edition"
+        }
+        // Full APK for ADB install: includes CopyWatch AccessibilityService for auto-copy.
+        create("full") {
+            dimension = "edition"
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
@@ -96,5 +108,12 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders"
 
 // `ClipSetupTest` reads these as they are: a change to one has to run it again.
 tasks.withType<Test>().configureEach {
-    inputs.files("src/main/AndroidManifest.xml", fileTree("src/main/res/xml"), "../../crates/lintel-core/src/clip.rs", "../../crates/lintel-app/src/runtime/clipboard.rs")
+    inputs.files(
+        "src/main/AndroidManifest.xml",
+        "src/full/AndroidManifest.xml",
+        fileTree("src/main/res/xml"),
+        fileTree("src/full/res/xml"),
+        "../../crates/lintel-core/src/clip.rs",
+        "../../crates/lintel-app/src/runtime/clipboard.rs",
+    )
 }

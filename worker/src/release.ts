@@ -38,12 +38,15 @@ interface GitHubRelease {
   assets?: unknown;
 }
 
+function isStandardApk(name: string): boolean {
+  return /\.apk$/i.test(name) && !/-full\.apk$/i.test(name);
+}
+
 function pickAsset(assets: GitHubAsset[], ext: '.exe' | '.apk'): ReleaseAsset | null {
-  const re = ext === '.exe' ? /\.exe$/i : /\.apk$/i;
   for (const a of assets) {
     if (
       typeof a.name === 'string' &&
-      re.test(a.name) &&
+      (ext === '.exe' ? /\.exe$/i.test(a.name) : isStandardApk(a.name)) &&
       typeof a.browser_download_url === 'string' &&
       a.browser_download_url.startsWith('https://')
     ) {
@@ -86,7 +89,7 @@ export function parseExpandedAssetsHtml(tag: string, html: string): LatestReleas
     const name = path.split('/').pop() ?? '';
     const url = `https://github.com${path}`;
     if (!windows && /\.exe$/i.test(name)) windows = { name, url, size: 0 };
-    if (!android && /\.apk$/i.test(name)) android = { name, url, size: 0 };
+    if (!android && isStandardApk(name)) android = { name, url, size: 0 };
   }
   return {
     tag,

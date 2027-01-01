@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_name">Lintel automatic copy</string>
+    <string name="watch_about">When you copy something in any app, Lintel sends it to your paired PC by itself. It hears the system say that something was copied, and taps on a Copy button. It cannot read your screen or what you type. Text marked as secret, such as a password, stays here.</string>
+</resources>

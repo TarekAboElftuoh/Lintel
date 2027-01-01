@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     /** Once, when the system has turned the automatic copy off: it says nothing itself. */
     private fun tellLostCopies(engine: EngineController) {
+        if (!CopyWatch.supported) return
         val allowed = CopyWatch.isAllowed(this)
         if (engine.receivePrefs.copiesAlone && !allowed && engine.ui.receiveSettings.clipboard) {
             Toast.makeText(this, LintelStrings.get(engine.ui.lang, "clip.lost"), Toast.LENGTH_LONG).show()

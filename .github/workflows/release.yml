@@ -119,10 +119,10 @@ jobs:
           cargo build -p lintel-jni --target aarch64-linux-android --profile release-android --locked
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           cp target/aarch64-linux-android/release-android/liblintel_jni.so android/app/src/main/jniLibs/arm64-v8a/
-      - name: Test, lint, and assemble release APK
+      - name: Test, lint, and assemble release APKs (standard + full)
         working-directory: android
-        run: ./gradlew testReleaseUnitTest lintRelease assembleRelease --no-daemon
-      - name: Sign release APK with GitHub Secrets (D2)
+        run: ./gradlew testStandardReleaseUnitTest testFullReleaseUnitTest lintStandardRelease lintFullRelease assembleStandardRelease assembleFullRelease --no-daemon
+      - name: Sign release APKs with GitHub Secrets (D2)
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -138,14 +138,18 @@ jobs:
           trap 'rm -f "$KS"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          ALIGNED="$RUNNER_TEMP/aligned.apk"
-          OUT="dist/Lintel-$TAG-android-arm64.apk"
-          "$BT/zipalign" -p -f -v 4 "$UNSIGNED" "$ALIGNED" >/dev/null
-          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "${KEY_ALIAS:-lintel}" \
-            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
-            --out "$OUT" "$ALIGNED"
-          "$BT/apksigner" verify --verbose --print-certs "$OUT"
+          sign_apk() {
+            local UNSIGNED="$1"
+            local OUT="$2"
+            local ALIGNED="$RUNNER_TEMP/aligned-$(basename "$OUT")"
+            "$BT/zipalign" -p -f -v 4 "$UNSIGNED" "$ALIGNED" >/dev/null
+            "$BT/apksigner" sign --ks "$KS" --ks-key-alias "${KEY_ALIAS:-lintel}" \
+              --ks-pass env:KS_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
+              --out "$OUT" "$ALIGNED"
+            "$BT/apksigner" verify --verbose --print-certs "$OUT"
+          }
+          sign_apk "android/app/build/outputs/apk/standard/release/app-standard-release-unsigned.apk" "dist/Lintel-$TAG-android-arm64.apk"
+          sign_apk "android/app/build/outputs/apk/full/release/app-full-release-unsigned.apk" "dist/Lintel-$TAG-android-arm64-full.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: android, path: "dist/*", if-no-files-found: error }
 
@@ -171,16 +175,16 @@ jobs:
           tag = sys.argv[1].lstrip("v")
           parts = (tag.split(".") + ["0", "0", "0"])[:3]
           build = int(parts[0]) * 1_000_000 + int(parts[1]) * 1_000 + int(parts[2])
-          # Lintel refuses a manifest with two files of one kind, so nothing is guessed.
+          # Lintel refuses a manifest with two files of one kind, so manifest.json tracks the official Standard APK.
           known = {"-android-arm64.apk": ("android-arm64", "apk"),
                    "-windows-x64-portable.zip": ("windows-x64", "portable-zip"),
                    "-windows-x64.exe": ("windows-x64", "exe")}
           expected = {f"Lintel-{sys.argv[1]}{end}": what for end, what in known.items()}
+          extra = {f"Lintel-{sys.argv[1]}-android-arm64-full.apk"}
           found = {n for n in os.listdir("dist") if n != "SHA256SUMS.txt"}
-          if found != set(expected): sys.exit(f"dist holds {sorted(found)}, not {sorted(expected)}")
+          if found != set(expected) | extra: sys.exit(f"dist holds {sorted(found)}, not {sorted(set(expected) | extra)}")
           files = []
-          for name in sorted(os.listdir("dist")):
-              if not name.startswith("Lintel-"): continue
+          for name in sorted(expected):
               p = os.path.join("dist", name)
               h = hashlib.sha256(open(p, "rb").read()).hexdigest()
               target, kind = expected[name]
@@ -198,4 +202,10 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft --verify-tag --generate-notes \
-            --notes "Android: uninstall v1.0.0 once before installing, because the signing key changed. Windows: the exe is unsigned, so SmartScreen may warn on first run."
+            --notes "### Android Editions
+- **Standard APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64.apk\`) — Official browser install (also on https://ta13.online/Lintel/):** Installs directly from any mobile browser without Google Play Protect blocks. PC -> Phone clipboard is automatic; Phone -> PC works via **Send to PC**, Quick Settings Tile, or Share.
+- **Full Edition APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`) — Requires ADB install:** Adds automatic background Phone -> PC clipboard sync (\`AccessibilityService\`). Because Google Play Protect blocks browser-sideloaded APKs with AccessibilityService, install this edition via \`adb install -r Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`. See README.md for step-by-step instructions.
+
+### Notes
+- Android: uninstall v1.0.0 once before installing, because the signing key changed.
+- Windows: the exe is unsigned, so SmartScreen may warn on first run."

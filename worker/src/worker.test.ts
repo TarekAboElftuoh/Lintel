@@ -88,6 +88,7 @@ describe('lintel-signal worker helpers', () => {
         { name: 'Lintel-2.1.0.exe.sha256', browser_download_url: 'https://github.com/a/b.sha256', size: 64 },
         { name: 'Lintel-2.1.0-x64.exe', browser_download_url: 'https://github.com/a/Lintel.exe', size: 5_200_000 },
         { name: 'Lintel-2.1.0.apk.idsig', browser_download_url: 'https://github.com/a/b.idsig', size: 120 },
+        { name: 'Lintel-2.1.0-arm64-full.apk', browser_download_url: 'https://github.com/a/Lintel-full.apk', size: 11_500_000 },
         { name: 'Lintel-2.1.0-arm64.apk', browser_download_url: 'https://github.com/a/Lintel.apk', size: 11_400_000 },
       ],
     });
@@ -124,6 +125,7 @@ describe('lintel-signal worker helpers', () => {
   it('parses expanded_assets HTML fallback cleanly when api.github.com is rate-limited', () => {
     const html = `
       <a href="/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-windows-x64.exe">win</a>
+      <a href="/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-android-arm64-full.apk">full</a>
       <a href="/TarekAboElftuoh/Lintel/releases/download/v2.1.0/Lintel-v2.1.0-android-arm64.apk">apk</a>
     `;
     const parsed = parseExpandedAssetsHtml('v2.1.0', html);

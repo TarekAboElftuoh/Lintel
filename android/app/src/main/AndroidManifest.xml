@@ -158,20 +158,6 @@
             </intent-filter>
         </service>
 
-        <!-- Off until the user turns it on in the system settings. -->
-        <service
-            android:name=".service.CopyWatch"
-            android:exported="false"
-            android:label="@string/watch_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/copy_watch" />
-        </service>
-
         <!-- Both are sent by the system alone. -->
         <receiver
             android:name=".service.StartReceiver"
