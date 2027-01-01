@@ -52,7 +52,7 @@
   $effect(() => {
     if (showOffline || scanning || !qrCanvas || !shareUrl) return;
     QrCreator.render(
-      { text: shareUrl, radius: 0, ecLevel: 'M', fill: '#000000', background: '#ffffff', size: 144 },
+      { text: shareUrl, radius: 0, ecLevel: 'M', fill: '#000000', background: '#7fffd4', size: 290 },
       qrCanvas,
     );
   });
@@ -142,7 +142,7 @@
       </button>
     {:else}
       <div class="invite-row">
-        <div class="qr-plate"><canvas bind:this={qrCanvas} width="144" height="144"></canvas></div>
+        <div class="qr-plate"><canvas bind:this={qrCanvas} width="290" height="290"></canvas></div>
         <div class="invite-info">
           {#if store.roomCode}
             <div class="code-big numeric" dir="ltr">{formatRoomCode(store.roomCode)}</div>
@@ -198,21 +198,22 @@
 </SheetFrame>
 
 <style>
-  .ready-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius-control); background: var(--pick); border: 1px solid var(--edge-quiet); color: var(--main); font-size: 13px; font-weight: 600; }
+  .ready-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius-control); background: var(--pick); border: 1px solid var(--edge-quiet); color: var(--main); font-size: 13px; font-weight: 700; }
   .err-bar { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius-control); border: 1px solid var(--danger); background: var(--well); }
   .err-bar p { margin: 0; font-size: 13px; color: var(--text); }
   .err-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .nearby-sec { display: flex; flex-direction: column; gap: 8px; }
-  .sec-lbl { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+  .sec-lbl { font-size: 12px; color: var(--text-dim); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .peer-chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--target); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--edge); background: var(--well); font-size: 14px; font-weight: 600; max-width: 100%; }
+  .peer-chip { display: inline-flex; align-items: center; gap: 8px; min-height: var(--target); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--edge-quiet); background: var(--well); font-size: 14px; font-weight: 700; max-width: 100%; }
   .peer-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .peer-chip:hover, .peer-chip.paired { border-color: var(--main); background: var(--pick); }
   .invite-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; border-radius: var(--radius-control); border: 1px solid var(--hairline); background: var(--well); }
   .invite-row { width: 100%; display: flex; align-items: center; gap: 16px; }
-  .qr-plate { background: #fff; padding: 8px; border-radius: 10px; line-height: 0; flex: none; }
+  .qr-plate { background: var(--main); padding: 17px; border-radius: var(--radius-control); line-height: 0; flex: none; }
+  .qr-plate canvas { width: 126px; height: 126px; }
   .invite-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-  .code-big { font-size: 32px; letter-spacing: 3px; line-height: 1.05; color: var(--text); }
+  .code-big { font-size: 24px; letter-spacing: 0.06em; line-height: 1.2; color: var(--text); }
   .status-line { margin: 0; font-size: 13px; color: var(--text-dim); }
   .status-line.live { color: var(--main); }
   .invite-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -222,11 +223,11 @@
   .input.bad { border-color: var(--danger); }
   .primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: 0 16px; border-radius: var(--radius-control); background: var(--main); color: var(--on-main); font-weight: 700; font-size: 13px; flex: none; }
   .primary:hover { background: var(--main-hover); }
-  .ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge); color: var(--text-dim); font-size: 13px; font-weight: 600; flex: none; }
+  .ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge-quiet); background: var(--well); color: var(--text-dim); font-size: 13px; font-weight: 700; flex: none; }
   .ghost:hover { color: var(--text); border-color: var(--main); }
   .icon-sm { min-width: var(--target); padding: 0; }
   .offline-wrap { padding-top: 4px; display: flex; flex-direction: column; gap: 10px; }
-  .disclosure { display: inline-flex; align-items: center; gap: 8px; min-height: var(--target); color: var(--text-dim); font-size: 13px; font-weight: 600; align-self: flex-start; }
+  .disclosure { display: inline-flex; align-items: center; gap: 8px; min-height: var(--target); color: var(--text-dim); font-size: 13px; font-weight: 700; align-self: flex-start; }
   .disclosure:hover { color: var(--text); }
   .offline-body { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   @media (max-width: 500px) {
@@ -236,7 +237,10 @@
   }
   @media (max-width: 360px) {
     .invite-card { padding: 12px; }
-    .qr-plate canvas { width: 120px; height: 120px; }
-    .code-big { font-size: 28px; }
+    .qr-plate { padding: 15px; }
+    .qr-plate canvas { width: 106px; height: 106px; }
+    .join-form { flex-wrap: wrap; }
+    .join-form .input { flex-basis: 100%; }
+    .join-form button:last-child { flex: 1; }
   }
 </style>

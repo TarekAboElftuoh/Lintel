@@ -19,6 +19,9 @@
   --ok: #4ade80;
   --warn: #fbbf24;
   --danger: #fb7185;
+  /* Approved 2027-01-01; these join design/tokens.json with the Windows step. */
+  --danger-well: #1a080c;
+  --glint: #e0fff6;
 
   --stone-obsidian: #030607;
   --stone-day: #a3b6b4;
@@ -44,13 +47,16 @@
   --focus-offset: 3px;
   --node: 44px;
   --bar: 44px;
-  --dock-max: 760px;
+  --column: 640px;
 
   --font-ui: "Cairo", system-ui, sans-serif;
   --font-numeric: "Archivo", system-ui, sans-serif;
 
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --press-ms: 140ms;
+  --press-scale: 0.97;
+  --press-scale-icon: 0.92;
+  --lock-ms: 220ms;
   --sheet-ms: 190ms;
   --fade-ms: 220ms;
   --emerge-ms: 620ms;

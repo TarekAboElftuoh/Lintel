@@ -5,6 +5,7 @@
   import { formatSpeed, own } from '../i18n/bidi';
   import { cssInk } from '../fibre/tone';
   import { FibreRenderer } from '../fibre/gl';
+  import { reducedMotion } from './motion';
   import DeviceNode from './DeviceNode.svelte';
   import DevicePill from './DevicePill.svelte';
 
@@ -16,6 +17,7 @@
   let width = $state(900);
   let height = $state(500);
   let renderer: FibreRenderer | null = null;
+  const still = reducedMotion();
 
   let phase = $derived(store.shownPhase);
   let ended = $derived(phase === 'done' || phase === 'failed');
@@ -49,7 +51,7 @@
       case 'waiting': return fill(l, 'state.waiting', { name: pName });
       case 'active': return fill(l, store.receiving ? 'state.active.receive' : 'state.active.send', { name: pName });
       case 'degraded': return tr(l, 'state.degraded');
-      case 'stalled': return tr(l, store.paused ? 'web.state.paused' : 'state.stalled');
+      case 'stalled': return tr(l, store.paused ? 'state.paused' : 'state.stalled');
       case 'verifying': return tr(l, 'state.verifying');
       case 'done': return tr(l, 'state.done');
       case 'failed': return tr(l, 'state.failed');
@@ -59,7 +61,7 @@
 
   let subline = $derived.by(() => {
     const l = store.lang;
-    if (phase === 'stalled') return tr(l, store.paused ? 'web.sub.paused' : 'sub.stalled');
+    if (phase === 'stalled') return store.paused ? '' : tr(l, 'sub.stalled');
     if (phase === 'done') {
       const pName = own(store.activePeerName || store.selectedPeer?.name || '');
       return fill(l, store.receiving ? 'sub.done.from' : 'sub.done.to', { name: pName });
@@ -83,6 +85,11 @@
     return { x, y };
   }
 
+  // With Reduce Motion the light rests, so the line follows the transfer directly.
+  $effect(() => {
+    if (still) store.rail = store.progress;
+  });
+
   $effect(() => {
     void phase; void store.paused; void store.cancels; void store.waves; void store.peers.length;
     renderer?.wake();
@@ -103,8 +110,10 @@
           const rect = stageEl?.getBoundingClientRect();
           const wRect = showWords ? wordsEl?.getBoundingClientRect() : null;
           const top = rect?.top ?? 56;
-          const nodes = shownPeers.map((_, i) => {
-            const pos = nodePos(i, shownPeers.length);
+          // Where each device is right now: the light stays tied to it while it moves.
+          const nodes = shownPeers.map((p, i) => {
+            const at = stageEl?.querySelector(`[data-peer="${CSS.escape(p.id)}"] .circle`)?.getBoundingClientRect();
+            const pos = at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 - top } : nodePos(i, shownPeers.length);
             return { x: pos.x, y: top + pos.y, nameWidth: 120, tied: true };
           });
           const peerIdx = Math.max(0, shownPeers.findIndex((p) => p.id === store.selectedPeer?.id));
@@ -115,7 +124,7 @@
             waves: store.waves, cancels: store.cancels, stageTop: top, stageHeight: rect?.height ?? height,
             nodes, peerSlot: peerIdx, litSlot: peerIdx,
             calm: wRect
-              ? { x: wRect.left, y: wRect.top, w: wRect.width, h: wRect.height + (fast ? 110 : 0) }
+              ? { x: wRect.left, y: wRect.top - (fast ? 110 : 0), w: wRect.width, h: wRect.height + (fast ? 110 : 0) }
               : { x: 0, y: 0, w: 0, h: 0 },
           };
         },
@@ -147,7 +156,7 @@
   {#each shownPeers as peer, idx (peer.id)}
     {@const pos = nodePos(idx, shownPeers.length)}
     {@const isSelected = store.selectedPeer?.id === peer.id}
-    {#if !gathered || isSelected}
+    {#if (!gathered || isSelected) && !store.sasLocking}
       <DeviceNode {peer} selected={isSelected} {gathered} {tone} lang={store.lang} x={pos.x} y={pos.y} onSelect={() => handleNodeClick(peer.id)} />
     {/if}
   {/each}
@@ -165,7 +174,7 @@
 
   {#if showWords}
     <section bind:this={wordsEl} class="words" aria-live="polite">
-      <h2 class:live>{headline}</h2>
+      <h2>{headline}</h2>
       {#if subline}<p class="sub">{subline}</p>{/if}
     </section>
   {:else}
@@ -192,17 +201,18 @@
     display: flex; justify-content: center; width: max-content; max-width: calc(100% - 24px);
   }
   .speed { position: absolute; left: 0; right: 0; bottom: 72px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
-  .digits { font-size: clamp(64px, min(11vw, 23vh), 120px); line-height: 0.82; letter-spacing: -0.045em; color: var(--text); transition: color var(--fade-ms) var(--ease); }
+  .digits { transform: translateX(-0.026em); font-size: clamp(64px, min(11vw, 23vh), 120px); line-height: 0.82; letter-spacing: -0.045em; color: var(--text); transition: color var(--fade-ms) var(--ease); }
   .digits.held-digits { color: var(--tone); }
-  .meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 16px; }
+  .meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 15px; }
   .unit { color: var(--tone); transition: color var(--fade-ms) var(--ease); }
   .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--unlit); }
   .words {
     position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
-    width: min(calc(100% - 32px), 620px); text-align: center; pointer-events: none;
+    width: min(calc(100% - 32px), var(--column)); text-align: center; pointer-events: none;
+    /* The room stays when the second line is empty, so nothing jumps. */
+    min-height: 50px;
   }
-  h2 { margin: 0; font-size: clamp(19px, 2.2vw, 22px); font-weight: 700; line-height: 1.22; }
-  h2.live { font-size: clamp(18px, 2vw, 21px); }
+  h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.22; }
   .sub { margin: 4px 0 0; color: var(--text-dim); font-size: 14px; }
   .drop-veil {
     position: fixed; inset: 16px; z-index: 50; display: grid; place-items: center;

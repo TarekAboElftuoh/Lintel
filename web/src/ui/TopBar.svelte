@@ -68,8 +68,8 @@
   }
   .wordmark {
     margin: 0;
-    font-size: clamp(20px, 2.2vw, 24px);
-    font-weight: 600;
+    font-size: 20px;
+    font-weight: 500;
     letter-spacing: -0.02em;
     line-height: 1;
     color: var(--text);
@@ -88,9 +88,6 @@
     height: var(--target);
     border-radius: var(--radius-chip);
     color: var(--text-dim);
-    font-weight: 600;
-    font-size: 12px;
-    transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
   }
   .qbtn.icon-only { padding: 0; }
   .qbtn:hover { color: var(--text); background: var(--well); }
@@ -98,7 +95,6 @@
     .topbar { padding: 6px 8px 2px; }
     .brand { gap: 8px; }
     .mark { width: 24px; height: 24px; }
-    .wordmark { font-size: 19px; }
     .utils { gap: 0; }
   }
 </style>

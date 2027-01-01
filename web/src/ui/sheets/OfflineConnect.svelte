@@ -27,7 +27,7 @@
   $effect(() => {
     if (!tokenOut || scanning || !qrCanvas) return;
     QrCreator.render(
-      { text: tokenOut, radius: 0, ecLevel: 'L', fill: '#000000', background: '#ffffff', size: 184 },
+      { text: tokenOut, radius: 0, ecLevel: 'L', fill: '#000000', background: '#7fffd4', size: 184 },
       qrCanvas,
     );
   });
@@ -103,7 +103,7 @@
     {/if}
     <p class="note">{tr(store.lang, 'web.offline.step2')}</p>
     <form class="paste-form" onsubmit={(e) => { e.preventDefault(); submitToken(pasteIn); }}>
-      <input type="text" dir="ltr" class="input" placeholder={tr(store.lang, 'web.offline.paste')} bind:value={pasteIn} />
+      <input type="text" class="input" placeholder={tr(store.lang, 'web.offline.paste')} bind:value={pasteIn} />
       <button type="submit" class="primary sm" disabled={busy || !pasteIn.trim()}>{tr(store.lang, 'web.offline.apply')}</button>
     </form>
   {:else}
@@ -119,7 +119,7 @@
         </button>
       </div>
       <form class="paste-form" onsubmit={(e) => { e.preventDefault(); submitToken(pasteIn); }}>
-        <input type="text" dir="ltr" class="input" placeholder={tr(store.lang, 'web.offline.paste')} bind:value={pasteIn} />
+        <input type="text" class="input" placeholder={tr(store.lang, 'web.offline.paste')} bind:value={pasteIn} />
         <button type="submit" class="primary sm" disabled={busy || !pasteIn.trim()}>{tr(store.lang, 'web.offline.apply')}</button>
       </form>
     {:else}
@@ -138,12 +138,12 @@
 <style>
   .wrap { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .badge {
-    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--edge-quiet);
-    background: var(--pick); color: var(--main); font-size: 11px; font-weight: 700;
+    padding: 4px 10px; border-radius: var(--radius-chip); border: 1px solid var(--edge-quiet);
+    background: var(--pick); color: var(--main); font-size: 12px; font-weight: 700;
   }
   .note { margin: 0; color: var(--text-dim); font-size: 12px; text-align: center; }
   .role-row, .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
-  .qr-plate { background: #fff; padding: 10px; border-radius: 12px; line-height: 0; }
+  .qr-plate { background: var(--main); padding: 10px; border-radius: var(--radius-control); line-height: 0; }
   .paste-form { width: 100%; display: flex; gap: 8px; }
   .input {
     flex: 1; min-height: var(--target); padding: 0 10px; border-radius: var(--radius-chip);
@@ -157,7 +157,7 @@
   .primary.sm { flex: none; }
   .primary { background: var(--main); color: var(--on-main); }
   .primary:hover:not(:disabled) { background: var(--main-hover); }
-  .secondary { background: var(--canvas); color: var(--text); border: 1px solid var(--edge); }
+  .secondary { background: var(--well); color: var(--text); border: 1px solid var(--edge-quiet); }
   .secondary:hover { border-color: var(--main); }
   .ghost {
     display: inline-flex; align-items: center; gap: 6px; min-height: var(--target);

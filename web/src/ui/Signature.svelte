@@ -29,15 +29,16 @@
     color: var(--text-dim);
     text-decoration: none;
     font-size: 13px;
-    transition: color var(--press-ms) var(--ease);
+    transition: color var(--press-ms) var(--ease), scale var(--press-ms) var(--ease);
     flex: none;
   }
   .sig.compact {
     gap: 6px;
     padding: 0 6px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--unlit);
   }
+  .sig:active { scale: var(--press-scale); }
   .sig:hover, .sig:focus-visible {
     color: var(--text);
   }

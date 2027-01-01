@@ -116,6 +116,5 @@
   "web.guide.start": "Get started",
   "web.guide.connect": "Connect now",
   "web.help.tip": "How it works",
-  "web.state.paused": "Paused",
-  "web.sub.paused": "Tap Resume to continue"
+  "sas.done": "Connected"
 }

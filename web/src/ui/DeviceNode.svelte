@@ -41,7 +41,9 @@
   type="button"
   class="node"
   class:selected
-  style="left: {x}px; top: {y}px; --tone: {tone};"
+  class:gathered
+  data-peer={peer.id}
+  style="transform: translate({x}px, {y}px) translate(-50%, -22px); --tone: {tone};"
   disabled={gathered}
   aria-label={`${peer.name}. ${laneLabel}`}
   onclick={onSelect}
@@ -59,13 +61,14 @@
 <style>
   .node {
     position: absolute;
-    transform: translate(-50%, -22px);
+    left: 0;
+    top: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
     width: 156px;
-    transition: left 760ms var(--ease), top 760ms var(--ease);
+    transition: transform 760ms var(--ease);
     animation: node-birth var(--emerge-ms) var(--ease) both;
   }
   .circle {
@@ -120,6 +123,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* On a very small screen the dock names the route while sending. */
+  @media (max-width: 380px) {
+    .node.gathered .hint { visibility: hidden; }
   }
   @keyframes node-birth {
     from { opacity: 0; }

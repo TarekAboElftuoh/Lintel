@@ -112,7 +112,7 @@
   .cam-frame {
     width: 208px;
     height: 208px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--edge-quiet);
     overflow: hidden;
     background: var(--well);

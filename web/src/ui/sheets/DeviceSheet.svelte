@@ -105,7 +105,7 @@
 <style>
   .lanes { display: flex; justify-content: space-around; padding: 6px 0; }
   .lane { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--unlit); }
-  .lane span.up { color: var(--text); font-weight: 600; }
+  .lane span.up { color: var(--text); font-weight: 700; }
   .primary {
     width: 100%; min-height: var(--primary-h); border-radius: var(--radius-control);
     background: var(--main); color: var(--on-main); font-weight: 700;
@@ -113,8 +113,8 @@
   }
   .primary:hover { background: var(--main-hover); }
   .row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
-  .grow { flex: 1; font-weight: 600; }
-  .btn { min-height: var(--target); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge); font-size: 13px; }
+  .grow { flex: 1; font-weight: 700; }
+  .btn { min-height: var(--target); padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--edge-quiet); background: var(--well); font-size: 13px; font-weight: 700; }
   .btn:hover { border-color: var(--main); }
   .icon-btn { width: var(--target); height: var(--target); display: grid; place-items: center; color: var(--text-dim); flex: none; }
   .icon-btn:hover { color: var(--text); }

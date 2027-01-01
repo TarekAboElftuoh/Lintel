@@ -84,7 +84,7 @@
   .ico {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: var(--radius-chip);
     border: 1px solid var(--edge-quiet);
     background: var(--pick);
     display: grid;
@@ -127,9 +127,9 @@
     background: var(--main-hover);
   }
   .secondary {
-    background: var(--canvas);
+    background: var(--well);
     color: var(--text);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--edge-quiet);
   }
   .secondary:hover {
     border-color: var(--main);

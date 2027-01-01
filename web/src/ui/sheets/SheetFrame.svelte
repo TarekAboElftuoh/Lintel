@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { store } from '../../state/app.svelte';
   import { tr } from '../../i18n/strings';
+  import { sheet } from '../motion';
   import Icon from '../Icon.svelte';
   import ArmButton from '../ArmButton.svelte';
 
@@ -26,6 +27,8 @@
     onClose?: () => void;
     children: Snippet;
   } = $props();
+
+  let settled = false;
 
   function close() {
     if (!closable) return;
@@ -53,7 +56,12 @@
     }}
   ></button>
 
-  <div class="card" style="max-width: {width}px;">
+  <div
+    class="card"
+    style="max-width: {width}px;"
+    transition:sheet|global={{ settled: () => settled, swap: () => store.sheet !== 'none' }}
+    onintroend={() => (settled = true)}
+  >
     <div class="top-light" aria-hidden="true"></div>
     <header class="head">
       <h2>{title}</h2>
@@ -86,8 +94,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    animation: fade-in var(--sheet-ms) ease-out;
+    background: transparent;
   }
   .card {
     position: relative;
@@ -100,7 +107,6 @@
     border: 1px solid var(--hairline);
     border-radius: var(--radius-sheet);
     overflow: hidden;
-    animation: card-in var(--sheet-ms) var(--ease);
   }
   .top-light {
     position: absolute;
@@ -108,7 +114,7 @@
     left: 0;
     right: 0;
     height: 1px;
-    background: linear-gradient(90deg, transparent 4%, rgba(127, 255, 212, 0.2) 30%, #e0fff6 62%, transparent 96%);
+    background: linear-gradient(90deg, transparent 4%, rgba(127, 255, 212, 0.2) 30%, var(--glint) 62%, transparent 96%);
     pointer-events: none;
   }
   .head {
@@ -134,6 +140,8 @@
     gap: var(--space-s);
   }
   .xbtn {
+    /* The cross, not its target, lines up with the edge below it. */
+    margin-inline-end: -13px;
     width: var(--target);
     height: var(--target);
     display: grid;
@@ -151,14 +159,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-m);
-  }
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @keyframes card-in {
-    from { opacity: 0; transform: translateY(12px); }
-    to { opacity: 1; transform: translateY(0); }
   }
   @media (max-width: 420px) {
     .overlay {

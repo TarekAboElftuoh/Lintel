@@ -56,7 +56,7 @@ describe('Native Lintel visual state palette & WebGL2 uniforms parity', () => {
     expect(effectivePhase('idle', true)).toBe('idle');
 
     expect(cssInk('idle')).toBe(tokens.color.main);
-    expect(cssInk('active')).toBe(tokens.color['main-hover']);
+    expect(cssInk('active')).toBe(tokens.color.main);
     expect(cssInk('stalled')).toBe(tokens.color.warn);
     expect(cssInk('done')).toBe(tokens.color.ok);
     expect(cssInk('failed')).toBe(tokens.color.danger);

@@ -108,6 +108,8 @@
   el.value = '';
 }} />
 
+<div class="veil" class:on={store.sheet !== 'none'} aria-hidden="true"></div>
+
 {#if store.sheet === 'connect'}
   <ConnectSheet
     onPairNearby={(id) => controller?.connectToPeer(id)}
@@ -148,10 +150,16 @@
 
 <style>
   .shell { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
+  /* One dimming for all sheets, so it stays while one follows another. */
+  .veil {
+    position: fixed; inset: 0; z-index: 29; background: rgba(0, 0, 0, 0.72);
+    opacity: 0; pointer-events: none; transition: opacity 140ms ease-out;
+  }
+  .veil.on { opacity: 1; transition-duration: var(--sheet-ms); }
   .toast {
     position: fixed; bottom: 156px; left: 50%; transform: translateX(-50%); z-index: 40;
     padding: 8px 16px; border-radius: var(--radius-chip); border: 1px solid var(--edge-quiet);
-    background: var(--well); color: var(--main); font-size: 13px; font-weight: 600;
+    background: var(--well); color: var(--main); font-size: 13px; font-weight: 700;
     max-width: calc(100vw - 32px); text-align: center;
   }
 </style>

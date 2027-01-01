@@ -84,12 +84,11 @@
     min-height: var(--target);
     max-width: min(280px, calc(100vw - 32px));
     padding: 0 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-chip);
     background: transparent;
     color: var(--text-dim);
     font-size: 13px;
-    font-weight: 500;
-    transition: color var(--press-ms) var(--ease), background var(--press-ms) var(--ease);
+    font-weight: 400;
   }
   .identity:hover, .identity:focus-visible {
     color: var(--text);
@@ -144,7 +143,7 @@
     background: transparent;
     color: var(--text);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
   }
   .input:focus-visible {
     outline: none;

@@ -135,6 +135,8 @@ export class LintelStore {
   private cancelTimer = 0;
 
   sas = $state<SasState | null>(null);
+  /** The matched code is still turning mint: the name waits (SasSheet.svelte). */
+  sasLocking = $state(false);
   offer = $state<OfferState | null>(null);
   roomCode = $state('');
   roomExpiresAt = $state(0);

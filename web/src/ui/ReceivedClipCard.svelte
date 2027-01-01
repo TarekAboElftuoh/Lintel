@@ -106,7 +106,7 @@
     line-height: 1.25;
   }
   .sub {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-dim);
     white-space: nowrap;
     overflow: hidden;
@@ -162,7 +162,7 @@
   .secondary-btn {
     background: var(--pick);
     color: var(--text);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--edge-quiet);
   }
   .secondary-btn:hover { border-color: var(--main); }
   @media (max-width: 480px) {

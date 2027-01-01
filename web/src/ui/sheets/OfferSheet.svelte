@@ -80,6 +80,6 @@
   }
   .primary { background: var(--main); color: var(--on-main); }
   .primary:hover { background: var(--main-hover); }
-  .secondary { border: 1px solid var(--edge); }
+  .secondary { border: 1px solid var(--edge-quiet); background: var(--well); }
   .secondary:hover { border-color: var(--main); }
 </style>

@@ -68,9 +68,6 @@ export function cssInk(phase: ScreenPhase, cancelled = false): string {
     case 'waiting':
     case 'stalled':
       return tokens.color.warn;
-    case 'active':
-    case 'degraded':
-      return tokens.color['main-hover'];
     case 'done':
       return tokens.color.ok;
     default:

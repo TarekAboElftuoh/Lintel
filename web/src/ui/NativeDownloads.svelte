@@ -118,10 +118,10 @@
     align-items: center;
     justify-content: center;
     height: 28px;
-    border-radius: 8px;
-    font-size: 11px;
+    border-radius: var(--radius-chip);
+    font-size: 12px;
     white-space: nowrap;
-    transition: border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease), color var(--press-ms) var(--ease);
+    transition: scale var(--press-ms) var(--ease), border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease), color var(--press-ms) var(--ease);
   }
   .dl-chip {
     gap: 4px;
@@ -146,9 +146,11 @@
     color: var(--text);
     background: var(--well);
   }
-  .ext { font-weight: 700; color: var(--main); letter-spacing: 0.01em; }
-  .ver { font-size: 11px; color: var(--text-dim); }
+  .ext { color: var(--main); letter-spacing: 0.01em; }
+  .ver { font-size: 12px; color: var(--text-dim); }
+  .dl-hit:active > span, .dl-btn:active { scale: var(--press-scale); }
   .dl-group {
+    align-self: flex-start;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -168,7 +170,7 @@
     color: var(--text);
     font-size: 12px;
     text-decoration: none;
-    transition: border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease), color var(--press-ms) var(--ease);
+    transition: scale var(--press-ms) var(--ease), border-color var(--press-ms) var(--ease), background var(--press-ms) var(--ease), color var(--press-ms) var(--ease);
   }
   .dl-btn:hover, .dl-btn:focus-visible {
     border-color: var(--main);

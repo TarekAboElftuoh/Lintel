@@ -177,7 +177,7 @@
     border-bottom: 1px solid var(--hairline);
     background: var(--well);
   }
-  .badge { font-size: 12px; font-weight: 600; color: var(--main); }
+  .badge { font-size: 12px; font-weight: 700; color: var(--main); }
   .clear-btn {
     width: var(--target);
     height: var(--target);
@@ -210,7 +210,7 @@
     flex: 1 1 148px;
     background: var(--well);
     color: var(--text);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--edge-quiet);
   }
   .secondary:hover:not(:disabled) { border-color: var(--main); background: var(--pick); }
   .primary {

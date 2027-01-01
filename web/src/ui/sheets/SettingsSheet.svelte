@@ -160,6 +160,7 @@
   .name-in { width: 100%; min-height: var(--target); padding: 0 12px; border-radius: var(--radius-chip); border: 1px solid var(--edge); background: var(--well); font-size: 13px; }
   .name-in:focus { border-color: var(--main); }
   form.row { align-items: flex-end; }
+  form.row > :global(svg) { margin-bottom: calc((var(--target) - 20px) / 2); }
   .sec { margin-top: 12px; font-size: 12px; color: var(--text-dim); }
   .switch { width: var(--target); height: var(--target); padding: 9px 0; background: transparent; position: relative; flex: none; display: inline-flex; align-items: center; }
   .switch::before { content: ''; width: 44px; height: 26px; border-radius: 13px; background: var(--track); transition: background var(--press-ms) var(--ease); }
@@ -168,9 +169,9 @@
   .switch.on .knob { transform: translateX(18px); background: var(--on-main); }
   :global([dir='rtl']) .switch.on .knob { transform: translateX(-18px); }
   .lang-pick { display: flex; gap: 4px; flex: none; }
-  .lang-pick button { min-width: 72px; min-height: var(--target); padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--text-dim); }
+  .lang-pick button { min-width: 72px; min-height: var(--target); padding: 0 10px; border-radius: var(--radius-chip); font-size: 13px; color: var(--text-dim); }
   .lang-pick button.on { background: var(--track); color: var(--main); font-weight: 700; }
-  .action-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--target); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--edge); color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; flex: none; }
+  .action-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--target); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--edge-quiet); background: var(--well); color: var(--text); text-decoration: none; font-size: 13px; font-weight: 700; flex: none; }
   .action-btn:hover:not(:disabled) { border-color: var(--main); background: var(--well); }
   .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .sig-row { display: flex; justify-content: center; padding-top: 8px; }
