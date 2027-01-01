@@ -10,7 +10,9 @@
 
 <br />
 
-<img src="docs/media/lintel-transfer.gif" alt="Lintel bonded Wi-Fi and USB transfer with animated Optical Fibers" width="760" />
+<img src="docs/media/03-live-transfer.gif" alt="Lintel live encrypted file transfer over LAN Direct with animated Optical Fibers" width="760" />
+
+<sub>Real capture of a live transfer over LAN Direct (0 KB internet) — WebGL2 Optical Fibers reacting to live throughput and BLAKE3 verification.</sub>
 
 </div>
 
@@ -26,15 +28,29 @@
 - **Stays offline until you ask.** No accounts, no cloud uploads, and no telemetry. The only two buttons that reach the internet are the signed update check and the Windows **Browser** bridge (which uses `signal.ta13.online` to introduce the two devices and `stun.cloudflare.com` to discover public addresses; files never touch either server).
 - **Supports English and Arabic (RTL)** natively across Windows, Android, and Web.
 
+## Every state in motion
+
+All five captures below are real off-screen recordings of live transfers — no mockups or staged animations.
+
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/media/windows-idle.png" alt="Lintel Windows stage showing nearby devices and queued files" />
-      <p align="center"><sub>Nearby devices and drag-and-drop queue (EN / AR RTL)</sub></p>
+      <img src="docs/media/01-idle-connect.gif" alt="Idle Optical Fibers stage opening the Connect QR and 6-digit code sheet" />
+      <p align="center"><sub><b>1. Before connecting</b> — calm Optical Fibers and Connect sheet (QR, 6-digit code, 0-KB offline hotspot)</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/media/windows-browser-qr.png" alt="Lintel Windows Browser QR code and 6-digit room code sheet" />
-      <p align="center"><sub>Connect any phone browser with a QR scan or 6-digit code</sub></p>
+      <img src="docs/media/02-sas-pairing.gif" alt="Real Noise XX handshake and 6-digit Vaudenay SAS code match" />
+      <p align="center"><sub><b>2. Encrypted pairing</b> — live Noise XX handshake and 6-digit Vaudenay SAS lock-in</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/media/04-pause-resume.gif" alt="Instant zero-bleed Pause shifting Optical Fibers to amber and snapping back on Resume" />
+      <p align="center"><sub><b>3. Pause &amp; Resume</b> — zero-bleed pause shifts the fibers to amber (0 MB/s), then resumes cleanly</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/media/05-cancel-transfer.gif" alt="Two-step coral Confirm cancel guard and clean reset back to ready queue" />
+      <p align="center"><sub><b>4. Safe Cancel</b> — two-step <code>Confirm cancel</code> guard stops immediately and keeps your queue ready</sub></p>
     </td>
   </tr>
 </table>
