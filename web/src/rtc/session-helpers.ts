@@ -89,8 +89,9 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
       return;
     }
 
-    await link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, hooks.groupId, CAPS.PICTURE | CAPS.CADENCE, store.deviceName));
+    await link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, hooks.groupId, CAPS.PICTURE | CAPS.CADENCE | CAPS.LANES, store.deviceName));
     const hello = (await link.recvFrames()).find((f) => f.kind === FrameType.Hello);
+    const lanes = hello ? (decodeHello(hello.body).caps & CAPS.LANES) !== 0 : false;
     const nearbyMeta = store.nearby.find((n) => n.id === peerId);
     const rawName = hello ? sanitizeDeviceName(decodeHello(hello.body).name) : '';
     const peerName = rawName || nearbyMeta?.name || 'Peer';
@@ -106,6 +107,7 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
     if (store.sas?.peerId === peerId) store.sas = { ...store.sas, phase: 'matched', matchedName: peerName };
     hooks.onPaired();
     hooks.onReadLoop();
+    if (lanes && link.peer.initiator) void link.peer.openLanes((body) => link.sendLane(body));
     if (store.tray.length > 0) {
       window.setTimeout(() => {
         if (store.sheet === 'sas') store.sheet = 'none';

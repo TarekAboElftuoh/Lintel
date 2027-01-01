@@ -6,6 +6,7 @@ import {
   decodePreface,
   encodeFrame,
   encodePreface,
+  FrameType,
   Pattern,
   PREFACE_LEN,
   type RawFrame,
@@ -16,14 +17,22 @@ import { type KeyPair, NoiseXX, type TransportPair } from '../proto/noise';
 import { random32, SAS_MATCH_MSG, sasCode, sasCommit, verifySasCommit } from '../proto/sas';
 import type { RtcPeer } from './peer';
 
+/** Keeps what arrived as it arrived: each byte is copied once, however much is waiting. */
 class ByteReader {
-  private buf: Uint8Array = new Uint8Array(0);
+  private parts: Uint8Array[] = [];
+  private head = 0;
+  private size = 0;
   private waiter: { need: number; resolve: (data: Uint8Array) => void; reject: (err: Error) => void } | null = null;
   private closedErr: Error | null = null;
 
   push(chunk: Uint8Array): void {
-    this.buf = concatBytes(this.buf, chunk);
-    this.flush();
+    if (chunk.length === 0) return;
+    this.parts.push(chunk);
+    this.size += chunk.length;
+    const w = this.waiter;
+    if (!w || this.size < w.need) return;
+    this.waiter = null;
+    w.resolve(this.take(w.need));
   }
 
   fail(err: Error): void {
@@ -36,24 +45,28 @@ class ByteReader {
   }
 
   readExact(n: number): Promise<Uint8Array> {
-    if (this.buf.length >= n) {
-      const out = this.buf.slice(0, n);
-      this.buf = this.buf.slice(n);
-      return Promise.resolve(out);
-    }
+    if (this.size >= n) return Promise.resolve(this.take(n));
     if (this.closedErr) return Promise.reject(this.closedErr);
     return new Promise((resolve, reject) => {
       this.waiter = { need: n, resolve, reject };
     });
   }
 
-  private flush(): void {
-    if (!this.waiter || this.buf.length < this.waiter.need) return;
-    const w = this.waiter;
-    this.waiter = null;
-    const out = this.buf.slice(0, w.need);
-    this.buf = this.buf.slice(w.need);
-    w.resolve(out);
+  private take(n: number): Uint8Array {
+    const out = new Uint8Array(n);
+    let at = 0;
+    let used = 0;
+    while (at < n) {
+      const part = this.parts[used]!;
+      const some = part.subarray(this.head, this.head + n - at);
+      out.set(some, at);
+      at += some.length;
+      this.head += some.length;
+      if (this.head === part.length) { used += 1; this.head = 0; }
+    }
+    if (used > 0) this.parts.splice(0, used);
+    this.size -= n;
+    return out;
   }
 }
 
@@ -178,6 +191,10 @@ export class LintelLink {
 
   async sendFrame(frame: RawFrame): Promise<void> {
     await this.writeRecordPlain(encodeFrame(frame));
+  }
+
+  sendLane(body: Uint8Array): Promise<void> {
+    return this.sendFrame({ kind: FrameType.Lanes, transfer: 0, file: 0, offset: 0n, body });
   }
 
   async recvFrames(): Promise<RawFrame[]> {

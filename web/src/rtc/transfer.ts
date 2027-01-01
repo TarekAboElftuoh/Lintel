@@ -106,7 +106,8 @@ export class TransferEngine {
       this.gate.reset(); store.paused = false; await this.abortReceive();
       store.triggerCancelPulse(); store.phase = 'idle';
     } else if (f.kind === FrameType.Clip) { await this.clip.handle(f, peerName);
-    } else if (f.kind === FrameType.Ack) { decodeAck(f.body); }
+    } else if (f.kind === FrameType.Ack) { decodeAck(f.body);
+    } else if (f.kind === FrameType.Lanes) { void link.peer.laneSignal(f.body, (body) => link.sendLane(body)); }
   }
 
   private async abortReceive(): Promise<void> {
@@ -114,8 +115,9 @@ export class TransferEngine {
     this.recvSink = null; this.preopenedSink = null;
   }
   private updateProgress(done: number, total: number, startMs: number): void {
-    store.transferredBytes = done; store.progress = total > 0 ? Math.min(1, done / total) : 1;
+    // What was already on its way may still land after Pause; it is counted on Resume, not shown moving.
     if (this.gate.isPaused) { store.speedBps = 0; store.etaSec = 0; return; }
+    store.transferredBytes = done; store.progress = total > 0 ? Math.min(1, done / total) : 1;
     store.speedBps = done / this.gate.activeElapsedSec(startMs);
     store.etaSec = store.speedBps > 0 ? Math.max(0, (total - done) / store.speedBps) : 0;
   }

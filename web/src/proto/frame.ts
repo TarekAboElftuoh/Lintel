@@ -19,6 +19,8 @@ export const CAPS = {
   PATHS: 1 << 1,
   CADENCE: 1 << 2,
   PICTURE: 1 << 3,
+  /** Web only: this side takes extra connections and frame 17. Native never sets it. */
+  LANES: 1 << 4,
 } as const;
 
 export const enum Pattern {
@@ -49,6 +51,7 @@ export const enum FrameType {
   Error = 14,
   Paths = 15,
   Cadence = 16,
+  Lanes = 17,
 }
 
 export interface Preface {
@@ -133,7 +136,7 @@ export function decodeFrames(plaintext: Uint8Array): RawFrame[] {
     const v = new DataView(plaintext.buffer, plaintext.byteOffset + pos, HEADER_LEN);
     const kind = plaintext[pos]! as FrameType;
     const flags = plaintext[pos + 1]!;
-    if (flags !== 0 || kind < 1 || kind > 16) throw new Error('Invalid frame header');
+    if (flags !== 0 || kind < 1 || kind > 17) throw new Error('Invalid frame header');
     const transfer = v.getUint32(2, false);
     const file = v.getUint32(6, false);
     const offset = v.getBigUint64(10, false);

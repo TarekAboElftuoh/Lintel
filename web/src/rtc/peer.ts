@@ -1,10 +1,8 @@
-/** WebRTC PeerConnection with 16 KiB SCTP chunking, tight backpressure, early ICE queuing, and lane detection. */
+/** WebRTC PeerConnection with striped, tight-backpressure writes, early ICE queuing, and lane detection. */
 import type { LaneKind } from '../state/app.svelte';
+import { Lanes } from './lanes';
 import { fetchIceServers } from './signal';
-
-const SCTP_CHUNK = 16 * 1024;
-const LOW_WATER = 64 * 1024;
-const HIGH_WATER = 128 * 1024;
+import { Stripe } from './stripe';
 
 export interface RtcPeerCallbacks {
   onSignalSdp: (sdp: RTCSessionDescriptionInit) => void;
@@ -26,7 +24,18 @@ export class RtcPeer {
   private closed = false;
   private disconnectTimer = 0;
   private blobQueue: Promise<void> = Promise.resolve();
-  private drainWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+  private readonly stripe = new Stripe(
+    (chunk) => { if (!this.closed) this.cb.onBytes(chunk); },
+    (reason) => this.failPeer(reason),
+  );
+  private readonly lanes = new Lanes({
+    iceServers: async () => (this.offlineOnly ? [] : fetchIceServers(this.turnEnabled)),
+    onLane: (dc) => {
+      dc.onmessage = (e) => { if (!this.closed && e.data instanceof ArrayBuffer) this.stripe.receive(new Uint8Array(e.data), false); };
+      this.stripe.add(dc);
+    },
+    onLost: () => this.failPeer('lane-lost'),
+  });
 
   constructor(
     public readonly peerId: string,
@@ -131,19 +140,21 @@ export class RtcPeer {
   private attachChannel(dc: RTCDataChannel): void {
     this.dc = dc;
     dc.binaryType = 'arraybuffer';
-    dc.bufferedAmountLowThreshold = LOW_WATER;
+    this.stripe.add(dc);
     dc.onopen = () => this.fireOpen();
-    dc.onbufferedamountlow = () => { for (const w of this.drainWaiters.splice(0)) w.resolve(); };
     dc.onmessage = (e) => {
       if (this.closed) return;
-      if (e.data instanceof ArrayBuffer) {
+      if (typeof e.data === 'string') {
+        const text = e.data;
+        this.blobQueue = this.blobQueue.then(() => this.stripe.receiveText(text));
+      } else if (e.data instanceof ArrayBuffer) {
         const bytes = new Uint8Array(e.data);
-        this.blobQueue = this.blobQueue.then(() => { if (!this.closed) this.cb.onBytes(bytes); });
+        this.blobQueue = this.blobQueue.then(() => { if (!this.closed) this.stripe.receive(bytes, true); });
       } else if (typeof Blob !== 'undefined' && e.data instanceof Blob) {
         const blob = e.data;
         this.blobQueue = this.blobQueue.then(async () => {
           const buf = await blob.arrayBuffer();
-          if (!this.closed) this.cb.onBytes(new Uint8Array(buf));
+          if (!this.closed) this.stripe.receive(new Uint8Array(buf), true);
         });
       }
     };
@@ -175,23 +186,14 @@ export class RtcPeer {
     await this.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
   }
 
-  private rejectDrainWaiters(reason: string): void {
-    const err = new Error(reason);
-    for (const w of this.drainWaiters.splice(0)) w.reject(err);
+  writeBytes(data: Uint8Array): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('Peer closed'));
+    return this.stripe.write(data);
   }
 
-  async writeBytes(data: Uint8Array): Promise<void> {
-    const dc = this.dc;
-    if (!dc || dc.readyState !== 'open') throw new Error('DataChannel not open');
-    for (let off = 0; off < data.length; off += SCTP_CHUNK) {
-      if (dc.bufferedAmount >= HIGH_WATER) {
-        await new Promise<void>((resolve, reject) => this.drainWaiters.push({ resolve, reject }));
-        if (dc.readyState !== 'open') throw new Error('DataChannel closed');
-      }
-      const slice = data.subarray(off, Math.min(off + SCTP_CHUNK, data.length));
-      dc.send(slice as Uint8Array<ArrayBuffer>);
-    }
-  }
+  /** Called on the side that made the first connection, once both have said they take lanes. */
+  openLanes(send: (body: Uint8Array) => Promise<void>): Promise<void> { return this.lanes.open(send); }
+  laneSignal(body: Uint8Array, send: (body: Uint8Array) => Promise<void>): Promise<void> { return this.lanes.signal(body, send); }
 
   async detectLane(): Promise<void> {
     if (this.offlineOnly) { this.cb.onLane('lan'); return; }
@@ -223,14 +225,16 @@ export class RtcPeer {
     if (this.closed) return;
     this.closed = true;
     this.clearDisconnectTimer();
-    this.rejectDrainWaiters('Peer closed');
+    this.stripe.fail('Peer closed');
+    this.lanes.close();
     this.cb.onClose();
   }
 
   close(): void {
     this.closed = true;
     this.clearDisconnectTimer();
-    this.rejectDrainWaiters('Peer closed');
+    this.stripe.fail('Peer closed');
+    this.lanes.close();
     this.dc?.close();
     this.pc?.close();
     this.dc = null;
