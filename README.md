@@ -1,48 +1,123 @@
+<div align="center">
+
 # Lintel
 
-Fast, encrypted local file & clipboard transfer across **Windows**, **Android**, and **Web** ([ta13.online/Lintel](https://ta13.online/Lintel/)).
+**Encrypted local file and clipboard transfer for Windows, Android, and the browser.**
 
-- **Encrypted by default:** Noise XX + Vaudenay SAS verification + BLAKE3 integrity, zero plaintext fallback.
-- **Multi-transport:** Wi-Fi LAN, USB Tethering (primary), Wi-Fi Direct, Bluetooth RFCOMM, and WebRTC Browser bridge.
-- **Offline-first:** Transfers stay on your local network or direct peer link. Only two explicit user actions contact external servers: the signed update check, and the Windows **Browser** button (`signal.ta13.online` for room introduction + `stun.cloudflare.com` for public address).
+[![Latest Release](https://img.shields.io/github/v/release/TarekAboElftuoh/Lintel?color=6ef2c2&label=release)](https://github.com/TarekAboElftuoh/Lintel/releases/latest)
+[![Web Edition](https://img.shields.io/badge/Web%20Edition-ta13.online%2FLintel-6ef2c2)](https://ta13.online/Lintel/)
+[![License](https://img.shields.io/github/license/TarekAboElftuoh/Lintel)](LICENSE)
+
+<br />
+
+<img src="docs/media/lintel-transfer.gif" alt="Lintel bonded Wi-Fi and USB transfer with animated Optical Fibers" width="760" />
+
+</div>
+
+---
+
+## What Lintel does
+
+- **Sends files and folders directly between devices.** Everything travels over your local network or USB cable, with a Rust core handling encryption and integrity checks.
+- **Bonds every available link at once.** Lintel combines Wi-Fi LAN, USB tethering, Wi-Fi Direct, and Bluetooth RFCOMM into one transfer. If you unplug the cable or walk out of Wi-Fi range, the remaining links keep the transfer moving without restarting.
+- **Works with any phone that has a browser.** Press **Browser** on Windows, scan the QR code (or type the 6-digit code at [ta13.online/Lintel](https://ta13.online/Lintel/)), and send files both ways with no app installed on the phone.
+- **Syncs your clipboard (text and images).** Copy text or a picture on Windows and paste it on Android, or send copied items back to your PC.
+- **Encrypts everything by default.** Devices verify a 6-digit SAS code during pairing (Noise XX + X25519), encrypt traffic with AES-256-GCM or ChaCha20-Poly1305, and check every chunk with BLAKE3. There is no plaintext fallback.
+- **Stays offline until you ask.** No accounts, no cloud uploads, and no telemetry. The only two buttons that reach the internet are the signed update check and the Windows **Browser** bridge (which uses `signal.ta13.online` to introduce the two devices and `stun.cloudflare.com` to discover public addresses; files never touch either server).
+- **Supports English and Arabic (RTL)** natively across Windows, Android, and Web.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/media/windows-idle.png" alt="Lintel Windows stage showing nearby devices and queued files" />
+      <p align="center"><sub>Nearby devices and drag-and-drop queue (EN / AR RTL)</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/media/windows-browser-qr.png" alt="Lintel Windows Browser QR code and 6-digit room code sheet" />
+      <p align="center"><sub>Connect any phone browser with a QR scan or 6-digit code</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Speed: measured vs. hardware ceiling
+
+Numbers below come from real transfers and `lintel-bench --release` runs, with SHA-256 verified on every file.
+
+### Real device measurements (Windows PC → Android 16 phone, 500–600 MB)
+
+| Link configuration | Measured speed | Notes |
+|---|---|---|
+| Router Wi-Fi alone | **25 MB/s** | 5 GHz router link |
+| Wi-Fi Direct alone | **27–31 MB/s** | Direct radio link (no router) |
+| USB tethering alone | **30 MB/s** | Limited by the phone's USB 2.0 port |
+| Wi-Fi + USB bonded | **50–52 MB/s** | Simultaneous lanes |
+| Wi-Fi Direct + USB bonded | **59–60 MB/s** | Simultaneous lanes |
+| **Wi-Fi + USB + Wi-Fi Direct bonded** | **67–70 MB/s** | Screen off (60 MB/s screen on); phone radio + USB 2.0 were the bottleneck |
+| Mid-transfer Wi-Fi drop (USB kept) | **32–50 ms** pause | Zero corruption, identical SHA-256 |
+
+### Engine ceiling and faster hardware
+
+On the same Windows PC over encrypted local loopback (`lintel-bench --release`):
+
+- **End-to-end encrypted engine throughput:** **526 MB/s** (1 lane) up to **596–603 MB/s (~4.8 Gbps)** across 2–3 bonded lanes.
+- **Single-core crypto throughput:** AES-256-GCM at **4,234 MB/s** (PC) and **2,115 MB/s** (ARM64 phone); BLAKE3 hashing at **~4,500 MB/s**.
+
+The test phone above topped out around **70 MB/s** because of its USB 2.0 port (480 Mbps theoretical, ~30–35 MB/s practical) and shared 5 GHz Wi-Fi channel. Because the engine sustains ~600 MB/s encrypted, faster hardware scales with the physical link:
+
+| Hardware link | Theoretical link rate | Practical ceiling with Lintel |
+|---|---|---|
+| USB 2.0 tethering | 480 Mbps | ~30–38 MB/s |
+| Gigabit Ethernet / Wi-Fi 6 | 1–1.2 Gbps | ~100–115 MB/s |
+| USB 3.0 / 3.2 tethering | 5 Gbps | ~350–450+ MB/s (storage-limited) |
+| Bonded USB 3.x + Wi-Fi 6E / 2.5GbE | Combined lanes | Up to **~600 MB/s** engine ceiling (disk-limited on most devices) |
 
 ---
 
 ## Downloads
 
-| Platform | File | Notes |
+Get the latest installers from [GitHub Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest) or open the Web Edition directly:
+
+| Platform | File / Link | Notes |
 |---|---|---|
-| **Web Edition** | [ta13.online/Lintel](https://ta13.online/Lintel/) | No install required — works on any phone or PC browser |
-| **Windows (x64)** | `Lintel-vX.Y.Z-windows-x64.exe` / `portable.zip` | Unsigned binary — SmartScreen may warn on first run |
-| **Android — Standard (Official)** | `Lintel-vX.Y.Z-android-arm64.apk` | Browser-installable directly from [ta13.online/Lintel](https://ta13.online/Lintel/) or GitHub Releases (no Play Protect block) |
-| **Android — Full Edition (ADB)** | `Lintel-vX.Y.Z-android-arm64-full.apk` | Full automatic background Phone → PC clipboard sync (**requires ADB install**) |
+| **Web Edition** | [ta13.online/Lintel](https://ta13.online/Lintel/) | No install needed; works on Android, iOS, Windows, macOS, and Linux |
+| **Windows (x64)** | `Lintel-vX.Y.Z-windows-x64.exe` / `portable.zip` | Unsigned binary; SmartScreen may warn on first run |
+| **Android — Standard (Official)** | `Lintel-vX.Y.Z-android-arm64.apk` | Official browser-installable APK (also linked on [ta13.online/Lintel](https://ta13.online/Lintel/)) |
+| **Android — Full Edition (ADB)** | `Lintel-vX.Y.Z-android-arm64-full.apk` | Adds automatic background Phone → PC clipboard sync (**requires ADB install**) |
 
 ---
 
-## Android Editions & Requirements
+## Android editions & installation
+
+Lintel ships two Android APKs signed with the same release key so you can pick between effortless browser installation and automatic background clipboard sync.
 
 ### 1. Standard Edition (`Lintel-vX.Y.Z-android-arm64.apk`) — Official / Browser Install
+
 This is the official APK linked on [ta13.online/Lintel](https://ta13.online/Lintel/).
-- Installs directly from Chrome, Brave, or any file manager with **zero Google Play Protect block**.
-- **PC → Phone clipboard:** 100% automatic in the background (text & images).
-- **Phone → PC clipboard:** 1-tap via **Send to PC** in the text selection menu, the **Send copied text** Quick Settings tile, Share Sheet, or opening Lintel.
 
-### 2. Full Edition (`Lintel-vX.Y.Z-android-arm64-full.apk`) — Full Experience via ADB
-Includes `CopyWatch` (`AccessibilityService`) so copying text or images anywhere on your phone automatically syncs to your paired PC in the background.
+- Installs directly from Chrome, Brave, or any file manager with **no Google Play Protect block**.
+- **PC → Phone clipboard:** automatic in the background for text and images.
+- **Phone → PC clipboard:** one tap via **Send to PC** in the text selection menu, the **Send copied text** Quick Settings tile, the Share sheet, or opening Lintel.
 
-> **Why is ADB required for the Full Edition?**
-> Android 10–16 blocks background apps from reading the clipboard, and **Google Play Protect Enhanced Fraud Protection** hard-blocks any APK downloaded from a browser if it declares `BIND_ACCESSIBILITY_SERVICE`. Installing via **ADB** over USB is the clean, official Android method that bypasses browser-sideload blocks without rooting your phone.
+### 2. Full Edition (`Lintel-vX.Y.Z-android-arm64-full.apk`) — Full Auto-Copy via ADB
 
-#### How to Install the Full Edition via ADB
-1. **Enable USB Debugging on your Android phone:**
+Includes `CopyWatch` (`AccessibilityService`) so copying text or images in any app on your phone sends them to your paired PC automatically.
+
+> **Why does the Full Edition require ADB?**
+> Android 10–16 blocks background apps from reading the clipboard, and **Google Play Protect Enhanced Fraud Protection** hard-blocks any APK downloaded from a browser if it declares `BIND_ACCESSIBILITY_SERVICE`. Installing via **ADB** over USB is the official Android install path that avoids the browser-sideload block without rooting your phone.
+
+#### How to install the Full Edition
+
+1. **Enable USB Debugging on your phone:**
    - Open **Settings → About phone** and tap **Build number** 7 times to unlock **Developer options**.
    - Open **Settings → System → Developer options** and turn on **USB debugging**.
-2. **Download `Lintel-vX.Y.Z-android-arm64-full.apk`** from [GitHub Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest) onto your PC and connect your phone via USB cable (accept *"Allow USB debugging"* on your phone).
+2. **Download `Lintel-vX.Y.Z-android-arm64-full.apk`** from [GitHub Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest) onto your PC and plug in your phone via USB (accept *"Allow USB debugging"* on the phone).
 3. **Install using either method:**
    - **Option A — Easiest (Browser, no downloads): [Tango ADB](https://app.tangoapp.dev)**
      1. Open [app.tangoapp.dev](https://app.tangoapp.dev) in **Chrome** or **Edge**.
-     2. Click **Add → USB** (select your phone) and click **Connect**. *(If `adb` is already running on your PC, stop it first with `adb kill-server` so the browser can access the USB connection.)*
-     3. Open **Install APK** and select `Lintel-vX.Y.Z-android-arm64-full.apk`.
+     2. Click **Add → USB**, select your phone, and click **Connect**. *(If `adb` is already running on your PC, stop it first with `adb kill-server` so the browser can claim the USB connection.)*
+     3. Open **Install APK** and pick `Lintel-vX.Y.Z-android-arm64-full.apk`.
    - **Option B — Command Line (ADB Platform-Tools):**
      Download [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and run:
      ```powershell
@@ -55,11 +130,50 @@ Includes `CopyWatch` (`AccessibilityService`) so copying text or images anywhere
 
 ---
 
-## التثبيت على أندرويد (ملخص بالعربي)
+## Security & verification
 
-- **النسخة الرسمية (`Lintel-vX.Y.Z-android-arm64.apk`):** دي النسخة الموجودة على [ta13.online/Lintel](https://ta13.online/Lintel/) وبتتثبت من المتصفح مباشرة بدون حظر Google Play Protect. النسخ من **الكمبيوتر ← الموبايل** أوتوماتيك بالكامل، ومن **الموبايل ← الكمبيوتر** بضغطة من زرار **ابعت للكمبيوتر** أو شريط الإشعارات.
-- **النسخة الكاملة (`Lintel-vX.Y.Z-android-arm64-full.apk`):** بتضيف النسخ التلقائي الكامل في الخلفية من الموبايل للكمبيوتر، و**لازم تتثبت عن طريق ADB** من الكمبيوتر عشان Play Protect بتحظر تثبيت أي APK فيه صلاحية Accessibility من المتصفح:
-  1. فعّل **USB debugging** من خيارات المطور على الموبايل ووصله بالكمبيوتر بالـ USB.
-  2. حمّل ملف `Lintel-vX.Y.Z-android-arm64-full.apk` من [Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest).
-  3. **أسهل طريقة بدون تنزيل برامج:** افتح [Tango ADB](https://app.tangoapp.dev) في **Chrome أو Edge** ← اضغط **Connect** ← **Install APK** واختار الملف *(لو عندك `adb` شغال على الكمبيوتر اقفله الأول بـ `adb kill-server`)* — أو بالأمر: `adb install -r Lintel-vX.Y.Z-android-arm64-full.apk`.
-  4. افتح Lintel وفعّل **نسخ Lintel التلقائي** من إعدادات الـ Clipboard.
+- Protocol specification: [docs/protocol.md](docs/protocol.md)
+- Vulnerability reporting and release verification (`SHA256SUMS.txt` & `gh attestation verify`): [SECURITY.md](SECURITY.md)
+
+---
+
+## Repository layout
+
+```text
+crates/
+  lintel-crypto/    Noise XX, X25519, Vaudenay SAS, AEAD, BLAKE3 Merkle trees
+  lintel-proto/     Binary wire protocol & framing
+  lintel-core/      Multi-transport scheduler, bonding, failover, clipboard engine
+  lintel-webrtc/    Native WebRTC driver & STUN/room signaling for Browser connect
+  lintel-app/       Windows desktop app (Slint + FemtoVG OpenGL)
+  lintel-jni/       ARM64 JNI bridge for Android
+  lintel-update/    Signed Ed25519 update verifier
+  lintel-bench/     Loopback & multi-lane throughput benchmarks
+android/            Jetpack Compose Android app (standard & full flavors)
+web/                Svelte 5 + WebGL2 Web Edition (ta13.online/Lintel)
+worker/             Cloudflare Worker for WebRTC room signaling & release API
+design/             Shared design tokens, icons, and EN/AR strings
+docs/               Protocol specification and media assets
+scripts/            JNI build, benchmarking, and local release signing scripts
+```
+
+## Building from source
+
+```powershell
+# Rust tests & Windows release binary (GNU toolchain + MinGW)
+cargo +stable-x86_64-pc-windows-gnu test --workspace
+cargo +stable-x86_64-pc-windows-gnu build --release -p lintel-app --locked
+
+# Android ARM64 JNI core + both APK flavors
+.\scripts\build-jni.ps1
+cd android
+.\gradlew.bat testStandardReleaseUnitTest testFullReleaseUnitTest assembleStandardRelease assembleFullRelease
+
+# Web Edition
+cd web
+npm ci && npm test && npm run build
+```
+
+## License
+
+See [LICENSE](LICENSE).
