@@ -33,12 +33,12 @@
 <table>
   <tr>
     <td width="33%">
-      <img src="docs/media/windows-idle.png" alt="Lintel Windows desktop stage showing nearby devices and EN/AR file queue" />
-      <p align="center"><sub>Nearby devices &amp; drag-and-drop queue (EN / AR RTL)</sub></p>
+      <img src="docs/media/windows-idle.png" alt="Lintel Windows desktop stage with live Optical Fibers" />
+      <p align="center"><sub>Windows stage — live Optical Fibers, Send &amp; Connect</sub></p>
     </td>
     <td width="33%">
-      <img src="docs/media/windows-active.png" alt="Lintel Windows bonded Wi-Fi and USB transfer" />
-      <p align="center"><sub>Simultaneous Wi-Fi + USB bonded transfer</sub></p>
+      <img src="docs/media/windows-connect.png" alt="Lintel Windows Connect sheet showing Nearby, QR code, 6-digit code, USB cable, No router, and Browser" />
+      <p align="center"><sub>Connect sheet — Nearby, QR, 6-digit code, USB, No router, Browser</sub></p>
     </td>
     <td width="33%">
       <img src="docs/media/windows-browser-qr.png" alt="Lintel Windows Browser button QR and 6-digit code sheet" />
