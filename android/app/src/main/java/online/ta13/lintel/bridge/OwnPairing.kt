@@ -44,10 +44,11 @@ private fun EngineController.listenOnceUp(scan: Any, looks: Int) {
 internal fun EngineController.lookForPc() {
     if (!pairState.awaitsPc || pairState.dial != null) return
     val faces = LocalNet.interfaces().filter { it.channel == DIRECT }
-    val pc = nearby.firstOrNull { peer -> faces.any { it.reaches(peer.address) } } ?: return
+    val hit = nearby.firstNotNullOfOrNull { peer -> faces.firstOrNull { it.reaches(peer.address) }?.let { peer to it } } ?: return
+    val (pc, face) = hit
     pairState.awaitsPc = false
     pairState.targets.clear()
-    pairState.targets.add(DIRECT to "${pc.address.hostAddress}:${pc.port}")
+    pairState.targets.add(QrTarget(DIRECT, "${pc.address.hostAddress}:${pc.port}", face.address.hostAddress.orEmpty(), face.name))
     nextQrTarget()
 }
 

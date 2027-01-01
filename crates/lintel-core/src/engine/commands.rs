@@ -56,7 +56,7 @@ impl Actor {
                 self.paused.remove(&id);
                 self.sched.pause(id, false);
             }
-            Command::Clip(kind, bytes) => self.send_clip(kind, &bytes),
+            Command::Clip(kind, bytes) => self.send_clip(kind, bytes),
             Command::SetPaths(paths) => {
                 if let Some(msg) = self.paths.update_local(paths) {
                     self.send_to_cap(caps::PATHS, msg);
@@ -187,6 +187,7 @@ impl Actor {
             self.out
                 .extend(sender.outstanding().into_iter().map(|m| (None, m)));
         }
+        self.carry_clip();
     }
 
     pub(super) fn down(&mut self, link: LinkId, violation: bool) {

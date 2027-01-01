@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelIcons
@@ -32,14 +33,17 @@ import online.ta13.lintel.ui.theme.LintelType
 @Composable
 internal fun ClipboardRow(lang: LintelLang, settings: ReceiveSettings, actions: LintelActions, sees: Boolean = true) {
     var asking by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     fun set(on: Boolean) {
         asking = false
         actions.updateReceiveSettings(settings.copy(clipboard = on, screenshots = on))
+        if (on && !ClipAccess.staysAwake(context)) ClipAccess.askAwake(context)
     }
     ToggleRow(LintelStrings.get(lang, "receive.clipboard"), LintelIcons.Clipboard, settings.clipboard) {
         if (settings.clipboard) set(false) else asking = !asking
     }
     if (settings.clipboard) {
+        ClipAccessRows(lang)
         // Without access to files the pictures are not there to be sent.
         val hint = if (sees || !settings.screenshots) "receive.screenshots.hint" else "receive.screenshots.access"
         ToggleRow(LintelStrings.get(lang, "receive.screenshots"), LintelIcons.Photo, settings.screenshots, LintelStrings.get(lang, hint)) {

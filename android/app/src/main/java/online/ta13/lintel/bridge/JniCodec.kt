@@ -112,6 +112,21 @@ object JniCodec {
         require(pcStatic.size == 32 && psk.size == 32)
         return op(15, 256) { u32(request).u8(channel).str(addr, MAX_NAME).raw(pcStatic).raw(psk) }
     }
+    fun qrPairBound(
+        request: Int,
+        channel: Int,
+        addr: String,
+        pcStatic: ByteArray,
+        psk: ByteArray,
+        sourceIp: String,
+        netHandle: Long,
+    ): ByteArray {
+        require(pcStatic.size == 32 && psk.size == 32)
+        return op(25, 320) {
+            u32(request).u8(channel).str(addr, MAX_NAME).raw(pcStatic).raw(psk)
+                .str(sourceIp, MAX_NAME).u64(netHandle)
+        }
+    }
     fun stopListen(request: Int) = one(16, request)
     fun sendDescriptors(request: Int, title: String, names: List<String>): ByteArray =
         list(17, request, title, names)

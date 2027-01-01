@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.MotionEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -14,9 +15,11 @@ import androidx.activity.viewModels
 import online.ta13.lintel.bridge.EngineController
 import online.ta13.lintel.bridge.linkOpened
 import online.ta13.lintel.bridge.refreshStorageAccess
+import online.ta13.lintel.service.CopyWatch
 import online.ta13.lintel.share.ShareIntent
 import online.ta13.lintel.share.ShareViewModel
 import online.ta13.lintel.ui.LintelShell
+import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.update.Updater
 
 class MainActivity : ComponentActivity() {
@@ -55,13 +58,28 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val engine = EngineController.get(this)
         engine.setForeground(true)
-        engine.refreshStorageAccess()
+        engine.refreshStorageAccess(promptIfMissing = true)
+        tellLostCopies(engine)
         Updater.get(this).returned()
+    }
+
+    /** Once, when the system has turned the automatic copy off: it says nothing itself. */
+    private fun tellLostCopies(engine: EngineController) {
+        val allowed = CopyWatch.isAllowed(this)
+        if (engine.receivePrefs.copiesAlone && !allowed && engine.ui.receiveSettings.clipboard) {
+            Toast.makeText(this, LintelStrings.get(engine.ui.lang, "clip.lost"), Toast.LENGTH_LONG).show()
+        }
+        engine.receivePrefs.copiesAlone = allowed
     }
 
     override fun onStop() {
         EngineController.get(this).setForeground(false)
         super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        EngineController.get(this).clipboard.focus(hasFocus)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

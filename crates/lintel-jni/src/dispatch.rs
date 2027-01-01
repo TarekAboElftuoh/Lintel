@@ -91,8 +91,10 @@ impl Context {
                 addr,
                 pc_static,
                 psk,
+                source,
+                net_handle,
             } if !full => {
-                tasks.spawn(pairing::qr(this, request, kind, addr, pc_static, psk));
+                tasks.spawn(pairing::qr(this, request, kind, addr, pc_static, psk, source, net_handle));
             }
             Command::Send(request, title, roots) if !full => {
                 let items = roots.into_iter().map(SendItem::Path).collect();

@@ -29,6 +29,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -73,4 +76,25 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.zxing.core)
     testImplementation("junit:junit:4.13.2")
+}
+
+/**
+ * The Rust core is built apart from Gradle. An old one in a new app fails in silence, so
+ * nothing is packaged while its sources are newer. `scripts/build-jni.ps1` builds it.
+ */
+val checkCore by tasks.registering {
+    val library = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/liblintel_jni.so").asFile
+    val sources = listOf("jni", "core", "proto", "crypto").map { rootDir.resolve("../crates/lintel-$it/src") }
+    doLast {
+        check(library.isFile) { "liblintel_jni.so is missing: run scripts/build-jni.ps1" }
+        val newer = sources.flatMap { it.walkTopDown().filter { file -> file.extension == "rs" } }
+            .filter { it.lastModified() > library.lastModified() }
+        check(newer.isEmpty()) { "liblintel_jni.so is older than ${newer.first().name}: run scripts/build-jni.ps1" }
+    }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(checkCore) }
+
+// `ClipSetupTest` reads these as they are: a change to one has to run it again.
+tasks.withType<Test>().configureEach {
+    inputs.files("src/main/AndroidManifest.xml", fileTree("src/main/res/xml"), "../../crates/lintel-core/src/clip.rs", "../../crates/lintel-app/src/runtime/clipboard.rs")
 }

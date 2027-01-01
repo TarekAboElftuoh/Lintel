@@ -36,35 +36,20 @@ component Lockup inherits Rectangle {
 export component TopBar inherits Rectangle {
     height: Theme.bar;
     property <int> way: Theme.rtl ? -1 : 1;
-    // Devices in reach that the stage has no place for.
-    property <int> more: AppState.devices.length - 3;
 
     nav := HorizontalLayout {
         x: Theme.space-xs;
         width: self.preferred-width;
         // RTL mirrors a row by negating each child's `layout-order`.
-        // Lit while a device that is not paired yet is near. It opens on the
-        // devices that are there, or else on the QR code.
         QuietButton {
             layout-order: 1 * root.way;
-            accent: AppState.nearby.length > 0;
-            icon: Icons.connect;
-            name: Tr.t("nav.connect");
-            text: Tr.t("nav.connect") + (root.more > 0 ? " \u{2066}+" + root.more + "\u{2069}" : "");
-            clicked => {
-                AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
-                AppState.sheet = Sheet.connect;
-            }
-        }
-        QuietButton {
-            layout-order: 2 * root.way;
             icon: Icons.history;
             name: Tr.t("nav.history");
             tip: self.name;
             clicked => { AppState.sheet = Sheet.history; }
         }
         QuietButton {
-            layout-order: 3 * root.way;
+            layout-order: 2 * root.way;
             icon: Icons.settings;
             name: Tr.t("nav.settings");
             tip: self.name;

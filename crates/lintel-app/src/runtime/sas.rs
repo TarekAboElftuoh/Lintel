@@ -86,7 +86,7 @@ pub async fn dial_sas<S: Transport>(
     sas_tx: mpsc::UnboundedSender<SasPrompt>,
 ) -> Result<(SecureLink, u64), CoreError> {
     let _turn = ctx.sas_gate.try_acquire().map_err(|_| CryptoError::Busy)?;
-    let mut io: Box<dyn Transport> = Box::new(connect.await?);
+    let mut io: Box<dyn Transport> = Box::new(with_deadline(connect).await?);
     let session_id = *Secret::<16>::random()?.expose();
     let preface = Preface {
         pattern: Pattern::Xx,

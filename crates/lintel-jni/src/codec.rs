@@ -28,6 +28,7 @@
 //! | 21 set paths | `count u8 (0..=8), [channel u8, family u8, addr, prefix u8, port u16]...` |
 //! | 22 dial bound | `request u32, channel u8, "ip:port" str, source_ip str, net_handle u64` |
 //! | 24 listen for `adb` | `request u32, abstract socket name str` |
+//! | 25 QR pair bound | `op 15 body, source_ip str, net_handle u64` |
 //!
 //! Before op 17, hand file `i` of `count` to `openFd(session, request, i, fd,
 //! write = false)`. After op 18, answer each event 20 with `openFd(session,
@@ -84,11 +85,8 @@ pub enum Command {
     DropLink(u32),
     Decide(u32, bool),
     QrPair {
-        request: u32,
-        kind: TransportChannel,
-        addr: SocketAddr,
-        pc_static: [u8; 32],
-        psk: Secret<32>,
+        request: u32, kind: TransportChannel, addr: SocketAddr,
+        pc_static: [u8; 32], psk: Secret<32>, source: Option<IpAddr>, net_handle: u64,
     },
     StopListen(u32),
     SendFiles(u32, String, Vec<RelPath>),
@@ -180,22 +178,15 @@ pub fn command(bytes: &[u8]) -> Option<Command> {
         12 => Command::DropLink(r.u32()?),
         13 => Command::Decide(r.u32()?, true),
         14 => Command::Decide(r.u32()?, false),
-        15 => {
+        op @ (15 | 25) => {
             let (request, kind, addr) = r.tcp()?;
             let pc_static = r.array()?;
             let mut psk = Zeroizing::new([0u8; 32]);
             psk.copy_from_slice(r.bytes(32)?);
             let psk = Secret::take_from(&mut psk);
-            if pc_static == [0; 32] || psk.ct_matches(&[0; 32]) {
-                return None;
-            }
-            Command::QrPair {
-                request,
-                kind,
-                addr,
-                pc_static,
-                psk,
-            }
+            if pc_static == [0; 32] || psk.ct_matches(&[0; 32]) { return None; }
+            let (source, net_handle) = if op == 25 { (r.optional_ip()?, r.u64()?) } else { (None, 0) };
+            Command::QrPair { request, kind, addr, pc_static, psk, source, net_handle }
         }
         16 => Command::StopListen(r.u32()?),
         23 => Command::MoveFile(r.u32()?, r.u32()?, r.absolute()?),

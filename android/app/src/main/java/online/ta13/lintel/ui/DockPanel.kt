@@ -72,7 +72,7 @@ fun DockPanel(ui: LintelUiState, actions: LintelActions, drag: TrayDrag, modifie
                 }
                 else -> {
                     if (ui.tray.isNotEmpty()) TrayStrip(ui, actions, drag)
-                    ReadyButton(ui, actions)
+                    ReadyRow(ui, actions)
                 }
             }
         }
@@ -111,29 +111,46 @@ private fun Rail(ui: LintelUiState) {
 private const val RAIL_MS = 260
 /** Pause and Cancel are of one width, so the pair stands on the axis. */
 private val PairWidth = 136.dp
+private val SendMinWidth = 120.dp
 
-/** One button: it picks files and folders, then sends what is waiting. */
+/** Send picks files and folders, then sends what is waiting. Connect stands beside it, as on the web. */
 @Composable
-private fun ReadyButton(ui: LintelUiState, actions: LintelActions) {
+private fun ReadyRow(ui: LintelUiState, actions: LintelActions) {
     val waiting = ui.tray.isNotEmpty()
-    PrimaryButton(
-        label = if (waiting) {
-            LintelStrings.get(ui.lang, "dock.send", "size" to LintelFormat.bytes(ui.trayBytes))
-        } else {
-            LintelStrings.get(ui.lang, "dock.send.primary")
-        },
-        enabled = true,
-        onClick = {
-            when {
-                !waiting -> actions.openUnifiedPicker()
-                ui.selectedPeer?.paired == true -> actions.sendTray()
-                // With no device to send to, ask for one, as on the PC.
-                else -> actions.openSheet(connectSheet(ui))
-            }
-        },
-        modifier = Modifier.widthIn(min = 200.dp),
-        icon = LintelIcons.Send,
-    )
+    val connect = LintelStrings.get(ui.lang, "nav.connect")
+    val more = morePeers(ui)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(LintelSpace.S, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PrimaryButton(
+            label = if (waiting) {
+                LintelStrings.get(ui.lang, "dock.send", "size" to LintelFormat.bytes(ui.trayBytes))
+            } else {
+                LintelStrings.get(ui.lang, "dock.send.primary")
+            },
+            enabled = true,
+            onClick = {
+                when {
+                    !waiting -> actions.openUnifiedPicker()
+                    ui.selectedPeer?.paired == true -> actions.sendTray()
+                    // With no device to send to, ask for one, as on the PC.
+                    else -> actions.openSheet(connectSheet(ui))
+                }
+            },
+            // Connect is measured first, so a long size never squeezes it.
+            modifier = Modifier.weight(1f, fill = false).widthIn(min = SendMinWidth),
+            icon = LintelIcons.Send,
+            // Narrower sides, so both fit a 320 dp screen.
+            side = LintelSpace.L,
+        )
+        SecondaryButton(
+            label = connect,
+            // Devices the stage has no room for are spoken with it.
+            modifier = if (more > 0) Modifier.semantics { contentDescription = "$connect \u2066+$more\u2069" } else Modifier,
+            icon = LintelIcons.Connect,
+        ) { actions.openSheet(connectSheet(ui)) }
+    }
 }
 
 @Composable

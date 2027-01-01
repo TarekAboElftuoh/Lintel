@@ -85,10 +85,20 @@ export component Tray inherits Rectangle {
     }
 }
 
-// One button: it opens the browser, then sends what is waiting, and asks for a
-// device first when none is connected. Its width covers both labels.
+// Send opens the browser, then sends what is waiting, and asks for a device
+// first when none is connected. Connect stands beside it, as on the web.
 export component ReadyActions inherits HorizontalLayout {
+    property <int> way: Theme.rtl ? -1 : 1;
+    // Devices in reach that the stage has no place for.
+    property <int> more: AppState.devices.length - 3;
+    function connect() {
+        AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
+        AppState.sheet = Sheet.connect;
+    }
+    spacing: Theme.space-s;
+    // Send covers both its labels.
     ActionButton {
+        layout-order: 1 * root.way;
         min-width: 176px;
         icon: Icons.send;
         text: AppState.tray.length > 0 ? AppState.send-label : Tr.t("dock.send.empty");
@@ -99,10 +109,15 @@ export component ReadyActions inherits HorizontalLayout {
             } else if (AppState.can-send) {
                 AppState.send();
             } else {
-                AppState.connect-nearby = AppState.devices.length + AppState.nearby.length > 0;
-                AppState.sheet = Sheet.connect;
+                root.connect();
             }
         }
+    }
+    ActionButton {
+        layout-order: 2 * root.way;
+        icon: Icons.connect;
+        text: Tr.t("nav.connect") + (root.more > 0 ? " \u{2066}+" + root.more + "\u{2069}" : "");
+        clicked => { root.connect(); }
     }
 }
 

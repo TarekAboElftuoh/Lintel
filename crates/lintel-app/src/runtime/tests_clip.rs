@@ -14,7 +14,7 @@ use super::tests_routing::actor;
 use crate::Sheet;
 use crate::port::Command;
 use crate::runtime::actor::{Inbound, RuntimeActor};
-use crate::runtime::clipboard::CLIP_TEXT;
+use crate::runtime::clipboard::{CLIP_PNG, CLIP_TEXT};
 use crate::runtime::pairing::{LinkOrigin, accept_connection};
 
 const KIND: TransportChannel = TransportChannel::WifiLan;
@@ -128,6 +128,33 @@ async fn text_copied_while_the_phone_is_away_arrives_when_it_is_back() {
     relink(&mut pc, &mut rx, &phone).await;
     assert_eq!(phone.clip().await.as_deref(), Some("newest"));
     assert_eq!(phone.clip().await, None, "once, and only the newest");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// As large as a real screenshot: smaller ones hid that the phone dropped the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn text_and_a_real_screenshot_cross_both_ways() {
+    let (mut pc, mut rx, mut phone, dir) = setup("clip-both").await;
+    phone.me.caps = lintel_core::connect::local_caps();
+    relink(&mut pc, &mut rx, &phone).await;
+    let key = *phone.keys.public();
+    let mut png = vec![7; 3 << 20];
+    png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    for (kind, bytes) in [(CLIP_TEXT, "نص".as_bytes().to_vec()), (CLIP_PNG, png)] {
+        phone.engine.send_clip(kind, Zeroizing::new(bytes.clone())).await.unwrap();
+        heard(&mut pc, &mut rx, |e| matches!(e, Event::Clip { .. })).await;
+        assert!(!pc.clipboard.may_send(&key, kind, &bytes), "the PC took it, and does not send it back");
+        let mut other = bytes;
+        other.push(b'!');
+        pc.on_local_clip(kind, Zeroizing::new(other.clone()));
+        let next = async {
+            loop {
+                if let Some(Event::Clip { bytes, .. }) = phone.events.recv().await { return bytes; }
+            }
+        };
+        let got = tokio::time::timeout(Duration::from_secs(10), next).await.expect("the phone got nothing");
+        assert!(got[..] == other[..]);
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

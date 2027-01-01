@@ -1,10 +1,9 @@
-//! A screenshot from the phone, on its way to this PC's clipboard. Comes in only:
-//! pictures that are copied here stay here.
+//! PNG <-> Windows DIB conversion for bidirectional clipboard image sync.
 
 use std::io::Cursor;
 
 use lintel_core::clip::MAX_PICTURE;
-use png::{BitDepth, ColorType, Decoder, Limits, Transformations};
+use png::{BitDepth, ColorType, Decoder, Encoder, Limits, Transformations};
 use zeroize::Zeroizing;
 
 /// As on the phone: a long scrolled screenshot is about 25 million.
@@ -49,6 +48,63 @@ pub(crate) fn to_dib(png: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     (dib.len() == HEADER + size).then_some(dib)
 }
 
+/// The byte that a colour mask covers, if it covers exactly one.
+fn channel(mask: u32) -> Option<usize> {
+    (0..4).find(|i| mask == 0xff << (8 * i))
+}
+
+/// Converts a Windows `CF_DIB` (`BITMAPINFOHEADER` + 24/32-bit `BI_RGB`/`BI_BITFIELDS`)
+/// into a bounded RGBA PNG suitable for `lintel_core::clip::PNG`.
+pub(crate) fn from_dib(dib: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    if dib.len() < HEADER { return None; }
+    let hdr_size = u32::from_le_bytes(dib[0..4].try_into().ok()?) as usize;
+    if hdr_size < HEADER || hdr_size > dib.len() { return None; }
+    let width_i = i32::from_le_bytes(dib[4..8].try_into().ok()?);
+    let height_i = i32::from_le_bytes(dib[8..12].try_into().ok()?);
+    let planes = u16::from_le_bytes(dib[12..14].try_into().ok()?);
+    let bpp = u16::from_le_bytes(dib[14..16].try_into().ok()?);
+    let comp = u32::from_le_bytes(dib[16..20].try_into().ok()?);
+    let clr_used = u32::from_le_bytes(dib[32..36].try_into().ok()?) as usize;
+    if planes != 1 || width_i <= 0 || height_i == 0 || !matches!(bpp, 24 | 32) { return None; }
+    // BI_RGB = 0, BI_BITFIELDS = 3 (12-byte mask block follows 40-byte header).
+    let masks_len = match comp {
+        0 => 0,
+        3 if bpp == 32 && hdr_size == HEADER => 12,
+        3 if bpp == 32 => 0,
+        _ => return None,
+    };
+    // Where blue, green and red sit in a pixel. The masks start here in every header.
+    let order = if comp == 3 {
+        let at = |i: usize| channel(u32::from_le_bytes(dib.get(i..i + 4)?.try_into().ok()?));
+        [at(48)?, at(44)?, at(40)?]
+    } else {
+        [0, 1, 2]
+    };
+    let (width, height) = (width_i as u32, height_i.unsigned_abs());
+    let pixels = u64::from(width).checked_mul(u64::from(height))?;
+    if pixels == 0 || pixels > MAX_PIXELS { return None; }
+    let data_offset = hdr_size.checked_add(masks_len)?.checked_add(clr_used.checked_mul(4)?)?;
+    let row_bytes = (width as usize).checked_mul(bpp as usize / 8)?;
+    let stride = (row_bytes + 3) & !3;
+    let total_src = stride.checked_mul(height as usize)?;
+    let src = dib.get(data_offset..data_offset.checked_add(total_src)?)?;
+    let mut rgba = Zeroizing::new(Vec::with_capacity((pixels as usize).checked_mul(4)?));
+    let top_down = height_i < 0;
+    for y in 0..height as usize {
+        let src_y = if top_down { y } else { height as usize - 1 - y };
+        let row = &src[src_y * stride..src_y * stride + row_bytes];
+        for px in row.chunks_exact(bpp as usize / 8) {
+            rgba.extend_from_slice(&[px[order[2]], px[order[1]], px[order[0]], 255]);
+        }
+    }
+    let mut out = Zeroizing::new(Vec::new());
+    let mut enc = Encoder::new(&mut *out, width, height);
+    enc.set_color(ColorType::Rgba);
+    enc.set_depth(BitDepth::Eight);
+    enc.write_header().ok()?.write_image_data(&rgba).ok()?;
+    (out.len() <= MAX_PICTURE).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +125,34 @@ mod tests {
         assert_eq!((dib.len(), dib[0], dib[4], dib[8], dib[14]), (40 + 16, 40, 2, 2, 32));
         assert_eq!(dib[40..], [9, 8, 7, 255, 12, 11, 10, 255, 3, 2, 1, 255, 6, 5, 4, 255]);
         assert_eq!(to_dib(&png(1, 1, ColorType::Grayscale, &[7])).unwrap()[40..], [7, 7, 7, 255]);
+    }
+
+    #[test]
+    fn from_dib_roundtrips_32bit_and_rejects_bad_headers() {
+        let orig = png(2, 2, ColorType::Rgb, &[10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+        let dib = to_dib(&orig).unwrap();
+        let encoded = from_dib(&dib).unwrap();
+        let dib2 = to_dib(&encoded).unwrap();
+        assert_eq!(&dib[..], &dib2[..]);
+        assert!(from_dib(&[0u8; 20]).is_none());
+    }
+
+    #[test]
+    fn colour_masks_decide_where_each_colour_is() {
+        let bitmap = |header: usize, masks: [u32; 3], pixel: [u8; 4]| {
+            let mut dib = vec![0u8; header.max(HEADER + 12)];
+            dib[..4].copy_from_slice(&(header as u32).to_le_bytes());
+            (dib[4], dib[8], dib[12], dib[14], dib[16]) = (1, 1, 1, 32, 3);
+            for (i, mask) in masks.iter().enumerate() { dib[40 + 4 * i..44 + 4 * i].copy_from_slice(&mask.to_le_bytes()); }
+            dib.extend_from_slice(&pixel);
+            from_dib(&dib).map(|png| to_dib(&png).unwrap()[40..].to_vec())
+        };
+        let usual = [0xff0000, 0xff00, 0xff];
+        for header in [40, 108, 124] {
+            assert_eq!(bitmap(header, usual, [3, 2, 1, 0]), Some(vec![3, 2, 1, 255]), "{header}");
+            assert_eq!(bitmap(header, [0xff, 0xff00, 0xff0000], [1, 2, 3, 0]), Some(vec![3, 2, 1, 255]), "{header}");
+        }
+        assert_eq!(bitmap(40, [0x7c00, 0x3e0, 0x1f], [1, 2, 3, 0]), None);
     }
 
     #[test]

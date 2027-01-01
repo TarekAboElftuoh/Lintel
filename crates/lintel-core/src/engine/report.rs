@@ -1,11 +1,8 @@
-//! The timer's work: silent links, throughput, key age and leases, and the
-//! clipboard, which is not a transfer.
+//! The timer's work: silent links, throughput, key age and leases.
 
 use lintel_proto::TransportChannel;
-use lintel_proto::message::caps;
 
 use super::actor::Actor;
-use crate::clip;
 use crate::events::{Direction, Event};
 
 /// One link's last report.
@@ -31,6 +28,7 @@ impl Actor {
         if lost || self.resend_due {
             self.resend_soon();
         }
+        self.expire_clip(now);
         for link in self.sched.dead(now) {
             // Judge silence only when nothing of it is waiting to be read.
             if self.ports.get(&link).is_some_and(|p| !p.unread()) {
@@ -107,28 +105,6 @@ impl Actor {
         // A transfer with a live link keeps its folders.
         if !self.ports.is_empty() {
             self.receiver.renew_leases();
-        }
-    }
-
-    pub(super) fn send_clip(&mut self, kind: u8, bytes: &[u8]) {
-        let Some(link) = self.best_port(None) else {
-            return;
-        };
-        // An older peer takes this for an attack, and RFCOMM would carry it for
-        // half a minute with everything else behind it.
-        let roomy = |p: &super::links::Port| {
-            p.peer_caps & caps::PICTURE != 0 && p.kind != TransportChannel::BluetoothRfcomm
-        };
-        if bytes.len() > clip::MAX_CLIP && !self.ports.get(&link).is_some_and(roomy) {
-            return;
-        }
-        let chunk = self
-            .ports
-            .get(&link)
-            .map_or(0, |p| p.kind.max_body().saturating_sub(5));
-        self.clip_id = self.clip_id.wrapping_add(1).max(1);
-        if let Ok(frames) = clip::split(self.clip_id, kind, bytes, chunk) {
-            self.out.extend(frames.into_iter().map(|m| (Some(link), m)));
         }
     }
 }

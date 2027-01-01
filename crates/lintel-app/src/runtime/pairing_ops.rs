@@ -28,6 +28,8 @@ impl RuntimeActor {
                 self.drop_attempt();
                 self.open_pairing_mode();
                 self.refresh_qr();
+                self.lanes.nudge();
+                self.dial_lanes();
             }
             Sheet::Sas => self.open_pairing_mode(),
             Sheet::Portal => {
@@ -157,6 +159,10 @@ impl RuntimeActor {
             }
         }
         self.save_failed |= self.store.set_peer_aes_hw(&peer_key, peer_aes).is_err();
+        if matches!(origin, LinkOrigin::Qr | LinkOrigin::Sas(_)) {
+            let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
+            self.lanes.clear_for(&known, &peer_key);
+        }
         let engine = self.ensure_engine(peer_key, channel);
         let paths = self.local_peer_paths();
         if !paths.is_empty() { let _ = engine.set_paths(paths).await; }

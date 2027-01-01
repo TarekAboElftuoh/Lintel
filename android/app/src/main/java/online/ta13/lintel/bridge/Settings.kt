@@ -27,6 +27,11 @@ internal class ReceivePrefs(context: Context) {
         if (!prefs.contains(ALWAYS)) prefs.edit().putBoolean(ALWAYS, true).putBoolean(BACKGROUND, true).apply()
     }
 
+    /** Whether copies went by themselves when Lintel was last open: an update may end that. */
+    var copiesAlone: Boolean
+        get() = prefs.getBoolean("copies_alone", false)
+        set(value) = prefs.edit().putBoolean("copies_alone", value).apply()
+
     var clipboardSince: Long?
         get() = prefs.getLong("clipboard_since", 0L).takeIf { it > 0L }
         set(value) = prefs.edit().putLong("clipboard_since", value ?: 0L).apply()

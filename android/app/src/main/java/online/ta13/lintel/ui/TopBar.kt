@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -29,14 +28,10 @@ import online.ta13.lintel.ui.theme.LintelType
 internal fun connectSheet(ui: LintelUiState) =
     ActiveSheet.Connect(nearby = stagePeers(ui).isNotEmpty() || unpairedPeers(ui).isNotEmpty())
 
-/** The name at the start, the three places to go at the end. The rest is the fibres'. */
+/** The name at the start, the two places to go at the end. The rest is the fibres'. */
 @Composable
 internal fun TopBar(ui: LintelUiState, actions: LintelActions) {
-    val more = morePeers(ui)
     fun text(key: String) = LintelStrings.get(ui.lang, key)
-    val connect = if (more > 0) "${text("nav.connect")} \u2066+$more\u2069" else text("nav.connect")
-    // Lit while a device that is not paired yet is near.
-    val connectInk = if (unpairedPeers(ui).isEmpty()) LintelColors.TextDim else LintelColors.Main
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = LintelSpace.L, end = LintelSpace.Xs, top = LintelSpace.Xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -49,7 +44,6 @@ internal fun TopBar(ui: LintelUiState, actions: LintelActions) {
             }
         }
         Spacer(Modifier.weight(1f))
-        NavIcon(LintelIcons.Connect, connect, connectInk) { actions.openSheet(connectSheet(ui)) }
         NavIcon(LintelIcons.History, text("nav.history")) { actions.openSheet(ActiveSheet.History) }
         NavIcon(LintelIcons.Settings, text("nav.settings")) { actions.openSheet(ActiveSheet.Settings) }
     }
@@ -57,12 +51,12 @@ internal fun TopBar(ui: LintelUiState, actions: LintelActions) {
 
 /** An icon alone; [name] is what is spoken, and shown on a long press by the system. */
 @Composable
-private fun NavIcon(icon: String, name: String, tint: Color = LintelColors.TextDim, onClick: () -> Unit) {
+private fun NavIcon(icon: String, name: String, onClick: () -> Unit) {
     Box(
         Modifier
             .size(LintelSize.MinTarget)
             .semantics { contentDescription = name }
             .tap(to = LintelMotion.PRESS_SCALE_ICON, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { LintelIcon(icon, tint, size = 22.dp) }
+    ) { LintelIcon(icon, LintelColors.TextDim, size = 22.dp) }
 }

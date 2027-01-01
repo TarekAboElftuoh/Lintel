@@ -10,6 +10,7 @@ use tokio::task::JoinSet;
 use super::links::{Inbound, Port};
 use super::pace::TICK;
 use super::paths::PathsState;
+use super::clips::LastClip;
 use super::{Command, Config};
 use crate::bond::Group;
 use crate::clip::ClipReceiver;
@@ -40,6 +41,7 @@ pub(super) struct Actor {
     pub(super) withheld: HashMap<(u32, LinkId), u64>,
     pub(super) clip: ClipReceiver,
     pub(super) clip_id: u32,
+    pub(super) last_clip: Option<LastClip>,
     pub(super) pacer: Pacer,
     pub(super) events: Events,
     pub(super) out: Outbox,
@@ -71,6 +73,7 @@ impl Actor {
             withheld: HashMap::new(),
             clip: ClipReceiver::new(config.clipboard),
             clip_id: 0,
+            last_clip: None,
             pacer: Pacer::new(config.rate_limit),
             events,
             out: Vec::new(),

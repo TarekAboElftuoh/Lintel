@@ -22,10 +22,14 @@ class ClipActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || isFinishing) return
-        val clipboard = EngineController.get(this).clipboard
-        clipboard.focus(true)
-        clipboard.focus(false)
-        finish()
+        EngineController.get(this).clipboard.focus(true)
+        // Stays for the second look, should the first have come too early.
+        main.postDelayed(::finish, LOOK_MS)
+    }
+
+    override fun onPause() {
+        EngineController.get(this).clipboard.focus(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -35,5 +39,6 @@ class ClipActivity : Activity() {
 
     private companion object {
         const val GIVE_UP_MS = 1_500L
+        const val LOOK_MS = 350L
     }
 }

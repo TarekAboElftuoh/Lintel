@@ -48,6 +48,8 @@ private fun EngineController.trayChanged() {
 
 fun EngineController.select(peerId: String) {
     openPaired(peerId)
+    dials.nudge()
+    dialLanes()
     ui = ui.copy(selectedPeerId = peerId)
 }
 
@@ -163,7 +165,10 @@ fun EngineController.dismissSheet() {
 fun EngineController.show(sheet: ActiveSheet) {
     if (sheet is ActiveSheet.Connect) {
         if (busy()) return
+        if (pairState.dial != null && pairState.attempt == null) cancelPairing()
         openPairing()
+        dials.nudge()
+        dialLanes()
     }
     ui = ui.copy(sheet = sheet)
 }

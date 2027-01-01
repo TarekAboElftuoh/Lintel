@@ -1,4 +1,4 @@
-//! Opt-in clipboard sync: text only, size-capped, and never logged or stored.
+//! Opt-in clipboard sync: text and pictures, size-capped, and never logged or stored.
 //! Nothing is read or written while it is off. Received bytes stay `Zeroizing`
 //! until they are on the OS clipboard, and are wiped on drop.
 
@@ -14,6 +14,8 @@ use zeroize::Zeroizing;
 use crate::runtime::clip_picture;
 
 pub const CLIP_TEXT: u8 = 1;
+pub const CLIP_PNG: u8 = lintel_core::clip::PNG;
+const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// UTF-8 bytes. The same on Android, where a longer text may not fit through Binder.
 pub const MAX_CLIP_BYTES: usize = 128 * 1024;
 pub const EXCLUDE_MONITOR_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
@@ -33,13 +35,20 @@ pub fn should_exclude(snap: &ExclusionSnapshot) -> bool {
     snap.exclude_monitor || snap.viewer_ignore || snap.can_include_history == Some(0)
 }
 
-/// What may cross in either direction: UTF-8 text within the cap. A NUL would
-/// cut the text short on Windows, so the two sides would no longer agree.
+/// What may cross in either direction: bounded UTF-8 text (no NUL) or a bounded PNG.
 pub fn may_sync(kind: u8, bytes: &[u8]) -> bool {
-    kind == CLIP_TEXT
-        && (1..=MAX_CLIP_BYTES).contains(&bytes.len())
-        && !bytes.contains(&0)
-        && std::str::from_utf8(bytes).is_ok()
+    match kind {
+        CLIP_TEXT => {
+            (1..=MAX_CLIP_BYTES).contains(&bytes.len())
+                && !bytes.contains(&0)
+                && std::str::from_utf8(bytes).is_ok()
+        }
+        CLIP_PNG => {
+            (PNG_MAGIC.len()..=lintel_core::clip::MAX_PICTURE).contains(&bytes.len())
+                && bytes.starts_with(PNG_MAGIC)
+        }
+        _ => false,
+    }
 }
 
 /// An echo comes back at once. The same text later on is a new copy: the other
@@ -118,19 +127,23 @@ impl ClipboardBridge {
 
     /// Whatever the chosen device sent.
     pub fn take(&mut self, peer: &[u8; 32], kind: u8, bytes: &Zeroizing<Vec<u8>>) -> bool {
-        if kind == lintel_core::clip::PNG { self.apply_picture(bytes) } else { self.apply_remote(peer, kind, bytes) }
+        if kind == CLIP_PNG { self.apply_picture(peer, bytes) } else { self.apply_remote(peer, kind, bytes) }
     }
 
-    /// A screenshot from the phone, ready for Ctrl+V. What it replaces is gone, as
-    /// with any copy; it is never sent back, for pictures leave from the phone only.
-    pub fn apply_picture(&self, png: &Zeroizing<Vec<u8>>) -> bool {
-        if !self.enabled.load(Ordering::SeqCst) { return false; }
+    /// A picture from the phone, ready for Ctrl+V. Remembered in the echo guard
+    /// so writing it to the Windows clipboard never bounces back.
+    pub fn apply_picture(&self, peer: &[u8; 32], png: &Zeroizing<Vec<u8>>) -> bool {
+        if !self.may_send(peer, CLIP_PNG, png) { return false; }
+        let Ok(h) = self.guard.lock().map(|mut g| g.remember(peer, png)) else { return false };
         #[cfg(windows)]
         if !cfg!(test) && let Ok(rt) = tokio::runtime::Handle::try_current() {
-            let png = png.clone();
-            rt.spawn_blocking(move || clip_picture::to_dib(&png).is_some_and(|dib| win::write_picture(&png, &dib)));
+            let (png, guard) = (png.clone(), Arc::clone(&self.guard));
+            rt.spawn_blocking(move || {
+                let ok = clip_picture::to_dib(&png).is_some_and(|dib| win::write_picture(&png, &dib));
+                if !ok && let Ok(mut g) = guard.lock() { g.clear_if(h); }
+            });
         }
-        !png.is_empty()
+        true
     }
 
     fn start_watcher(&mut self) {

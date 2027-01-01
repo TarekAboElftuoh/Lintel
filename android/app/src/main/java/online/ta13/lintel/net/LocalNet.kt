@@ -80,11 +80,24 @@ object LocalNet {
         for (entry in face.interfaceAddresses) {
             val address = entry.address as? Inet4Address ?: continue
             if (!QrPayload.isLocal(address)) continue
-            return LocalIface(
-                face.name, address, entry.broadcast, entry.networkPrefixLength.toInt(), channel,
-            )
+            val prefix = entry.networkPrefixLength.toInt()
+            val broadcast = entry.broadcast ?: directedBroadcast(address, prefix)
+            return LocalIface(face.name, address, broadcast, prefix, channel)
         }
         return null
+    }
+
+    /** Fallback directed IPv4 subnet broadcast when Android leaves `InterfaceAddress.broadcast` null. */
+    internal fun directedBroadcast(address: Inet4Address, prefix: Int): InetAddress? {
+        if (prefix !in 1..30) return null
+        val raw = address.address
+        val ip = ((raw[0].toInt() and 0xff) shl 24) or ((raw[1].toInt() and 0xff) shl 16) or
+            ((raw[2].toInt() and 0xff) shl 8) or (raw[3].toInt() and 0xff)
+        val bcast = ip or (-1 ushr prefix)
+        val bytes = byteArrayOf(
+            (bcast ushr 24).toByte(), (bcast ushr 16).toByte(), (bcast ushr 8).toByte(), bcast.toByte(),
+        )
+        return InetAddress.getByAddress(bytes)
     }
 
     private fun classify(name: String): Int? {

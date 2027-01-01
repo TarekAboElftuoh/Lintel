@@ -11,6 +11,8 @@ import online.ta13.lintel.ui.PairingMode
 import online.ta13.lintel.ui.SasSession
 import online.ta13.lintel.ui.TransferPhase
 
+internal data class QrTarget(val channel: Int, val address: String, val sourceIp: String, val ifaceName: String)
+
 /** The one attempt on screen, and the QR addresses still to try. */
 internal class PairState {
     var attempt: Int? = null
@@ -19,7 +21,7 @@ internal class PairState {
     var qr: QrPayload? = null
     /** The PC is on its way into the network that this phone opened for it. */
     var awaitsPc = false
-    val targets = ArrayDeque<Pair<Int, String>>()
+    val targets = ArrayDeque<QrTarget>()
 
     fun reset() {
         attempt = null
@@ -60,10 +62,14 @@ internal fun EngineController.pairNearby(peerId: String) {
     val peer = nearby.firstOrNull { it.id == peerId } ?: only ?: return
     if (busy() || pairState.attempt != null) return
     val iface = LocalNet.interfaces().firstOrNull { it.reaches(peer.address) } ?: return
+    if (pairState.dial != null) cancelPairing()
     if (!openPairing()) return
     val request = nextRequest()
     val address = "${peer.address.hostAddress}:${peer.port}"
-    if (pairing?.command(JniCodec.dial(request, iface.channel, address)) != true) return
+    val cmd = JniCodec.dialBound(
+        request, iface.channel, address, iface.address.hostAddress.orEmpty(), netWatch.networkHandleFor(iface.name),
+    )
+    if (pairing?.command(cmd) != true) return
     pairState.dial = request
     ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Sas, sheet = ActiveSheet.None)
 }
@@ -81,10 +87,10 @@ internal fun EngineController.pairQr(bytes: ByteArray): Boolean {
     }
     pairState.reset()
     pairState.qr = payload
-    val faces = LocalNet.interfaces()
+    val faces = LocalNet.interfaces(forceRefresh = true)
     payload.addresses.forEach { (address, port) ->
         faces.firstOrNull { it.reaches(address) }?.let {
-            pairState.targets.add(it.channel to "${address.hostAddress}:$port")
+            pairState.targets.add(QrTarget(it.channel, "${address.hostAddress}:$port", it.address.hostAddress.orEmpty(), it.name))
         }
     }
     ui = ui.copy(phase = TransferPhase.Pairing, pairingMode = PairingMode.Qr, sheet = ActiveSheet.None)
@@ -99,7 +105,10 @@ internal fun EngineController.nextQrTarget() {
     val target = pairState.targets.removeFirstOrNull()
     val request = nextRequest()
     val sent = target != null && pairing?.command(
-        JniCodec.qrPair(request, target.first, target.second, payload.pcStatic, payload.psk),
+        JniCodec.qrPairBound(
+            request, target.channel, target.address, payload.pcStatic, payload.psk,
+            target.sourceIp, netWatch.networkHandleFor(target.ifaceName),
+        ),
     ) == true
     if (sent) {
         pairState.dial = request
@@ -118,6 +127,7 @@ internal fun EngineController.onPairingFailed(request: Int) {
     } else if (pairState.attempt == null && ui.sheet !is ActiveSheet.Connect) {
         // No pairing screen is left, so pairing mode must not stay open.
         cancelPairing()
+        ui = ui.copy(phase = TransferPhase.Failed, errorCode = 14)
     }
 }
 
@@ -151,6 +161,9 @@ internal fun EngineController.onPaired(session: EngineSession, e: JniEvent.Paire
     pairState.reset()
     pairState.paired = peer.id
     close(session)
+    // Authenticated pairing clears any pre-pairing rest so reconnect starts immediately.
+    dials.reset()
+    links.forgetDevice()
     val done = previous.copy(peerId = peer.id, mutualMatched = true, authenticatedName = peer.name)
     ui = ui.copy(phase = TransferPhase.Idle, sheet = ActiveSheet.Sas(done))
     if (openPaired(peer.id)) ui = ui.copy(selectedPeerId = peer.id)

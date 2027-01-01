@@ -4,7 +4,7 @@ members = ["crates/lintel-proto", "crates/lintel-crypto", "crates/lintel-portal"
 exclude = ["spikes"]
 
 [workspace.package]
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 publish = false
 

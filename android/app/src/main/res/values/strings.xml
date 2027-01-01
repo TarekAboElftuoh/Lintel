@@ -3,4 +3,9 @@
     <string name="app_name">Lintel</string>
     <string name="channel_link">Connection</string>
     <string name="tile_clip">Send copied text</string>
+    <string name="clip_send">Send to PC</string>
+    <string name="clip_sent">Sent to PC</string>
+    <string name="clip_waits">Goes as soon as the PC is connected</string>
+    <string name="watch_name">Lintel automatic copy</string>
+    <string name="watch_about">When you copy something in any app, Lintel sends it to your paired PC by itself. It hears the system say that something was copied, and taps on a Copy button. It cannot read your screen or what you type. Text marked as secret, such as a password, stays here.</string>
 </resources>

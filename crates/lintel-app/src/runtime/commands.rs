@@ -39,13 +39,16 @@ impl RuntimeActor {
             Command::SendTo { peer_key, payload } => self.send_to(peer_key, items(payload)).await,
             Command::RemoveItem(idx) if idx < self.tray.len() => { self.tray.remove(idx); self.sync_offered().await; }
             Command::RemoveItem(_) => {}
-            Command::SelectDevice(id) => self.selected = id,
+            Command::SelectDevice(id) => {
+                self.selected = id;
+                if matches!(self.selected, Some(DeviceId::Paired(_))) { self.lanes.nudge(); self.dial_lanes(); }
+            }
             Command::SheetChanged(sheet) => self.on_sheet_changed(sheet).await,
             Command::PairWith { nearby_id } => self.pair_with(nearby_id),
             Command::NewQr if self.portal.is_running() => self.renew_portal().await,
             Command::NewQr => self.refresh_qr(),
             Command::OwnNetwork(on) => self.own_network(on),
-            Command::Send { peer_key } => self.start_send(peer_key).await,
+            Command::Send { peer_key } => { self.lanes.nudge(); self.dial_lanes(); self.start_send(peer_key).await; }
             Command::PauseToggle => self.toggle_pause().await,
             Command::Abort => self.abort_active().await,
             Command::Accept { peer_key, transfer_id, conflict } => {

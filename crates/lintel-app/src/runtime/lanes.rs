@@ -209,23 +209,24 @@ impl Lanes {
         self.renew.remove(&(key, channel));
     }
 
-    /// Replaces the encrypted `PATHS` list of `key` and clears backoff on its
-    /// addresses so newly arrived interfaces dial immediately.
+    /// Replaces the encrypted `PATHS` list of `key` and clears backoff on its addresses.
     pub fn set_peer_paths(&mut self, key: Key, paths: Vec<PeerPath>) {
-        for p in &paths {
-            if let Some(state) = self.paths.get_mut(&p.ip) {
-                state.not_before = None;
-            }
-        }
-        if paths.is_empty() {
-            self.peer_paths.remove(&key);
-        } else {
-            self.peer_paths.insert(key, paths);
-        }
+        for p in &paths { if let Some(s) = self.paths.get_mut(&p.ip) { s.not_before = None; } }
+        if paths.is_empty() { self.peer_paths.remove(&key); } else { self.peer_paths.insert(key, paths); }
     }
 
     pub fn advertises(&self, key: &Key, ip: IpAddr) -> bool {
         self.peer_paths.get(key).is_some_and(|list| list.iter().any(|p| p.ip == ip))
+    }
+
+    /// User asked to connect or send: allows one immediate retry without resetting refusal counts.
+    pub fn nudge(&mut self) {
+        self.paths.values_mut().filter(|p| !p.busy).for_each(|p| p.not_before = None);
+    }
+
+    /// Authenticated pairing succeeded: clears any stale rest on that peer's addresses.
+    pub fn clear_for(&mut self, known: &HashMap<IpAddr, Key>, key: &Key) {
+        self.paths.retain(|ip, p| p.busy || known.get(ip) != Some(key));
     }
 
     pub fn forget(&mut self, key: &Key) {

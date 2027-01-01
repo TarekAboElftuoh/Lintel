@@ -3,4 +3,9 @@
     <string name="app_name">Lintel</string>
     <string name="channel_link">الاتصال</string>
     <string name="tile_clip">ابعت اللي اتنسخ</string>
+    <string name="clip_send">ابعت للكمبيوتر</string>
+    <string name="clip_sent">اتبعت للكمبيوتر</string>
+    <string name="clip_waits">هيتبعت أول ما الكمبيوتر يتصل</string>
+    <string name="watch_name">نسخ Lintel التلقائي</string>
+    <string name="watch_about">لما تنسخ حاجة في أي تطبيق، Lintel يبعتها لوحده للكمبيوتر المقترن. بيسمع النظام لما يقول إن فيه حاجة اتنسخت، والضغط على زرار النسخ. مش بيقدر يقرا الشاشة ولا اللي بتكتبه. النص المعلّم إنه سري، زي كلمة السر، بيفضل هنا.</string>
 </resources>

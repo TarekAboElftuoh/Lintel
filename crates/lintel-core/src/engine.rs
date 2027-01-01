@@ -3,6 +3,7 @@
 
 mod actor;
 mod backlog;
+mod clips;
 mod commands;
 mod dispatch;
 mod links;

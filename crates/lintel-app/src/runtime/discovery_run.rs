@@ -23,6 +23,16 @@ const ID_ROTATE: Duration = Duration::from_secs(600);
 /// Snapshots reach the actor at most twice a second.
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(500);
 
+/// Directed IPv4 subnet broadcast (`ip | !mask`) so beacons hit the adapter's
+/// own subnet route instead of `255.255.255.255` (which VPN tunnels hijack).
+pub(crate) fn directed_broadcast(ip: Ipv4Addr, prefix: u8) -> Option<Ipv4Addr> {
+    if prefix == 0 || prefix >= 31 {
+        return None;
+    }
+    let mask = !0u32 << (32 - prefix);
+    Some(Ipv4Addr::from(u32::from(ip) | !mask))
+}
+
 type Datagram = (Ipv4Addr, SocketAddr, Vec<u8>);
 
 struct Beacon {
@@ -98,7 +108,6 @@ pub(crate) async fn run_discovery(
     // With nobody to publish or expire there is no flush, and no burst after.
     flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut interval = tokio::time::interval(BEACON_INTERVAL);
-    let bcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, DISCOVERY_PORT);
 
     loop {
         tokio::select! {
@@ -120,8 +129,9 @@ pub(crate) async fn run_discovery(
                     rotated_at = now;
                 }
                 for b in &beacons {
+                    let Some(dst) = directed_broadcast(b.ip, b.iface.prefix) else { continue };
                     let pkt = encode_beacon(&b.id, port, b.iface.channel);
-                    let _ = b.socket.send_to(&pkt, bcast).await;
+                    let _ = b.socket.send_to(&pkt, SocketAddrV4::new(dst, DISCOVERY_PORT)).await;
                 }
             }
             _ = flush.tick(), if dirty || !peers.peers().is_empty() => {

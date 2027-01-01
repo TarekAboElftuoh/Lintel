@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +71,7 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
+    side: Dp = LintelSpace.Xl,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(LintelRadius.Control)
@@ -90,7 +92,7 @@ fun PrimaryButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = LintelSpace.Xl, vertical = LintelSpace.S),
+            .padding(horizontal = side, vertical = LintelSpace.S),
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(LintelSpace.S), verticalAlignment = Alignment.CenterVertically) {

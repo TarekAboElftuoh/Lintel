@@ -78,13 +78,15 @@ fn synced_text_never_echoes() {
 }
 
 #[test]
-fn only_bounded_plain_text_may_cross() {
+fn only_bounded_text_or_png_may_cross() {
     assert!(may_sync(CLIP_TEXT, "نص".as_bytes()));
     assert!(may_sync(CLIP_TEXT, &vec![b'a'; MAX_CLIP_BYTES]));
     assert!(!may_sync(CLIP_TEXT, &vec![b'a'; MAX_CLIP_BYTES + 1]));
     assert!(!may_sync(CLIP_TEXT, b"") && !may_sync(CLIP_TEXT, b"a\0b"));
     assert!(!may_sync(CLIP_TEXT, &[0xff, 0xfe]));
-    assert!(!may_sync(2, b"\x89PNG\r\n\x1a\n"), "pictures stay where they are");
+    assert!(may_sync(CLIP_PNG, b"\x89PNG\r\n\x1a\n"));
+    assert!(!may_sync(CLIP_PNG, b"GIF89a"));
+    assert!(!may_sync(99, b"\x89PNG\r\n\x1a\n"));
 }
 
 #[test]
@@ -112,4 +114,14 @@ fn a_picture_lands_on_the_real_clipboard() {
     let dib = crate::runtime::clip_picture::to_dib(&png).unwrap();
     assert!(win::write_picture(&png, &dib));
     println!("{} KB png, on the clipboard after {:?}", png.len() / 1000, start.elapsed());
+}
+
+/// Copy something first, such as a Win+Shift+S: `--ignored real_copy --nocapture`.
+#[cfg(windows)]
+#[test]
+#[ignore = "reads what is on the clipboard"]
+fn a_real_copy_is_read() {
+    let (kind, bytes) = win::read_payload().unwrap();
+    println!("kind {kind}, {} bytes", bytes.len());
+    assert!(may_sync(kind, &bytes), "nothing here that may cross");
 }

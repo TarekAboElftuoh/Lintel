@@ -117,7 +117,15 @@ impl RuntimeActor {
                 continue;
             }
             let addr = SocketAddr::new(iface.ip, self.tcp_port);
-            let Ok(listener) = lintel_core::net::listen(addr) else { continue };
+            let listener = match lintel_core::net::listen(addr) {
+                Ok(l) => l,
+                Err(_) if self.tcp_port != 0 && self.net.listeners.is_empty() => {
+                    let Ok(l) = lintel_core::net::listen(SocketAddr::new(iface.ip, 0)) else { continue };
+                    self.tcp_port = 0;
+                    l
+                }
+                Err(_) => continue,
+            };
             if self.tcp_port == 0 {
                 self.tcp_port = listener.local_addr().map_or(0, |a| a.port());
             }

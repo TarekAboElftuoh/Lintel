@@ -163,3 +163,75 @@ async fn answering_never_closes_the_portal_or_sas_sheet() {
     a.portal.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn directed_broadcast_targets_subnet_never_global_or_p2p() {
+    use crate::runtime::discovery_run::directed_broadcast;
+    assert_eq!(directed_broadcast(Ipv4Addr::new(192, 168, 100, 2), 24), Some(Ipv4Addr::new(192, 168, 100, 255)));
+    assert_eq!(directed_broadcast(Ipv4Addr::new(172, 26, 144, 1), 20), Some(Ipv4Addr::new(172, 26, 159, 255)));
+    assert_eq!(directed_broadcast(Ipv4Addr::new(10, 0, 1, 5), 16), Some(Ipv4Addr::new(10, 0, 255, 255)));
+    assert_eq!(directed_broadcast(Ipv4Addr::new(192, 168, 1, 1), 31), None);
+    assert_eq!(directed_broadcast(Ipv4Addr::new(192, 168, 1, 1), 32), None);
+    assert_eq!(directed_broadcast(Ipv4Addr::new(192, 168, 1, 1), 0), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn repeated_connect_cancel_reconnect_and_stale_endpoint_recovery() {
+    use crate::runtime::lanes::{Lanes, Outcome, Peer, Who};
+    use std::collections::HashMap;
+
+    let (mut a, mut rx, dir) = actor("reconnect", &[]);
+    let closed = listen("127.0.0.1:0".parse().unwrap()).unwrap().local_addr().unwrap();
+    a.ifaces = vec![LocalInterface { ip: closed.ip(), prefix: 8, channel: Channel::Wifi, name: "lo".into() }];
+
+    for round in 0..3u8 {
+        a.on_sheet_changed(Sheet::Connect).await;
+        // Stale nearby id (vanished before click) must show Unreachable instead of hanging blank.
+        a.on_command(Command::PairWith { nearby_id: [0xEE; 16] }).await;
+        assert_eq!(a.sas.as_ref().map(|s| s.phase), Some(3), "round {round} stale");
+        a.on_sheet_changed(Sheet::None).await;
+        assert!(a.sas.is_none());
+
+        // Refused endpoint dial must fail cleanly and leave next cycle unblocked.
+        a.on_sheet_changed(Sheet::Connect).await;
+        a.discovered = vec![crate::runtime::discovery::DiscoveredPeer {
+            ephemeral_id: [round + 1; 16], addr: closed, channel: Channel::Wifi, last_seen: Instant::now(),
+        }];
+        a.on_command(Command::PairWith { nearby_id: [round + 1; 16] }).await;
+        a.on_sas_prompt(tokio::time::timeout(Duration::from_secs(3), rx.sas.recv()).await.unwrap().unwrap());
+        assert_eq!(a.sas.as_ref().map(|s| s.phase), Some(3), "round {round} refused");
+        a.on_sheet_changed(Sheet::None).await;
+    }
+
+    // Outbound 15-min REST clears on explicit nudge (Connect/Send) or authenticated pairing.
+    let (mut lanes, now) = (Lanes::default(), Instant::now());
+    let key = [0x42; 32];
+    let seen = [(closed, Channel::Wifi)];
+    let peers = [Peer { key, lanes: vec![] }];
+    let mut t = now;
+    for _ in 0..3 {
+        let j = lanes.next(&seen, &HashMap::new(), &peers, true, t)[0];
+        lanes.done(j, Who::Guess, Outcome::Refused, 128, t);
+        t += Duration::from_secs(15);
+    }
+    assert!(lanes.next(&seen, &HashMap::new(), &peers, true, t).is_empty(), "resting");
+    lanes.nudge();
+    assert_eq!(lanes.next(&seen, &HashMap::new(), &peers, true, t).len(), 1, "nudge allows immediate retry");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listener_recovers_with_fresh_port_when_saved_port_is_taken() {
+    let (mut a, _rx, dir) = actor("rebind", &[]);
+    let lo = LocalInterface { ip: "127.0.0.1".parse().unwrap(), prefix: 8, channel: Channel::Wifi, name: "lo".into() };
+    a.sync_interfaces(Some(vec![lo.clone()]));
+    let old_port = a.tcp_port;
+    assert_ne!(old_port, 0);
+    a.sync_interfaces(Some(Vec::new()));
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let _squatter = listen(SocketAddr::new(lo.ip, old_port)).unwrap();
+    a.sync_interfaces(Some(vec![lo]));
+    assert_eq!(a.net.listening().len(), 1);
+    assert_ne!(a.tcp_port, old_port, "must rebind a fresh port when old port is busy");
+    let _ = std::fs::remove_dir_all(dir);
+}

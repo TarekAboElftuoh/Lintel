@@ -81,4 +81,46 @@ class HotPlugTest {
         assertFalse(links.peerHasPaths)
         assertTrue(links.peerPaths().isEmpty())
     }
+
+    @Test
+    fun qrPairBoundEncodesExpectedWireLayout() {
+        val bytes = JniCodec.qrPairBound(
+            request = 9,
+            channel = 1,
+            addr = "192.168.100.2:14970",
+            pcStatic = ByteArray(32) { 0x11 },
+            psk = ByteArray(32) { 0x22 },
+            sourceIp = "192.168.100.5",
+            netHandle = 0x0102030405060708L,
+        )
+        assertEquals(1, bytes[0].toInt())
+        assertEquals(25, bytes[1].toInt())
+        assertEquals(0x08, bytes.last().toInt() and 0xff)
+    }
+
+    @Test
+    fun localNetDirectedBroadcastFallbackComputesSubnetBroadcast() {
+        val ip = InetAddress.getByName("192.168.100.5") as java.net.Inet4Address
+        assertEquals("192.168.100.255", online.ta13.lintel.net.LocalNet.directedBroadcast(ip, 24)?.hostAddress)
+        val ip20 = InetAddress.getByName("172.26.144.1") as java.net.Inet4Address
+        assertEquals("172.26.159.255", online.ta13.lintel.net.LocalNet.directedBroadcast(ip20, 20)?.hostAddress)
+        assertNull(online.ta13.lintel.net.LocalNet.directedBroadcast(ip, 31))
+        assertNull(online.ta13.lintel.net.LocalNet.directedBroadcast(ip, 32))
+    }
+
+    @Test
+    fun discoverySurvivesRapidStopStartCycles() {
+        val discovery = online.ta13.lintel.net.Discovery(beacons = { emptyList() }, onPeers = {})
+        try {
+            repeat(5) {
+                discovery.start()
+                Thread.sleep(40)
+                discovery.stop()
+            }
+            discovery.start()
+            Thread.sleep(80)
+        } finally {
+            discovery.stop()
+        }
+    }
 }

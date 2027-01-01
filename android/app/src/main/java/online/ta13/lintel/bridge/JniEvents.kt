@@ -97,7 +97,7 @@ sealed interface JniEvent {
             11 -> TransferFailed(b.int, b.u16())
             12 -> {
                 val kind = b.u8()
-                val fits = b.remaining() <= ClipGuard.MAX_BYTES
+                val fits = b.remaining() <= ClipGuard.limit(kind)
                 val bytes = ByteArray(if (fits) b.remaining() else 0).also { b.get(it) }
                 b.position(b.limit())
                 Clip(kind, bytes)

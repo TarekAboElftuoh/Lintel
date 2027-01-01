@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="qr_capture" path="qr/" />
+    <cache-path name="clip" path="clip/" />
     <!-- Received files, opened from History. Nothing else on shared storage. -->
     <external-path name="lintel" path="Lintel/" />
 </paths>

@@ -53,21 +53,31 @@ class Discovery(
     }
 
     private fun run() {
-        val socket = try {
-            DatagramSocket(null).apply {
-                reuseAddress = false
-                bind(InetSocketAddress(PORT))
-                soTimeout = 300
+        var retryMs = BIND_RETRY_MIN_MS
+        while (running && thread === Thread.currentThread()) {
+            val socket = try {
+                DatagramSocket(null).apply {
+                    reuseAddress = false
+                    bind(InetSocketAddress(PORT))
+                    soTimeout = 300
+                }
+            } catch (_: IOException) {
+                // Retry on transient bind contention (e.g. rapid stop->start socket teardown).
+                try {
+                    Thread.sleep(retryMs)
+                } catch (_: InterruptedException) {
+                    return
+                }
+                retryMs = (retryMs * 2).coerceAtMost(BIND_RETRY_MAX_MS)
+                continue
             }
-        } catch (_: IOException) {
-            running = false
-            return
-        }
-        activeSocket = socket
-        try {
-            socket.use { loop(it) }
-        } finally {
-            if (activeSocket === socket) activeSocket = null
+            retryMs = BIND_RETRY_MIN_MS
+            activeSocket = socket
+            try {
+                socket.use { loop(it) }
+            } finally {
+                if (activeSocket === socket) activeSocket = null
+            }
         }
     }
 
@@ -172,6 +182,8 @@ class Discovery(
         /** Five beacons: one lost broadcast is not a device that left. */
         const val TTL_MS = 5_000L
         const val ROTATE_MS = 600_000L
+        const val BIND_RETRY_MIN_MS = 150L
+        const val BIND_RETRY_MAX_MS = 1_000L
         val MAGIC = "LNTL2".toByteArray(Charsets.US_ASCII)
     }
 }

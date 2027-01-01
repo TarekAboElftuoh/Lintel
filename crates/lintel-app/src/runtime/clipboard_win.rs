@@ -36,14 +36,18 @@ fn read_dword(fmt: u32) -> Option<u32> {
     val
 }
 
+/// 40 million pixels of four bytes.
+const MAX_DIB: usize = 160 * 1024 * 1024;
+
 struct Guard;
 impl Drop for Guard { fn drop(&mut self) { let _ = unsafe { CloseClipboard() }; } }
 
-/// The app that copied may still hold the clipboard for a moment.
+/// The app that copied may still hold the clipboard for a moment, and so may the
+/// history, a remote desktop or another sync: up to a second, never on the UI thread.
 fn open() -> Option<Guard> {
-    for _ in 0..8 {
+    for _ in 0..100 {
         if unsafe { OpenClipboard(None) }.is_ok() { return Some(Guard); }
-        std::thread::sleep(Duration::from_millis(8));
+        std::thread::sleep(Duration::from_millis(10));
     }
     None
 }
@@ -62,7 +66,7 @@ fn decode_utf16_zeroizing(units: &[u16]) -> Option<Zeroizing<Vec<u8>>> {
 
 /// What was copied. Kind 0 and no bytes stand for something that never leaves:
 /// it still takes the place of older text that waits for the phone.
-fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
+pub fn read_payload() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     let _guard = open()?;
     Some(read_open().unwrap_or_default())
 }
@@ -76,21 +80,46 @@ fn read_open() -> Option<(u8, Zeroizing<Vec<u8>>)> {
     };
     if should_exclude(&snap) { return None; }
     let cf = u32::from(CF_UNICODETEXT.0);
-    if unsafe { IsClipboardFormatAvailable(cf) }.is_err() { return None; }
-    let hglobal = HGLOBAL(unsafe { GetClipboardData(cf) }.ok()?.0);
+    if unsafe { IsClipboardFormatAvailable(cf) }.is_ok() {
+        let hglobal = HGLOBAL(unsafe { GetClipboardData(cf) }.ok()?.0);
+        let p = unsafe { GlobalLock(hglobal) };
+        if p.is_null() { return None; }
+        // Far too long already in UTF-16: do not even copy it.
+        if unsafe { GlobalSize(hglobal) } > (MAX_CLIP_BYTES + 1) * 2 {
+            let _ = unsafe { GlobalUnlock(hglobal) };
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(p.cast::<u16>(), GlobalSize(hglobal) / 2) };
+        let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+        let utf8 = decode_utf16_zeroizing(&slice[..end]);
+        let _ = unsafe { GlobalUnlock(hglobal) };
+        let utf8 = utf8?;
+        return may_sync(CLIP_TEXT, &utf8).then_some((CLIP_TEXT, utf8));
+    }
+    read_picture_open()
+}
+
+/// Lends `read` what the open clipboard holds as `fmt`.
+fn with_data<T>(fmt: u32, max: usize, read: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
+    if fmt == 0 || unsafe { IsClipboardFormatAvailable(fmt) }.is_err() { return None; }
+    let hglobal = HGLOBAL(unsafe { GetClipboardData(fmt) }.ok()?.0);
+    let len = unsafe { GlobalSize(hglobal) };
+    if len == 0 || len > max { return None; }
     let p = unsafe { GlobalLock(hglobal) };
     if p.is_null() { return None; }
-    // Far too long already in UTF-16: do not even copy it.
-    if unsafe { GlobalSize(hglobal) } > (MAX_CLIP_BYTES + 1) * 2 {
-        let _ = unsafe { GlobalUnlock(hglobal) };
-        return None;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(p.cast::<u16>(), GlobalSize(hglobal) / 2) };
-    let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-    let utf8 = decode_utf16_zeroizing(&slice[..end]);
+    let out = read(unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) });
     let _ = unsafe { GlobalUnlock(hglobal) };
-    let utf8 = utf8?;
-    may_sync(CLIP_TEXT, &utf8).then_some((CLIP_TEXT, utf8))
+    out
+}
+
+/// Reads an image from the already-open clipboard: raw `PNG` first. Whenever that
+/// one is missing, unreadable or too large, Windows' own bitmap stands in for it.
+fn read_picture_open() -> Option<(u8, Zeroizing<Vec<u8>>)> {
+    with_data(reg_fmt("PNG"), lintel_core::clip::MAX_PICTURE, |raw| Some(Zeroizing::new(raw.to_vec())))
+        .filter(|png| may_sync(CLIP_PNG, png))
+        .or_else(|| with_data(u32::from(CF_DIB.0), MAX_DIB, clip_picture::from_dib))
+        .filter(|png| may_sync(CLIP_PNG, png))
+        .map(|png| (CLIP_PNG, png))
 }
 
 /// Hands a copy of `raw` to the open clipboard.
