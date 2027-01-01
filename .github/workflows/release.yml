@@ -200,12 +200,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cat <<EOF > "$RUNNER_TEMP/release-notes.md"
+          ### Android Editions
+          - **Standard APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64.apk\`) — Official browser install (also on https://ta13.online/Lintel/):** Installs directly from any mobile browser without Google Play Protect blocks. PC -> Phone clipboard is automatic; Phone -> PC works via **Send to PC**, Quick Settings Tile, or Share.
+          - **Full Edition APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`) — Requires ADB install:** Adds automatic background Phone -> PC clipboard sync (\`AccessibilityService\`). Because Google Play Protect blocks browser-sideloaded APKs with AccessibilityService, install this edition via \`adb install -r Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`. See README.md for step-by-step instructions.
+
+          ### Notes
+          - Android: uninstall v1.0.0 once before installing, because the signing key changed.
+          - Windows: the exe is unsigned, so SmartScreen may warn on first run.
+          EOF
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft --verify-tag --generate-notes \
-            --notes "### Android Editions
-- **Standard APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64.apk\`) — Official browser install (also on https://ta13.online/Lintel/):** Installs directly from any mobile browser without Google Play Protect blocks. PC -> Phone clipboard is automatic; Phone -> PC works via **Send to PC**, Quick Settings Tile, or Share.
-- **Full Edition APK (\`Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`) — Requires ADB install:** Adds automatic background Phone -> PC clipboard sync (\`AccessibilityService\`). Because Google Play Protect blocks browser-sideloaded APKs with AccessibilityService, install this edition via \`adb install -r Lintel-${GITHUB_REF_NAME}-android-arm64-full.apk\`. See README.md for step-by-step instructions.
-
-### Notes
-- Android: uninstall v1.0.0 once before installing, because the signing key changed.
-- Windows: the exe is unsigned, so SmartScreen may warn on first run."
+            --notes-file "$RUNNER_TEMP/release-notes.md"
