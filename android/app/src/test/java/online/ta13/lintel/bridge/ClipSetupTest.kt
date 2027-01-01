@@ -23,19 +23,10 @@ class ClipSetupTest {
         .let { all -> (0 until all.length).map { (all.item(it) as Element).getAttribute("android:name") } }
 
     @Test
-    fun theAutomaticCopyIsDeclaredForTheSystemAlone() {
-        val service = declared("service", ".service.CopyWatch")
-        assertEquals("android.permission.BIND_ACCESSIBILITY_SERVICE", service.getAttribute("android:permission"))
-        assertEquals(listOf("android.accessibilityservice.AccessibilityService"), service.actions())
-    }
-
-    @Test
-    fun itHearsBothSignsInEveryAppAndCannotReadTheScreen() {
-        val setup = elements("res/xml/copy_watch.xml", "accessibility-service").single()
-        val heard = setup.getAttribute("android:accessibilityEventTypes").split("|")
-        assertTrue(heard.containsAll(listOf("typeAnnouncement", "typeWindowStateChanged", "typeViewClicked")))
-        assertEquals("a Copy button is in any app", "", setup.getAttribute("android:packageNames"))
-        assertEquals("false", setup.getAttribute("android:canRetrieveWindowContent"))
+    fun noAccessibilityServiceIsDeclared() {
+        val services = elements("AndroidManifest.xml", "service")
+        assertTrue(services.none { it.getAttribute("android:permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE" })
+        assertTrue(services.none { it.actions().contains("android.accessibilityservice.AccessibilityService") })
     }
 
     @Test
