@@ -28,25 +28,6 @@
 - **Stays offline until you ask.** No accounts, no cloud uploads, and no telemetry. The only two buttons that reach the internet are the signed update check and the Windows **Browser** bridge (which uses `signal.ta13.online` to introduce the two devices and `stun.cloudflare.com` to discover public addresses; files never touch either server).
 - **Supports English and Arabic (RTL)** natively across Windows, Android, and Web.
 
-## Windows desktop app
-
-<table>
-  <tr>
-    <td width="33%">
-      <img src="docs/media/windows-idle.png" alt="Lintel Windows desktop stage with live Optical Fibers" />
-      <p align="center"><sub>Windows stage — live Optical Fibers, Send &amp; Connect</sub></p>
-    </td>
-    <td width="33%">
-      <img src="docs/media/windows-connect.png" alt="Lintel Windows Connect sheet showing Nearby, QR code, 6-digit code, USB cable, No router, and Browser" />
-      <p align="center"><sub>Connect sheet — Nearby, QR, 6-digit code, USB, No router, Browser</sub></p>
-    </td>
-    <td width="33%">
-      <img src="docs/media/windows-browser-qr.png" alt="Lintel Windows Browser button QR and 6-digit code sheet" />
-      <p align="center"><sub>Browser button — QR &amp; 6-digit code for any phone</sub></p>
-    </td>
-  </tr>
-</table>
-
 ## Every state in motion
 
 All five captures below are real off-screen recordings of live transfers — no mockups or staged animations.
