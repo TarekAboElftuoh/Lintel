@@ -8,6 +8,7 @@ import { defaultSignalBase, type SignalEvent, SignalSocket } from './signal';
 import { decodeOfflineSdp, encodeOfflineSdp } from './offline-sdp';
 import { parseRoomInput } from './room-parse';
 import { buildPeerQuery, EarlyIceQueue, executePeerHandshake, sanitizeDeviceName, stableClientId } from './session-helpers';
+import { Quiet } from './away';
 import { RtcPeer } from './peer';
 import { LintelLink } from './link';
 import { TransferEngine } from './transfer';
@@ -25,6 +26,9 @@ export class WebSessionController {
   private radar: SignalSocket | null = null; private room: SignalSocket | null = null;
   private links = new Map<string, LintelLink>(); private peerEpoch = new Map<string, number>();
   private epochSeq = 0; private connectTimer = 0; private offlinePeerId: string | null = null;
+  private readonly quiet = new Quiet(); private quietMs = 0; private quietTimer = 0;
+  /** Closed, reloaded or left by a link: the other side need not wait for this page. Another app on top is none of these. */
+  private onLeave = () => { for (const id of [...this.links.keys()]) this.unpairPeer(id); this.engine.onPeerClosed(); };
   private onHash = () => { this.checkRoomUrl(); };
 
   start(): void {
@@ -35,7 +39,16 @@ export class WebSessionController {
       () => this.radar?.send({ type: 'rename', name: store.deviceName }),
     );
     this.radar.connect(); this.checkRoomUrl();
-    window.addEventListener('hashchange', this.onHash);
+    window.addEventListener('hashchange', this.onHash); window.addEventListener('pagehide', this.onLeave);
+    this.quietTimer = window.setInterval(() => {
+      this.quietMs = this.quiet.check(store.phase === 'active' && !store.paused);
+      store.quiet = this.quietMs > 0;
+      if (store.quiet) { store.speedBps = 0; store.etaSec = 0; }
+    }, 1000);
+  }
+  private heard(): void {
+    this.quiet.heard();
+    if (store.quiet) { store.quiet = false; this.engine.wasAway(this.quietMs); }
   }
   private checkRoomUrl(): void {
     const code = parseRoomInput(window.location.href);
@@ -184,11 +197,14 @@ export class WebSessionController {
           onAutoSend: () => { void this.sendTray(); },
         });
       },
-      onBytes: (chunk) => { if (this.links.get(peerId) === link) link.feedBytes(chunk); },
+      onBytes: (chunk) => { if (this.links.get(peerId) === link) { this.heard(); link.feedBytes(chunk); } },
       onLane: (lane: LaneKind) => {
         if (this.links.get(peerId) !== link) return;
         store.activeLane = lane;
         store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, lane } : p));
+      },
+      onAway: (away) => {
+        if (this.links.get(peerId) === link) store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, connected: !away } : p));
       },
       onFailed: () => {
         if (this.links.get(peerId) !== link) return;
@@ -244,5 +260,5 @@ export class WebSessionController {
   resetDone(): void { store.phase = 'idle'; store.progress = 0; store.speedBps = 0; }
   renamePeer(peerId: string, name: string): void { store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, name } : p)); }
   unpairPeer(peerId: string): void { const l = this.links.get(peerId); l?.peer.close(); this.links.delete(peerId); l?.strict?.onPeerClosed(); store.peers = store.peers.filter((p) => p.id !== peerId); }
-  destroy(): void { this.clearConnectTimeout(); this.earlyIce.clear(); window.removeEventListener('hashchange', this.onHash); this.radar?.close(); this.room?.close(); for (const l of this.links.values()) l.peer.close(); this.links.clear(); }
+  destroy(): void { window.clearInterval(this.quietTimer); this.clearConnectTimeout(); this.earlyIce.clear(); window.removeEventListener('hashchange', this.onHash); window.removeEventListener('pagehide', this.onLeave); this.radar?.close(); this.room?.close(); for (const l of this.links.values()) l.peer.close(); this.links.clear(); }
 }

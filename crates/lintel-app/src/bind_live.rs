@@ -44,7 +44,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         DeviceInfo {
             id: d.id.as_str().into(),
             label: own(&d.label).into(),
-            transport: device_hint(&d.lanes, synced, arabic).into(),
+            transport: if d.guest { tr("connect.browser", arabic) } else { device_hint(&d.lanes, synced, arabic) }.into(),
             paired: true,
             kind: device_kind(true, &d.label),
             name: d.label.as_str().into(),
@@ -130,7 +130,7 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_sas_peer(sas.peer_id.as_str().into());
         app.set_sas_code(ltr(&sas.code).into());
         set_digits(&app, &sas.code);
-        app.set_sas_transport(tr(sas.channel.key(), arabic).into());
+        app.set_sas_transport(tr(if sas.guest { "connect.browser" } else { sas.channel.key() }, arabic).into());
         app.set_sas_time(ltr(&mmss(sas.remaining_secs)).into());
     } else {
         app.set_sas_phase(4);
@@ -170,9 +170,14 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     app.set_no_wifi(live.no_wifi);
 
     bind_portal::apply(&app, &live.portal, arabic);
+    bind_portal::apply_room(&app, live.room.as_ref(), arabic);
 
     let qr_img = if app.get_sheet() == Sheet::Portal && live.portal.active {
         qr::render_image(live.portal.url.as_bytes()).unwrap_or_default()
+    } else if app.get_sheet() == Sheet::Portal {
+        // No number, no code: see `apply_room`.
+        let room = live.room.as_ref().filter(|_| !app.get_room_code().is_empty());
+        room.and_then(|r| qr::render_image(r.url.as_bytes())).unwrap_or_default()
     } else if let Some(bytes) = &live.qr_payload {
         qr::render_pairing(bytes).unwrap_or_default()
     } else {

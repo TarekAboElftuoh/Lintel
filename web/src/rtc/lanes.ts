@@ -1,3 +1,5 @@
+import { awakeTimeout } from './away';
+
 /** Opens the extra connections of a paired link. Their offers travel inside the encrypted link itself. */
 export const EXTRA_LANES = 5;
 const GATHER_MS = 2500;
@@ -8,6 +10,8 @@ interface LaneSignal { i: number; type: 'offer' | 'answer'; sdp: string }
 export interface LaneHooks {
   iceServers: () => Promise<RTCIceServer[]>;
   onLane: (dc: RTCDataChannel, pc: RTCPeerConnection) => void;
+  /** The whole link is silent, or only just back: a lane is not given up then. */
+  settling: () => boolean;
   /** A lane that had joined is gone: what it still carried is lost. */
   onLost: () => void;
 }
@@ -53,8 +57,11 @@ export class Lanes {
   private attach(dc: RTCDataChannel, pc: RTCPeerConnection): void {
     dc.binaryType = 'arraybuffer';
     let joined = false;
-    let timer = 0;
+    let stop: (() => void) | null = null;
     const lost = () => { if (joined && !this.closed) this.hooks.onLost(); };
+    const watch = () => {
+      stop = awakeTimeout(LOST_MS, () => { stop = null; if (this.hooks.settling()) watch(); else lost(); });
+    };
     const join = () => {
       if (joined || this.closed) return;
       joined = true;
@@ -63,9 +70,8 @@ export class Lanes {
     dc.onopen = join;
     dc.onclose = lost;
     pc.onconnectionstatechange = () => {
-      window.clearTimeout(timer);
-      if (pc.connectionState === 'failed') lost();
-      else if (pc.connectionState === 'disconnected') timer = window.setTimeout(lost, LOST_MS);
+      const bad = pc.connectionState === 'failed' || pc.connectionState === 'disconnected';
+      if (bad && !this.closed) { if (!stop) watch(); } else { stop?.(); stop = null; }
     };
     if (dc.readyState === 'open') join();
   }

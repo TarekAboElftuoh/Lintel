@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::drop::Payload;
 use crate::drop::data::tree_size;
 use crate::port::{Command, DeviceId, State};
+use crate::Sheet;
 use crate::raise;
 use crate::runtime::actor::{RuntimeActor, TraySource};
 
@@ -46,6 +47,7 @@ impl RuntimeActor {
             Command::SheetChanged(sheet) => self.on_sheet_changed(sheet).await,
             Command::PairWith { nearby_id } => self.pair_with(nearby_id),
             Command::NewQr if self.portal.is_running() => self.renew_portal().await,
+            Command::NewQr if self.active_sheet == Sheet::Portal => self.open_room(),
             Command::NewQr => self.refresh_qr(),
             Command::OwnNetwork(on) => self.own_network(on),
             Command::Send { peer_key } => { self.lanes.nudge(); self.dial_lanes(); self.start_send(peer_key).await; }
@@ -72,6 +74,10 @@ impl RuntimeActor {
             Command::Reveal { id } => self.reveal(id),
             Command::SendAgain { id } => self.send_again(id).await,
             Command::ClearHistory => self.history.clear(),
+            Command::LocalPage(true) => self.open_portal().await,
+            Command::LocalPage(false) => self.portal.stop(),
+            // The actor's loop ends on it.
+            Command::Quit => {}
         }
         self.publish();
     }

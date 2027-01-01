@@ -23,6 +23,7 @@ pub enum SasPrompt {
         attempt_id: u64,
         code: String,
         channel: Channel,
+        guest: bool,
         deadline: Instant,
         /// One answer; dropping it afterwards cancels the attempt.
         answer_tx: mpsc::Sender<bool>,
@@ -143,6 +144,7 @@ async fn finish_sas(
         attempt_id,
         code: pending.code().to_string(),
         channel: from_transport(kind),
+        guest: kind == TransportChannel::WebRtc,
         deadline,
         answer_tx,
     });

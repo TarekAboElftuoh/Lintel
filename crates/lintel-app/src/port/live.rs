@@ -12,6 +12,8 @@ pub struct LiveDevice {
     pub paired: bool,
     /// Lanes that are up, in protocol order.
     pub lanes: [bool; 4],
+    /// A browser, for as long as it is connected.
+    pub guest: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,7 @@ pub struct LiveSas {
     pub attempt_id: u64,
     pub code: String,
     pub channel: Channel,
+    pub guest: bool,
     pub remaining_secs: u64,
     /// 0 = compare (pre-Match), 1 = waiting, 2 = matched, 3 = rejected.
     pub phase: u8,
@@ -58,6 +61,27 @@ pub struct LiveOffer {
     pub title: String,
     pub entries: u32,
     pub bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoomState {
+    /// On the way to the server.
+    #[default]
+    Joining,
+    Waiting,
+    /// A phone is there; its code comes next.
+    Connecting,
+    Offline,
+    Failed,
+}
+
+/// The room in which a phone without Lintel meets this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiveRoom {
+    pub code: String,
+    /// What the square code opens.
+    pub url: String,
+    pub state: RoomState,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -114,6 +138,9 @@ pub struct LiveView {
     pub sas: Option<LiveSas>,
     pub offer: Option<LiveOffer>,
     pub portal: LivePortal,
+    pub room: Option<LiveRoom>,
+    /// What runs over the Wi-Fi fibre is a browser, perhaps over mobile data.
+    pub browser: bool,
     pub history: Vec<LiveHistory>,
     /// A device the window should choose, applied once per new number.
     pub choice: (i32, String),

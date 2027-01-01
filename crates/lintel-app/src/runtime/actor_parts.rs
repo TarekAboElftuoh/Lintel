@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 use crate::port::Channel;
 use crate::runtime::lanes::{Job, Outcome};
 use crate::runtime::pairing::LinkOrigin;
+use crate::runtime::room_ws::RoomEvent;
 use crate::runtime::sas::SasPrompt;
 
 pub(crate) enum TraySource {
@@ -37,6 +38,7 @@ pub(crate) struct SasSession {
     pub id: u64,
     pub code: String,
     pub channel: Channel,
+    pub guest: bool,
     pub deadline: Instant,
     /// 0 = compare, 1 = waiting, 2 = matched, 3 = rejected.
     pub phase: u8,
@@ -62,4 +64,6 @@ pub(crate) struct Inbound {
     pub sized: mpsc::UnboundedReceiver<(PathBuf, u64)>,
     /// How the dials of the lane planner went.
     pub dialed: mpsc::UnboundedReceiver<(Job, Outcome)>,
+    /// What happens in the room of the Browser sheet.
+    pub room: mpsc::UnboundedReceiver<(u64, RoomEvent)>,
 }

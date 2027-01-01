@@ -141,6 +141,10 @@ pub fn wire(ui: &MainWindow, scene: &SharedScene, run: &Run) {
             })
         });
     });
+    app.on_local_page({
+        let run = run.clone();
+        move |on| run(Command::LocalPage(on))
+    });
     let portal = answer(ui);
     app.on_portal_answer(move |allow| {
         portal(&|app| {

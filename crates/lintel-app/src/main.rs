@@ -167,6 +167,7 @@ fn main() -> Result<(), slint::PlatformError> {
         })
     };
     callbacks::wire(&ui, &scene, &run);
+    let last = port.clone();
     let now = { let port = port.clone(); move || port.borrow().snapshot() };
     update::wire(&ui, update_paths, from.failed, { let now = now.clone(); move || now().busy() });
     update::watch(&ui, &data_dir, from.token, now);
@@ -208,5 +209,7 @@ fn main() -> Result<(), slint::PlatformError> {
         fibre::presence::attach(ui.as_weak(), presence);
     }
 
-    ui.run()
+    let ended = ui.run();
+    last.borrow_mut().finish();
+    ended
 }

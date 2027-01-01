@@ -82,6 +82,11 @@ impl History {
         self.running.remove(&(peer, transfer));
     }
 
+    /// The device is gone for good.
+    pub fn drop_all_running(&mut self, peer: &[u8; 32]) {
+        self.running.retain(|(key, _), _| key != peer);
+    }
+
     pub fn finish(&mut self, peer: [u8; 32], transfer: u32, name: &str) {
         let Some(mut entry) = self.running.remove(&(peer, transfer)) else { return };
         entry.id = self.done.iter().map(|e| e.id).max().unwrap_or(0) + 1;

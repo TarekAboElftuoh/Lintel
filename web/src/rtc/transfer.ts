@@ -23,7 +23,7 @@ export class TransferEngine {
   private creditWaiters: Array<() => void> = [];
   private offerWaiter: ((accepted: boolean) => void) | null = null;
   private readonly gate = new PauseGate();
-  private cancelled = false; private nextTransferId = 1; private activeTransferId = 0;
+  private cancelled = false; private sendRun = 0; private sendingId = 0; private droppedId = 0; private nextTransferId = 1; private activeTransferId = 0;
   private readonly clip = new ClipChannel();
   private preopenedSink: ReceiveSink | null = null; private recvSink: ReceiveSink | null = null;
   private recvLeafChunks: Uint8Array[] = []; private recvLeafBytes = 0; private recvLeaves: Uint8Array[] = [];
@@ -47,8 +47,13 @@ export class TransferEngine {
     if (!next) this.flushHeldCredit(link);
   }
 
+  wasAway(ms: number): void { this.gate.leaveOut(ms); }
+
   async handleFrame(link: LintelLink, f: RawFrame): Promise<void> {
     const peerName = store.peers.find((p) => p.id === link.peer.peerId)?.name ?? 'Peer';
+    // What was still on its way when this side cancelled receiving.
+    const data = f.kind === FrameType.Manifest || f.kind === FrameType.Range || f.kind === FrameType.Done;
+    if (data && this.droppedId !== 0 && f.transfer === this.droppedId) return;
     if (f.kind === FrameType.Hello) {
       const clean = sanitizeDeviceName(decodeHello(f.body).name);
       if (clean) {
@@ -73,7 +78,7 @@ export class TransferEngine {
         await link.sendFrame(encodeDecline(f.transfer, 4));
         return;
       }
-      this.gate.reset(); store.paused = false; this.recvCreditHeld = false;
+      this.gate.reset(); store.paused = false; this.recvCreditHeld = false; this.droppedId = 0;
       this.recvTransferId = f.transfer; this.activeTransferId = f.transfer;
       this.recvTotalBytes = Number(o.bytes); this.recvDoneBytes = 0; store.transferredBytes = 0;
       this.recvEntries = o.entries; this.recvFirstName = o.title;
@@ -103,6 +108,9 @@ export class TransferEngine {
     } else if (f.kind === FrameType.Done) {
       await this.handleDone(link, f, peerName);
     } else if (f.kind === FrameType.Abort) {
+      // A late one, about a transfer that is over, must not end the next.
+      if (f.transfer !== (this.sendingId || this.recvTransferId)) return;
+      if (this.sendingId) this.stopSending();
       this.gate.reset(); store.paused = false; await this.abortReceive();
       store.triggerCancelPulse(); store.phase = 'idle';
     } else if (f.kind === FrameType.Clip) { await this.clip.handle(f, peerName);
@@ -110,6 +118,11 @@ export class TransferEngine {
     } else if (f.kind === FrameType.Lanes) { void link.peer.laneSignal(f.body, (body) => link.sendLane(body)); }
   }
 
+  private stopSending(): void {
+    this.cancelled = true; this.sendingId = 0;
+    this.offerWaiter?.(false); this.offerWaiter = null;
+    for (const w of this.creditWaiters.splice(0)) w();
+  }
   private async abortReceive(): Promise<void> {
     await this.recvSink?.abort().catch(() => {}); await this.preopenedSink?.abort().catch(() => {});
     this.recvSink = null; this.preopenedSink = null;
@@ -170,49 +183,53 @@ export class TransferEngine {
   async sendFiles(link: LintelLink, peerName: string, items: QueuedFile[]): Promise<void> {
     const totalBytes = items.reduce((s, it) => s + it.file.size, 0);
     const transferId = this.nextTransferId++;
-    this.activeTransferId = transferId; this.cancelled = false;
+    this.activeTransferId = transferId; this.sendingId = transferId; this.cancelled = false;
+    // A cancelled run may still wait for a silent link: a newer one must not wake it up again.
+    const run = ++this.sendRun; const isCancelled = () => this.cancelled || run !== this.sendRun;
     this.creditGranted = 0; this.creditUsed = 0; this.gate.reset(); store.paused = false;
     store.receiving = false; store.activePeerName = peerName; store.transferredBytes = 0; store.progress = 0; store.phase = 'waiting';
     const offerPromise = new Promise<boolean>((r) => { this.offerWaiter = r; });
     await link.sendFrame(encodeOffer(transferId, items.length, BigInt(totalBytes), items[0]!.relPath));
     const accepted = await offerPromise;
-    if (!accepted || this.cancelled) { store.phase = 'idle'; return; }
+    if (run !== this.sendRun) return;
+    if (!accepted || this.cancelled) { this.sendingId = 0; store.phase = 'idle'; return; }
 
     store.phase = 'active';
     const startMs = performance.now();
-    const isCancelled = () => this.cancelled;
     let sentTotal = 0;
     for (let idx = 0; idx < items.length; idx++) {
       const { file, relPath } = items[idx]!;
-      await this.gate.wait(isCancelled); if (this.cancelled) return;
+      await this.gate.wait(isCancelled); if (isCancelled()) return;
       await link.sendFrame(encodeManifestEntry(transferId, idx, relPath, BigInt(file.size), BigInt(file.lastModified)));
       const leaves: Uint8Array[] = [];
       for (let leafStart = 0; leafStart < file.size; leafStart += LEAF_SIZE) {
-        await this.gate.wait(isCancelled); if (this.cancelled) return;
+        await this.gate.wait(isCancelled); if (isCancelled()) return;
         const leafBytes = new Uint8Array(await file.slice(leafStart, Math.min(leafStart + LEAF_SIZE, file.size)).arrayBuffer());
         const leafDigest = await blake3Hash(leafBytes);
         leaves.push(leafDigest);
         for (let off = 0; off < leafBytes.length; off += MAX_BODY) {
-          await this.gate.wait(isCancelled); if (this.cancelled) return;
+          await this.gate.wait(isCancelled); if (isCancelled()) return;
           const chunk = leafBytes.subarray(off, Math.min(off + MAX_BODY, leafBytes.length));
-          while (this.creditUsed + chunk.length > this.creditGranted && !this.cancelled) {
+          while (this.creditUsed + chunk.length > this.creditGranted && !isCancelled()) {
             await new Promise<void>((r) => this.creditWaiters.push(r));
           }
-          await this.gate.wait(isCancelled); if (this.cancelled) return;
+          await this.gate.wait(isCancelled); if (isCancelled()) return;
           this.creditUsed += chunk.length;
           await link.sendFrame({ kind: FrameType.Range, transfer: transferId, file: idx, offset: BigInt(leafStart + off), body: chunk });
+          if (isCancelled()) return;
           sentTotal += chunk.length;
           this.updateProgress(sentTotal, totalBytes, startMs);
         }
-        await this.gate.wait(isCancelled); if (this.cancelled) return;
+        await this.gate.wait(isCancelled); if (isCancelled()) return;
         await link.sendFrame(encodeDone(transferId, idx, BigInt(leafStart), DONE_SCOPE.LEAF, leafDigest));
       }
-      await this.gate.wait(isCancelled); if (this.cancelled) return;
+      await this.gate.wait(isCancelled); if (isCancelled()) return;
       await link.sendFrame(encodeDone(transferId, idx, 0n, DONE_SCOPE.FILE, await fileRootFromLeaves(leaves)));
     }
-    await this.gate.wait(isCancelled); if (this.cancelled) return;
+    await this.gate.wait(isCancelled); if (isCancelled()) return;
     await link.sendFrame(encodeDone(transferId, 0, 0n, DONE_SCOPE.TRANSFER));
-    this.gate.reset(); store.paused = false;
+    if (isCancelled()) return;
+    this.sendingId = 0; this.gate.reset(); store.paused = false;
     store.transferredBytes = totalBytes; store.progress = 1; store.phase = 'done';
     store.endNote = fill(store.lang, 'dock.end', { size: formatBytes(totalBytes) });
     store.pushHistory({ title: items[0]!.relPath, peerName, bytes: totalBytes, received: false, more: items.length - 1 });
@@ -223,18 +240,16 @@ export class TransferEngine {
   async sendImage(link: LintelLink, pngBytes: Uint8Array, peerName?: string): Promise<void> { await this.clip.sendImage(link, pngBytes, peerName); }
   async sendClipboard(link: LintelLink): Promise<void> { await this.clip.sendClipboard(link); }
   onPeerClosed(): void {
-    this.cancelled = true; this.gate.reset(); store.paused = false;
-    this.offerWaiter?.(false); this.offerWaiter = null;
-    for (const w of this.creditWaiters.splice(0)) w();
+    this.stopSending(); this.gate.reset(); store.paused = false;
     void this.abortReceive();
     if (store.phase === 'waiting' || store.phase === 'active') store.phase = 'failed';
   }
   async cancel(link: LintelLink | null): Promise<void> {
-    this.cancelled = true; this.gate.reset(); store.paused = false;
-    this.offerWaiter?.(false); this.offerWaiter = null;
-    for (const w of this.creditWaiters.splice(0)) w();
+    if (!this.sendingId) this.droppedId = this.recvTransferId;
+    this.stopSending(); this.gate.reset(); store.paused = false;
     await this.abortReceive();
-    if (link) await link.sendFrame(encodeAbort(this.activeTransferId || this.recvTransferId, 1)).catch(() => {});
+    // Not waited for: on a silent link it leaves only when the other side is back.
+    if (link) void link.sendFrame(encodeAbort(this.activeTransferId || this.recvTransferId, 1)).catch(() => {});
     store.triggerCancelPulse(); store.phase = 'idle';
   }
 }

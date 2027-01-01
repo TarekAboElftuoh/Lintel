@@ -1,5 +1,5 @@
-//! The only code in the Windows app that can reach the internet, through the
-//! system's WinHTTP. It runs only when the user presses "Check now" or
+//! Updates from the internet, through the system's WinHTTP. Beside this file only
+//! `runtime/room_ws.rs` can reach it, after a press on Browser. It runs only when the user presses "Check now" or
 //! "Download": nothing starts it by a timer, at launch or for a peer.
 //!
 //! HTTPS only, a fixed list of hosts that is checked on every redirect, no
@@ -62,7 +62,7 @@ pub fn get(url: &str, sink: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), NetFaul
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use std::ffi::c_void;
 
     use windows::Win32::Networking::WinHttp::*;
@@ -72,10 +72,10 @@ mod win {
 
     const TIMEOUT_MS: i32 = 10_000;
 
-    struct Handle(*mut c_void);
+    pub(crate) struct Handle(pub(crate) *mut c_void);
 
     impl Handle {
-        fn new(raw: *mut c_void) -> Result<Self, NetFault> {
+        pub(crate) fn new(raw: *mut c_void) -> Result<Self, NetFault> {
             if raw.is_null() { Err(NetFault::Offline) } else { Ok(Self(raw)) }
         }
     }
@@ -87,7 +87,7 @@ mod win {
         }
     }
 
-    fn wide(text: &str) -> Vec<u16> {
+    pub(crate) fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
     }
 
@@ -128,7 +128,7 @@ mod win {
         }
     }
 
-    fn status(request: &Handle) -> Result<u32, NetFault> {
+    pub(crate) fn status(request: &Handle) -> Result<u32, NetFault> {
         let (mut code, mut size) = (0u32, 4u32);
         let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
         // SAFETY: with the number flag the answer is one u32, as `size` says.
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(small(&latest("no-such-file"), 10), Err(NetFault::Missing));
     }
 
-    /// The promise behind "offline": one file, and nothing beside it.
+    /// The promise behind "offline": updates and the Browser button, and nothing beside them.
     #[test]
     fn no_other_file_can_reach_the_internet() {
         fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -198,6 +198,7 @@ mod tests {
         }
         let mut found = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), &mut found);
-        assert_eq!(found, ["net.rs"]);
+        found.sort();
+        assert_eq!(found, ["net.rs", "room_ws.rs"]);
     }
 }

@@ -33,6 +33,10 @@ describe('lintel-signal worker helpers', () => {
     expect(a.length).toBe(24);
   });
 
+  it('never groups addresses without a secret', async () => {
+    await expect(hashLanGroup('203.0.113.5', '')).rejects.toThrow();
+  });
+
   it('normalizes IPv6 /128 addresses to /64 prefix so same-Wi-Fi IPv6 peers share a Radar shard', async () => {
     const t0 = 1_700_000_000_000;
     expect(normalizeLanIp('2001:db8:abcd:12::1001')).toBe('2001:0db8:abcd:0012::/64');

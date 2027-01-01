@@ -134,6 +134,8 @@ pub enum LinkOrigin {
     Qr,
     /// Fresh SAS pairing, carrying the attempt the user answered.
     Sas(u64),
+    /// The same with a browser, which stays a guest.
+    Guest(u64),
 }
 
 pub(crate) async fn write_msg(io: &mut Box<dyn Transport>, msg: &[u8]) -> Result<(), CoreError> {
@@ -181,6 +183,8 @@ pub async fn accept_connection<S: Transport>(
         return Err(CoreError::Violation("channel mismatch"));
     }
     match preface.pattern {
+        // A browser has no stored identity and no QR secret: only the compared code lets it in.
+        Pattern::Ik | Pattern::XxPsk3 if kind == TransportChannel::WebRtc => Err(CoreError::Violation("a browser pairs by code")),
         Pattern::Ik => {
             let io: Box<dyn Transport> = Box::new(PrefixedStream { prefix, pos: 0, inner: stream });
             let link = accept_ik(io, kind, &ctx.keys, &ctx.peers, &ctx.slots, &ctx.identity()).await?;

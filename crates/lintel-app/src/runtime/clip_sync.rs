@@ -28,7 +28,9 @@ impl RuntimeActor {
     /// The chosen device. Before the window has reported a choice, the only
     /// connected one: it is what the window is about to choose.
     pub(crate) fn clip_peer(&self) -> Option<[u8; 32]> {
-        let mut linked = self.peers.iter().filter(|(_, p)| !p.routes.is_empty());
+        // A browser that was let in for some files gets nothing that is copied here.
+        if self.selected_key().is_some_and(|key| self.is_guest(&key)) { return None; }
+        let mut linked = self.peers.iter().filter(|(key, p)| !p.routes.is_empty() && !self.is_guest(key));
         let only = || match (linked.next(), linked.next()) {
             (Some((key, _)), None) => Some(*key),
             _ => None,
@@ -84,12 +86,13 @@ impl RuntimeActor {
     /// any connection was let go.
     pub(crate) fn sync_consent(&mut self) -> bool {
         let consent = self.store.prefs().clipboard;
-        self.regroup |= self.peers.values().any(|p| p.clipboard != consent);
+        self.regroup |= self.peers.iter().any(|(key, p)| p.clipboard != consent && !self.is_guest(key));
         if !self.regroup { return false; }
         let busy = |key: &[u8; 32], active: bool| active || self.offers.iter().any(|o| o.peer_key == *key);
         let idle: Vec<[u8; 32]> = self.peers.iter()
-            .filter(|(key, p)| !busy(key, p.active_transfer.is_some())).map(|(&key, _)| key).collect();
-        let all = idle.len() == self.peers.len();
+            // A guest has no clipboard to agree on, and could not come back.
+            .filter(|(key, p)| !self.is_guest(key) && !busy(key, p.active_transfer.is_some())).map(|(&key, _)| key).collect();
+        let all = idle.len() + self.guests.len() == self.peers.len();
         if all {
             if !self.ctx.regroup() { return false; }
             self.regroup = false;

@@ -36,7 +36,12 @@ impl RuntimeActor {
                 channel: handle.routes.first().map_or(handle.channel, |r| r.0),
                 paired: true,
                 lanes: Channel::ALL.map(|c| handle.routes.iter().any(|r| r.0 == c)),
+                guest: false,
             })
+        });
+        let guests = self.guests.iter().filter(|(key, _)| self.peers.get(*key).is_some_and(in_reach)).map(|(key, name)| LiveDevice {
+            id: DeviceId::Paired(*key).encode(), label: name.clone(), channel: Channel::Wifi, paired: true,
+            lanes: [true, false, false, false], guest: true,
         });
         let known = self.ctx.known_ips.lock().map(|k| k.clone()).unwrap_or_default();
         // Its beacon may come from an address it only told us about, as over a tether.
@@ -50,15 +55,16 @@ impl RuntimeActor {
             channel: d.channel,
             paired: false,
             lanes: [false; 4],
+            guest: false,
         });
         let cable = self.cable_strangers().into_iter().map(|id| LiveDevice {
-            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false, lanes: [false; 4],
+            id: DeviceId::Nearby(id).encode(), label: String::new(), channel: Channel::Usb, paired: false, lanes: [false; 4], guest: false,
         });
-        paired.chain(cable).chain(nearby).collect()
+        paired.chain(guests).chain(cable).chain(nearby).collect()
     }
 
     fn peer_name(&self, key: Option<[u8; 32]>) -> String {
-        key.and_then(|k| self.store.peer_name(&k)).unwrap_or_default().to_string()
+        key.as_ref().and_then(|k| self.name_of(k)).unwrap_or_default().to_string()
     }
 
     pub(crate) fn publish(&mut self) {
@@ -71,12 +77,13 @@ impl RuntimeActor {
             TraySource::Text(_, n, b) => LiveTrayItem { name: n.clone(), bytes: *b, folder: false },
         }).collect();
         let tray_total_bytes = tray.iter().map(|t| t.bytes).sum();
-        let trusted = self.store.peers().iter()
-            .map(|p| (DeviceId::Paired(p.static_key).encode(), p.name.clone())).collect();
+        let trusted = self.store.peers().iter().map(|p| (&p.static_key, &p.name)).chain(&self.guests)
+            .map(|(key, name)| (DeviceId::Paired(*key).encode(), name.clone())).collect();
         let sas = self.sas.as_ref().map(|s| LiveSas {
             attempt_id: s.id,
             code: s.code.clone(),
             channel: s.channel,
+            guest: s.guest,
             remaining_secs: s.deadline.saturating_duration_since(now).as_secs(),
             phase: s.phase,
             matched_name: self.peer_name(s.peer),
@@ -110,6 +117,8 @@ impl RuntimeActor {
                 pending: ps.pending, remaining_secs: ps.remaining_secs, code: ps.code,
                 connected: ps.connected, received: ps.received,
             },
+            room: self.live_room(),
+            browser: self.browser_only(),
             history: self.history.rows(self.store.peers()),
             choice: self.choice.clone(),
             sheet_seq: self.sheet_seq,

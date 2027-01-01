@@ -15,6 +15,8 @@ export interface PeerInfo {
   paired: boolean;
   lane: LaneKind | null;
   connected: boolean;
+  /** The PC program: takes files, and no text or pictures from the clipboard. */
+  filesOnly?: boolean;
 }
 
 export interface TrayItem {
@@ -105,6 +107,8 @@ export class LintelStore {
   phase = $state<ScreenPhase>('idle');
   receiving = $state(false);
   paused = $state(false);
+  /** Nothing comes in although a transfer runs. */
+  quiet = $state(false);
   progress = $state(0);
   rail = $state(0);
   speedBps = $state(0);
@@ -163,7 +167,10 @@ export class LintelStore {
   }
 
   get rtl(): boolean { return this.lang === 'ar'; }
-  get shownPhase(): ScreenPhase { return effectivePhase(this.phase, this.paused); }
+  get shownPhase(): ScreenPhase {
+    const silent = this.phase === 'waiting' ? this.selectedPeer?.connected === false : this.phase === 'active' && this.quiet;
+    return silent ? 'stalled' : effectivePhase(this.phase, this.paused);
+  }
   get connectedCount(): number { return this.peers.filter((p) => p.connected && p.paired).length; }
   get selectedPeer(): PeerInfo | null { return this.peers.find((p) => p.id === this.selectedPeerId) ?? this.peers[0] ?? null; }
   get trayBytes(): number { return this.tray.reduce((sum, item) => sum + item.size, 0); }

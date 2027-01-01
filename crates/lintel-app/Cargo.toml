@@ -72,3 +72,6 @@ windows-core = "0.62"
 
 [build-dependencies]
 slint-build = "=1.19.1"
+
+[dev-dependencies]
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }

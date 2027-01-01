@@ -40,11 +40,13 @@ export function normalizeLanIp(raw: string): string {
 
 /** Ephemeral hourly HMAC of client IP so same-LAN peers group without storing raw IPs. */
 export async function hashLanGroup(ip: string, secret: string, nowMs = Date.now()): Promise<string> {
+  // With a salt that everybody can read, the group of an address could be guessed.
+  if (!secret) throw new Error('RADAR_SECRET is missing');
   const hourBucket = Math.floor(nowMs / 3_600_000);
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret || 'lintel-ephemeral-salt'),
+    enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],

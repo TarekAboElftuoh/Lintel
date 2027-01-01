@@ -122,7 +122,9 @@
           <Icon name="send" size={18} color="var(--on-main)" />
           <span>{sendLabel}</span>
         </button>
-        {#if isConnected}
+        {#if isConnected && store.selectedPeer?.filesOnly}
+          <!-- Send is all there is to do. -->
+        {:else if isConnected}
           <button type="button" class="secondary" onclick={() => (store.sheet = 'text')} aria-label={tr(store.lang, 'web.dock.text')}>
             <Icon name="text" size={17} color="var(--main)" />
             <span>{tr(store.lang, 'web.dock.text')}</span>

@@ -156,6 +156,8 @@ async fn answering_never_closes_the_portal_or_sas_sheet() {
     let (mut a, _rx, dir) = actor("portal", &[]);
     a.on_sheet_changed(Sheet::Portal).await;
     // Needs a real LAN address; the sheet rule above holds regardless.
+    assert!(!a.portal.is_running(), "this PC's own page is the second choice");
+    a.on_command(Command::LocalPage(true)).await;
     if pick_portal_ip().is_some() {
         a.on_command(allow).await;
         assert!(a.portal.is_running());

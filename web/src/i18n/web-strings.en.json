@@ -74,6 +74,7 @@
   "web.text.placeholder": "Type or paste a message, link, or screenshot (Ctrl+V)...",
   "web.text.send": "Send text",
   "web.text.sent": "Text sent",
+  "web.text.no": "The PC takes files only here",
   "web.clip.send": "Send clipboard",
   "web.clip.pasteBtn": "Paste clipboard",
   "web.clip.sendImage": "Send screenshot",

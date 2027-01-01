@@ -7,7 +7,7 @@ pub mod bundle;
 mod fault;
 pub mod guard;
 pub mod health;
-mod net;
+pub(crate) mod net;
 pub mod pick;
 pub mod stage;
 mod start;

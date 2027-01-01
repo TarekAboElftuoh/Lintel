@@ -6,7 +6,7 @@ use super::rows;
 use super::text::{device_hint, device_kind, history_row, item_kind};
 use crate::format::{ltr, own, sas, size};
 use crate::bind_portal;
-use crate::port::{Channel, DeviceId, LiveHistory, LivePortal};
+use crate::port::{Channel, DeviceId, LiveHistory, LivePortal, LiveRoom, RoomState};
 use crate::strings::{fill, tr};
 use crate::{AppState, DeviceInfo, MainWindow, TrayItem};
 
@@ -107,6 +107,10 @@ fn sheets(app: &AppState<'_>, arabic: bool) {
     app.set_offer_name(fill("offer.title", arabic, &[("name", &own(PEER))]).into());
     app.set_offer_summary(fill("offer.summary", arabic, &values).into());
     app.set_qr_time(ltr("1:47").into());
+    bind_portal::apply_room(app, Some(&LiveRoom {
+        code: "482913".into(), url: "https://ta13.online/Lintel/#r=482913".into(), state: RoomState::Waiting,
+    }), arabic);
+    app.set_qr_image(crate::runtime::qr::render_image(b"https://ta13.online/Lintel/#r=482913").unwrap_or_default());
     bind_portal::apply(app, &LivePortal {
         url: "https://192.168.1.2:8443/#".into(), code: "482913".into(), fingerprint: "3F2A 91C4 07BE 55D1".into(),
         pending: Some((1, "192.168.1.7".into())), ..Default::default()

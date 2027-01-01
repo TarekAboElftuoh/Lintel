@@ -1,4 +1,4 @@
-import { corsHeaders, hashLanGroup, isOriginAllowed, ROOM_RE } from './auth';
+import { corsHeaders, hashLanGroup, isOriginAllowed, normalizeLanIp, ROOM_RE } from './auth';
 import { RadarDO } from './radar-do';
 import { handleDirectDownload, handleLatestRelease } from './release';
 import { RoomDO } from './room-do';
@@ -9,6 +9,8 @@ export { RadarDO, RoomDO };
 export interface Env {
   RADAR: DurableObjectNamespace<RadarDO>;
   ROOMS: DurableObjectNamespace<RoomDO>;
+  /** Room joins of one address: a six-digit code must not be found by trying. */
+  JOINS: RateLimit;
   ALLOWED_ORIGINS?: string;
   RADAR_SECRET?: string;
   TURN_KEY_ID?: string;
@@ -50,15 +52,18 @@ export default {
       return new Response('Expected WebSocket upgrade', { status: 426, headers: corsHeaders(origin) });
     }
 
+    const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1';
     if (url.pathname === '/ws/radar') {
-      const ip = request.headers.get('CF-Connecting-IP') ?? '127.0.0.1';
-      const groupKey = await hashLanGroup(ip, env.RADAR_SECRET ?? '');
+      if (!env.RADAR_SECRET) return new Response('Not configured', { status: 503, headers: corsHeaders(origin) });
+      const groupKey = await hashLanGroup(ip, env.RADAR_SECRET);
       const stub = env.RADAR.get(env.RADAR.idFromName(groupKey));
       return stub.fetch(request);
     }
 
     const roomMatch = ROOM_RE.exec(url.pathname);
     if (roomMatch) {
+      const { success } = await env.JOINS.limit({ key: normalizeLanIp(ip) });
+      if (!success) return new Response('Too many tries', { status: 429, headers: corsHeaders(origin) });
       const code = roomMatch[1]!;
       const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
       return stub.fetch(request);

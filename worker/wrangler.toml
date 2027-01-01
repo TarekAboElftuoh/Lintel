@@ -15,6 +15,12 @@ class_name = "RadarDO"
 name = "ROOMS"
 class_name = "RoomDO"
 
+# A page that loses its connection comes back at most every five seconds.
+[[ratelimits]]
+name = "JOINS"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RadarDO", "RoomDO"]

@@ -25,6 +25,9 @@ const STALL_MAX: u64 = 2 * SECOND;
 /// Longest any timeout grows, whatever a peer makes us measure. A link that
 /// confirms nothing for this long is closed even though it still talks.
 const MAX_TIMEOUT: u64 = 30 * SECOND;
+/// A browser on a phone is frozen while another app is shown, and goes on where it was.
+/// The page waits as long (`AWAY_MS`).
+const AWAY: u64 = 300 * SECOND;
 /// Longest silence ceiling a peer's `CADENCE` may ask for.
 const MAX_CADENCE_MS: u32 = 5_000;
 /// Round trips closer together than this do not decide where control goes.
@@ -100,8 +103,11 @@ impl Lane {
         !self.inflight.is_empty() && now.saturating_sub(self.progress_at) > limit
     }
 
-    /// `max(5 s, 4 x RTT, 4 x one record, 4 x peer cadence)`, at most 30 s.
+    /// `max(5 s, 4 x RTT, 4 x one record, 4 x peer cadence)`, at most 30 s. A browser gets longer.
     fn timeout_ns(&self) -> u64 {
+        if self.kind == TransportChannel::WebRtc {
+            return AWAY;
+        }
         let record = self.kind.max_plaintext() as f64 / self.rate.max(1.0);
         let cadence = self.peer_cadence_ns.unwrap_or(0).saturating_mul(4);
         DEAD.max(self.srtt.saturating_mul(4))
@@ -198,7 +204,7 @@ impl Scheduler {
     /// confirmed nothing for the longest any timeout may be.
     pub fn dead(&self, now: u64) -> Vec<LinkId> {
         let dead = |(_, l): &(&LinkId, &Lane)| {
-            let stuck = !l.inflight.is_empty() && now.saturating_sub(l.progress_at) > MAX_TIMEOUT;
+            let stuck = !l.inflight.is_empty() && now.saturating_sub(l.progress_at) > MAX_TIMEOUT.max(l.timeout_ns());
             now.saturating_sub(l.last_rx) > l.timeout_ns() || stuck
         };
         self.lanes.iter().filter(dead).map(|(id, _)| *id).collect()

@@ -204,9 +204,11 @@ export class StrictSession {
     this.wakeCredit();
   }
 
-  sendText(link: LintelLink, text: string): Promise<void> { return this.clip.sendText(link, text); }
-  sendImage(link: LintelLink, png: Uint8Array, peerName?: string): Promise<void> { return this.clip.sendImage(link, png, peerName); }
-  sendClipboard(link: LintelLink): Promise<void> { return this.clip.sendClipboard(link); }
+  /** The PC program refuses these from a browser: never claim that they went. */
+  private async filesOnly(): Promise<void> { store.showToast(tr(store.lang, 'web.text.no')); }
+  sendText(_link: LintelLink, _text: string): Promise<void> { return this.filesOnly(); }
+  sendImage(_link: LintelLink, _png: Uint8Array, _peerName?: string): Promise<void> { return this.filesOnly(); }
+  sendClipboard(_link: LintelLink): Promise<void> { return this.filesOnly(); }
 
   onPeerClosed(): void {
     if (this.closed) return;

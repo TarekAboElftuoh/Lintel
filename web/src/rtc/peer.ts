@@ -1,5 +1,6 @@
 /** WebRTC PeerConnection with striped, tight-backpressure writes, early ICE queuing, and lane detection. */
 import type { LaneKind } from '../state/app.svelte';
+import { Away } from './away';
 import { Lanes } from './lanes';
 import { fetchIceServers } from './signal';
 import { Stripe } from './stripe';
@@ -11,6 +12,7 @@ export interface RtcPeerCallbacks {
   onBytes: (chunk: Uint8Array) => void;
   onLane: (lane: LaneKind) => void;
   onFailed?: (reason: string) => void;
+  onAway?: (away: boolean) => void;
   onClose: () => void;
 }
 
@@ -22,8 +24,11 @@ export class RtcPeer {
   private remoteSet = false;
   private openFired = false;
   private closed = false;
-  private disconnectTimer = 0;
   private blobQueue: Promise<void> = Promise.resolve();
+  private readonly away = new Away({
+    onAway: (away) => { if (!this.closed) this.cb.onAway?.(away); },
+    onGone: (reason) => this.failPeer(reason),
+  });
   private readonly stripe = new Stripe((chunk) => { if (!this.closed) this.cb.onBytes(chunk); }, (reason) => this.failPeer(reason));
   private readonly lanes = new Lanes({
     iceServers: async () => (this.offlineOnly ? [] : fetchIceServers(this.turnEnabled)),
@@ -31,6 +36,7 @@ export class RtcPeer {
       dc.onmessage = (e) => { if (!this.closed && e.data instanceof ArrayBuffer) this.stripe.receive(new Uint8Array(e.data), false); };
       this.stripe.add(dc);
     },
+    settling: () => this.away.settling,
     onLost: () => this.failPeer('lane-lost'),
   });
 
@@ -58,23 +64,17 @@ export class RtcPeer {
     pc.oniceconnectionstatechange = () => {
       if (this.closed) return;
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        this.clearDisconnectTimer();
+        this.away.well();
         void this.detectLane();
-      } else if (pc.iceConnectionState === 'failed') this.failPeer('ice-failed');
+      } else if (pc.iceConnectionState === 'failed') this.away.trouble(true);
     };
     pc.onconnectionstatechange = () => {
       if (this.closed) return;
       if (pc.connectionState === 'connected') {
-        this.clearDisconnectTimer();
+        this.away.well();
         void this.detectLane();
-      } else if (pc.connectionState === 'disconnected') {
-        if (!this.disconnectTimer) {
-          this.disconnectTimer = window.setTimeout(() => {
-            this.disconnectTimer = 0;
-            if (!this.closed && this.pc && this.pc.connectionState !== 'connected') this.failPeer('disconnected');
-          }, 6000);
-        }
-      } else if (pc.connectionState === 'failed') this.failPeer('ice-failed');
+      } else if (pc.connectionState === 'disconnected') this.away.trouble(false);
+      else if (pc.connectionState === 'failed') this.away.trouble(true);
       else if (pc.connectionState === 'closed') this.notifyClose();
     };
     if (this.initiator) {
@@ -192,6 +192,9 @@ export class RtcPeer {
   openLanes(send: (body: Uint8Array) => Promise<void>): Promise<void> { return this.lanes.open(send); }
   laneSignal(body: Uint8Array, send: (body: Uint8Array) => Promise<void>): Promise<void> { return this.lanes.signal(body, send); }
 
+  /** Once paired: a silent link is kept this long for the other side to come back. */
+  keepThroughAway(ms: number): void { this.away.wait(ms); }
+
   async detectLane(): Promise<void> {
     if (this.offlineOnly) { this.cb.onLane('lan'); return; }
     if (!this.pc || this.closed) return;
@@ -208,10 +211,6 @@ export class RtcPeer {
     } catch { /* ignore older browsers */ }
   }
 
-  private clearDisconnectTimer(): void {
-    if (this.disconnectTimer) { window.clearTimeout(this.disconnectTimer); this.disconnectTimer = 0; }
-  }
-
   private failPeer(reason: string): void {
     if (this.closed) return;
     this.cb.onFailed?.(reason);
@@ -220,16 +219,14 @@ export class RtcPeer {
 
   private notifyClose(): void {
     if (this.closed) return;
-    this.closed = true;
-    this.clearDisconnectTimer();
-    this.stripe.fail('Peer closed');
-    this.lanes.close();
+    // Closed for real: otherwise the other side could come back to a link that nobody reads.
+    this.close();
     this.cb.onClose();
   }
 
   close(): void {
     this.closed = true;
-    this.clearDisconnectTimer();
+    this.away.end();
     this.stripe.fail('Peer closed');
     this.lanes.close();
     this.dc?.close();

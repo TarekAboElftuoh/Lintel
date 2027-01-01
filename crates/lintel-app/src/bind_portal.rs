@@ -2,7 +2,7 @@
 
 use crate::AppState;
 use crate::format::ltr;
-use crate::port::LivePortal;
+use crate::port::{LivePortal, LiveRoom, RoomState};
 use crate::strings::{fill, tr};
 
 /// The state of things in one line: nobody yet, somebody, and what came.
@@ -13,12 +13,35 @@ pub fn state(portal: &LivePortal, arabic: bool) -> String {
     fill(key, arabic, &[("ip", &ip), ("count", &count)])
 }
 
+fn spaced(code: &str) -> String {
+    code.split_at_checked(3).map(|(a, b)| ltr(&format!("{a} {b}"))).unwrap_or_default()
+}
+
+/// The site's room: where the phone goes, its number, and how far it is.
+pub fn apply_room(app: &AppState<'_>, room: Option<&LiveRoom>, arabic: bool) {
+    let state = room.map(|r| r.state).unwrap_or_default();
+    // Until the server knows the number it leads nowhere, so none is shown.
+    let shown = room.filter(|_| !matches!(state, RoomState::Joining | RoomState::Offline));
+    let address = shown.and_then(|r| r.url.strip_prefix("https://")?.split("/#").next());
+    app.set_room_address(address.map(ltr).unwrap_or_default().into());
+    app.set_room_code(shown.map(|r| spaced(&r.code)).unwrap_or_default().into());
+    app.set_room_on(state == RoomState::Connecting);
+    let line = match state {
+        RoomState::Joining => "room.join",
+        RoomState::Waiting => "room.wait",
+        RoomState::Connecting => "room.pair",
+        RoomState::Offline => "room.offline",
+        RoomState::Failed => "room.failed",
+    };
+    app.set_room_state(tr(line, arabic).into());
+}
+
 pub fn apply(app: &AppState<'_>, portal: &LivePortal, arabic: bool) {
+    app.set_portal_local(portal.active);
     // The square code carries a secret behind `#`; what is typed does not.
     let address = portal.url.split("/#").next().unwrap_or_default();
     app.set_portal_address(if address.is_empty() { String::new() } else { ltr(address) }.into());
-    let code = portal.code.split_at_checked(3).map(|(a, b)| ltr(&format!("{a} {b}"))).unwrap_or_default();
-    app.set_portal_code(code.into());
+    app.set_portal_code(spaced(&portal.code).into());
     app.set_portal_fingerprint(ltr(&portal.fingerprint).into());
     app.set_portal_state(state(portal, arabic).into());
     app.set_portal_on(portal.connected.is_some());

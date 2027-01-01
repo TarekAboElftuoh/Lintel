@@ -28,5 +28,5 @@ pub fn room_ws_url(origin: &str, code: &str, peer_id: &str) -> Result<String, We
 /// Builds the shareable web URL that opens `ta13.online/Lintel` directly into a 6-digit room.
 pub fn web_room_link(code: &str) -> Result<String, WebRtcError> {
     let clean = validate_room_code(code)?;
-    Ok(format!("https://ta13.online/Lintel#r={clean}"))
+    Ok(format!("https://ta13.online/Lintel/#r={clean}"))
 }

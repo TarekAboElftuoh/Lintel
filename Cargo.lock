@@ -3128,6 +3128,7 @@ dependencies = [
  "slint",
  "slint-build",
  "socket2",
+ "str0m",
  "tokio",
  "windows",
  "windows-core",
@@ -3245,7 +3246,7 @@ name = "lintel-webrtc"
 version = "2.2.0"
 dependencies = [
  "lintel-core",
- "lintel-proto",
+ "lintel-crypto",
  "str0m",
  "thiserror 2.0.27",
  "tokio",

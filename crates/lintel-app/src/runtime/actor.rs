@@ -30,6 +30,8 @@ use crate::runtime::net_watch::{Network, scan_interfaces};
 use crate::runtime::pairing::PairingContext;
 use crate::runtime::portal::PortalManager;
 use crate::runtime::prefs::landing_folder;
+use crate::runtime::room::Room;
+use crate::runtime::room_ws::RoomEvent;
 use crate::runtime::sas::SasPrompt;
 use crate::runtime::store::IdentityStore;
 use crate::runtime::usb::Cable;
@@ -86,6 +88,14 @@ pub struct RuntimeActor {
     pub(crate) cable: Option<Cable>,
     /// Peers whose cable lane needs new keys.
     pub(crate) cable_due: HashSet<[u8; 32]>,
+    /// Open while the Browser sheet waits for a phone, and what is heard from it.
+    pub(crate) room: Option<Room>,
+    pub(crate) room_seq: u64,
+    pub(crate) room_tx: mpsc::UnboundedSender<(u64, RoomEvent)>,
+    /// Browsers that are connected, by key, and what they call themselves. Never stored.
+    pub(crate) guests: HashMap<[u8; 32], String>,
+    /// Bytes of the transfer, and since when they are as many.
+    pub(crate) moved: (u64, Instant),
 }
 
 impl RuntimeActor {
@@ -119,6 +129,7 @@ impl RuntimeActor {
         let (clip_tx, clip) = mpsc::unbounded_channel();
         let (sized_tx, sized) = mpsc::unbounded_channel();
         let (dialed_tx, dialed) = mpsc::unbounded_channel();
+        let (room_tx, room) = mpsc::unbounded_channel();
         let mut clipboard = ClipboardBridge::new(clip_tx);
         clipboard.set_enabled(store.prefs().clipboard);
         let home = inbox;
@@ -134,8 +145,9 @@ impl RuntimeActor {
             active_sheet: Sheet::None, sheet_request: None, sheet_seq: 0, save_failed: false,
             model: UiModel::default(), shared, notify, core_tx, link_tx, sas_tx, sized_tx, dialed_tx,
             bt_wanted: watch::channel(Default::default()).0, own_net: None, no_wifi: false, cable: None, cable_due: HashSet::new(),
+            room: None, room_seq: 0, room_tx, guests: HashMap::new(), moved: (0, Instant::now()),
         };
-        (actor, Inbound { core, link, sas, clip, sized, dialed })
+        (actor, Inbound { core, link, sas, clip, sized, dialed, room })
     }
 
     pub async fn run(
@@ -174,7 +186,7 @@ impl RuntimeActor {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
             tokio::select! {
-                cmd = cmd_rx.recv() => { let Some(cmd) = cmd else { break }; actor.on_command(cmd).await; }
+                cmd = cmd_rx.recv() => { let Some(cmd) = cmd.filter(|c| *c != Command::Quit) else { break }; actor.on_command(cmd).await; }
                 Some((peer_key, ev)) = rx.core.recv() => actor.on_core_event(peer_key, ev),
                 Some((link, origin, local_ip)) = rx.link.recv() => actor.on_link_from(link, origin, local_ip).await,
                 Some(scan) = scans.recv() => actor.sync_interfaces(scan),
@@ -188,11 +200,18 @@ impl RuntimeActor {
                 Ok(()) = pairable.changed() => actor.publish(),
                 Some((k, b)) = rx.clip.recv() => actor.on_local_clip(k, b),
                 Some((job, outcome)) = rx.dialed.recv() => actor.on_dialed(job, outcome),
+                Some((seq, event)) = rx.room.recv() => actor.on_room(seq, event),
                 Some((path, bytes)) = rx.sized.recv() => actor.on_sized(&path, bytes),
                 _ = tick.tick() => actor.on_tick().await,
             }
         }
         actor.portal.stop();
+        actor.close_room();
+        if !actor.guests.is_empty() {
+            // The page then knows at once, and does not wait for this PC.
+            actor.peers.clear();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
     }
 
     pub(crate) fn bluetooth_wanted(&self) -> bluetooth::Wanted {
@@ -210,6 +229,7 @@ impl RuntimeActor {
         self.expire_clip();
         self.dial_lanes();
         self.sync_cable();
+        self.tend_room();
         let relinking = self.sync_consent();
         let wanted = self.bluetooth_wanted();
         self.bt_wanted.send_if_modified(|old| {
@@ -217,7 +237,8 @@ impl RuntimeActor {
             *old = wanted;
             changed
         });
-        let mut changed = relinking || matches!(self.active_sheet, Sheet::Connect | Sheet::Sas);
+        let quiet = self.watch_guest(Instant::now());
+        let mut changed = relinking || quiet || matches!(self.active_sheet, Sheet::Connect | Sheet::Sas | Sheet::Portal);
         if self.portal.is_running() {
             self.portal.refresh_if_needed(pick_portal_ip()).await;
             changed = true;

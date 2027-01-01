@@ -48,6 +48,7 @@ fn show(id: u64) -> (SasPrompt, mpsc::Receiver<bool>) {
         attempt_id: id,
         code: format!("{id:06}"),
         channel: Channel::Wifi,
+        guest: false,
         deadline: Instant::now() + Duration::from_secs(60),
         answer_tx,
     };

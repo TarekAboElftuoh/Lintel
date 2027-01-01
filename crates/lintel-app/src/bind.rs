@@ -89,6 +89,9 @@ fn routes(model: &UiModel, arabic: bool) -> Vec<RouteInfo> {
     // Speed words only while bytes can move; otherwise just the route name.
     let moving = matches!(model.shown_state(), State::Active | State::Degraded);
     let total: u64 = model.routes.iter().map(|r| r.bytes_per_sec()).sum();
+    // Over the site it may be mobile data, so it is not called Wi-Fi.
+    let browser = model.live.as_ref().is_some_and(|live| live.browser);
+    let name = |channel: Channel| if browser && channel == Channel::Wifi { "connect.browser" } else { channel.key() };
     Channel::ALL
         .iter()
         .zip(&model.routes)
@@ -105,7 +108,7 @@ fn routes(model: &UiModel, arabic: bool) -> Vec<RouteInfo> {
                 String::new()
             };
             RouteInfo {
-                label: tr(channel.key(), arabic).into(),
+                label: tr(name(*channel), arabic).into(),
                 speed: text.into(),
                 severed: route.severed,
                 kind: *channel as i32,

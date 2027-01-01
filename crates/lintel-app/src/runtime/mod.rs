@@ -16,6 +16,7 @@ pub mod handoff;
 pub(crate) mod history;
 pub(crate) mod lanes;
 pub(crate) mod listen;
+mod guests;
 mod nearby;
 pub mod net_if;
 mod net_notify;
@@ -32,6 +33,8 @@ pub(crate) mod prefs;
 mod prefixed;
 pub mod publish;
 pub mod qr;
+mod room;
+mod room_ws;
 pub mod sas;
 mod settings;
 #[cfg(windows)]
@@ -41,7 +44,6 @@ pub mod shell;
 pub mod startup;
 pub mod store;
 pub(crate) mod usb;
-pub mod web_peer;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -56,6 +58,8 @@ mod tests_history;
 mod tests_hotplug;
 #[cfg(test)]
 mod tests_hw;
+#[cfg(test)]
+mod tests_guest;
 #[cfg(test)]
 mod tests_lanes;
 #[cfg(test)]
@@ -77,6 +81,8 @@ pub struct LivePort {
     tx: mpsc::UnboundedSender<Command>,
     shared: Arc<Mutex<UiModel>>,
     _thread: Option<std::thread::JoinHandle<()>>,
+    /// Hears when the runtime has said goodbye.
+    over: std::sync::mpsc::Receiver<()>,
 }
 
 impl LivePort {
@@ -91,6 +97,7 @@ impl LivePort {
             .worker_threads(2)
             .enable_all()
             .build()?;
+        let (over_tx, over) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("lintel-runtime".into())
             .spawn(move || {
@@ -98,14 +105,20 @@ impl LivePort {
                     tokio::spawn(shell::run_handoff_server_on(tx_ipc, paths.pipe_name));
                     actor::RuntimeActor::run(paths.vault, paths.inbox, shared_bg, notify, rx).await;
                 });
+                let _ = over_tx.send(());
             })?;
-        Ok(Self { tx, shared, _thread: Some(thread) })
+        Ok(Self { tx, shared, _thread: Some(thread), over })
     }
 }
 
 impl UiPort for LivePort {
     fn command(&mut self, command: Command) {
         let _ = self.tx.send(command);
+    }
+
+    fn finish(&mut self) {
+        let _ = self.tx.send(Command::Quit);
+        let _ = self.over.recv_timeout(std::time::Duration::from_secs(1));
     }
 
     fn snapshot(&self) -> UiModel {

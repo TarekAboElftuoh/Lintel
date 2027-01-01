@@ -74,6 +74,7 @@
   "web.text.placeholder": "اكتب أو الصق نصاً أو رابطاً أو لقطة شاشة \u2066(Ctrl+V)\u2069...",
   "web.text.send": "إرسال النص",
   "web.text.sent": "تم إرسال النص",
+  "web.text.no": "الكمبيوتر بياخد ملفات بس من هنا",
   "web.clip.send": "إرسال الحافظة",
   "web.clip.pasteBtn": "لصق من الحافظة",
   "web.clip.sendImage": "إرسال لقطة الشاشة",

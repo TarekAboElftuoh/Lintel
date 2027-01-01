@@ -30,6 +30,9 @@ export class PauseGate {
     }
   }
 
+  /** Time in which the other side was silent is not transfer time. */
+  leaveOut(ms: number): void { if (!this.paused) this.pausedTotalMs += ms; }
+
   wakeAll(): void {
     for (const w of this.waiters.splice(0)) w();
   }

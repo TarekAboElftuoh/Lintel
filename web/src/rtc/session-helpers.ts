@@ -4,6 +4,7 @@ import { formatSas } from '../i18n/bidi';
 import { tr } from '../i18n/strings';
 import { CAPS, CHANNEL_WEBRTC, FrameType } from '../proto/frame';
 import { decodeHello, encodeHello } from '../proto/messages';
+import { AWAY_MS, NATIVE_MS } from './away';
 import type { RemotePeerMeta } from './signal';
 import type { LintelLink } from './link';
 import { StrictSession } from './v2/session';
@@ -105,7 +106,7 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
     const peerName = rawName || nearbyMeta?.name || 'Peer';
     const kind: RemotePeerMeta['kind'] = nearbyMeta?.kind ?? 'laptop';
     store.nearby = store.nearby.filter((n) => n.id !== peerId);
-    store.peers = [...store.peers.filter((p) => p.id !== peerId), { id: peerId, name: peerName, kind, paired: true, lane: store.activeLane ?? 'lan', connected: true }];
+    store.peers = [...store.peers.filter((p) => p.id !== peerId), { id: peerId, name: peerName, kind, paired: true, lane: store.activeLane ?? 'lan', connected: true, filesOnly: !lanes }];
     store.selectedPeerId = peerId;
     store.phase = 'idle';
     store.roomRole = 'idle';
@@ -113,6 +114,7 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
     store.connectError = '';
     store.ripple();
     if (store.sas?.peerId === peerId) store.sas = { ...store.sas, phase: 'matched', matchedName: peerName };
+    link.peer.keepThroughAway(lanes ? AWAY_MS : NATIVE_MS);
     hooks.onPaired();
     hooks.onReadLoop();
     if (lanes && link.peer.initiator) void link.peer.openLanes((body) => link.sendLane(body));

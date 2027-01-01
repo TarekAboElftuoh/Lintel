@@ -11,8 +11,8 @@ mod tests;
 
 pub use id::DeviceId;
 pub use live::{
-    Alert, LiveDevice, LiveHistory, LiveOffer, LivePortal, LivePrefs, LiveSas, LiveTrayItem,
-    LiveView,
+    Alert, LiveDevice, LiveHistory, LiveOffer, LivePortal, LivePrefs, LiveRoom, LiveSas,
+    LiveTrayItem, LiveView, RoomState,
 };
 pub use mock::MockPort;
 pub use model::{Offer, PortEvent, Route, UiModel};
@@ -95,6 +95,10 @@ pub enum Command {
         id: u64,
     },
     ClearHistory,
+    /// The Browser sheet: this PC's own page instead of the site, for when there is no internet.
+    LocalPage(bool),
+    /// The program ends: connected browsers are told.
+    Quit,
 }
 
 impl Command {
@@ -109,4 +113,6 @@ impl Command {
 pub trait UiPort {
     fn command(&mut self, command: Command);
     fn snapshot(&self) -> UiModel;
+    /// The last call. Waits a moment for goodbyes.
+    fn finish(&mut self) {}
 }

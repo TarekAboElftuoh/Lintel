@@ -41,6 +41,8 @@ fn sent_entry(title: &str, items: &[TraySource]) -> Entry {
 impl RuntimeActor {
     pub(crate) fn on_core_event(&mut self, peer_key: [u8; 32], ev: Event) {
         let prefs = self.store.prefs().clone();
+        // Only a device that is paired for good may send without being asked about.
+        let trusted = prefs.trusted && !self.is_guest(&peer_key);
         // An unpaired peer's engine may still have events queued.
         let Some(p) = self.peers.get_mut(&peer_key) else { return };
         match &ev {
@@ -50,6 +52,8 @@ impl RuntimeActor {
                 self.lanes.changed(peer_key, from_transport(*channel));
                 if *channel == TransportChannel::Usb { self.cable_due.remove(&peer_key); }
             }
+            // A page cannot make new keys: this connection ends when its hour is over.
+            Event::RekeyNeeded { channel: TransportChannel::WebRtc, .. } => {}
             Event::RekeyNeeded { link, channel } => {
                 self.renew_lane(peer_key, from_transport(*channel), *link);
             }
@@ -67,14 +71,14 @@ impl RuntimeActor {
             Event::Offered { transfer, title, entries, bytes } => {
                 let (engine, transfer) = (p.engine.clone(), *transfer);
                 let mine = self.offers.iter().filter(|o| o.peer_key == peer_key).count();
-                let refused = !prefs.trusted && (mine >= MAX_OFFERS_PER_PEER || self.offers.len() >= MAX_OFFERS);
+                let refused = !trusted && (mine >= MAX_OFFERS_PER_PEER || self.offers.len() >= MAX_OFFERS);
                 if !refused {
                     self.history.begin(peer_key, transfer, Entry {
                         title: title.clone(), bytes: *bytes, received: true,
                         paths: landing(&self.inbox, title).into_iter().collect(), ..Default::default()
                     });
                 }
-                if prefs.trusted {
+                if trusted {
                     let mode = if prefs.skip { Conflict::Skip } else { Conflict::KeepBoth };
                     tokio::spawn(async move { engine.accept(transfer, mode).await });
                 } else if refused {
@@ -88,7 +92,7 @@ impl RuntimeActor {
             Event::Accepted { transfer } => p.active_transfer = Some(*transfer),
             Event::TransferComplete { transfer } => {
                 p.active_transfer = None;
-                let name = self.store.peer_name(&peer_key).unwrap_or_default();
+                let name = self.guests.get(&peer_key).map(String::as_str).or_else(|| self.store.peer_name(&peer_key)).unwrap_or_default();
                 // What could not be saved is no received file.
                 if self.model.fault().is_none() { self.history.finish(peer_key, *transfer, name) } else { self.history.drop_running(peer_key, *transfer) }
             }
@@ -110,6 +114,7 @@ impl RuntimeActor {
         }
         apply_core_event(&mut self.model, &ev);
         if matches!(ev, Event::LinkUp { .. }) { self.flush_clip(); }
+        if matches!(ev, Event::LinkDown { .. }) { self.guest_left(&peer_key); }
         self.present_offer();
         self.publish();
     }

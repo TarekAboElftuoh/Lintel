@@ -169,6 +169,15 @@ export global AppState {
     in property <bool> portal-on;
     // Empty when no browser is asking.
     in property <string> portal-request;
+    // The Browser sheet: where the phone goes and the number it types there.
+    in property <string> room-address;
+    in property <string> room-code;
+    in property <string> room-state;
+    // A phone is on its way in.
+    in property <bool> room-on;
+    // This PC's own page is up instead, for when there is no internet.
+    in property <bool> portal-local;
+    callback local-page(bool);
     in property <[HistoryRow]> history;
     in-out property <bool> receive-trusted: true;
     in-out property <bool> receive-background: true;

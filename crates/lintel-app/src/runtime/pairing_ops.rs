@@ -23,6 +23,8 @@ impl RuntimeActor {
             return;
         }
         if sheet != Sheet::Connect { self.own_network(false); }
+        // The room is for the Browser sheet and the code that follows it.
+        if !matches!(sheet, Sheet::Portal | Sheet::Sas) { self.close_room(); }
         match sheet {
             Sheet::Connect => {
                 self.drop_attempt();
@@ -34,7 +36,7 @@ impl RuntimeActor {
             Sheet::Sas => self.open_pairing_mode(),
             Sheet::Portal => {
                 self.end_pairing();
-                self.open_portal().await;
+                self.open_room();
             }
             Sheet::None => {
                 self.end_pairing();
@@ -49,7 +51,7 @@ impl RuntimeActor {
         if let Ok(mut m) = self.ctx.mode.lock() && !m.is_open() { let _ = m.open(Instant::now()); }
     }
 
-    fn close_pairing_mode(&mut self) {
+    pub(crate) fn close_pairing_mode(&mut self) {
         if let Ok(mut m) = self.ctx.mode.lock() { m.close(); }
         if self.model.state == State::Pairing { self.model.state = State::Idle; }
     }
@@ -94,12 +96,12 @@ impl RuntimeActor {
 
     pub(crate) fn on_sas_prompt(&mut self, prompt: SasPrompt) {
         match prompt {
-            SasPrompt::Show { attempt_id, code, channel, deadline, answer_tx } => {
+            SasPrompt::Show { attempt_id, code, channel, guest, deadline, answer_tx } => {
                 let open = self.ctx.mode.lock().is_ok_and(|m| m.is_open());
                 // The first code stays; dropping `answer_tx` refuses the newcomer.
                 if self.sas_pending() || !open { return; }
                 self.sas = Some(SasSession {
-                    id: attempt_id, code, channel, deadline, phase: 0,
+                    id: attempt_id, code, channel, guest, deadline, phase: 0,
                     peer: None, answer: Some(answer_tx),
                 });
                 self.model.state = State::Pairing;
@@ -117,7 +119,7 @@ impl RuntimeActor {
                     return;
                 }
                 self.sas = Some(SasSession {
-                    id: 0, code: String::new(), channel: Channel::Wifi, deadline: Instant::now(),
+                    id: 0, code: String::new(), channel: Channel::Wifi, guest: false, deadline: Instant::now(),
                     phase: 3, peer: None, answer: None,
                 });
                 self.close_pairing_mode();
@@ -149,6 +151,22 @@ impl RuntimeActor {
                 (s.phase, s.peer) = (2, Some(peer_key));
                 self.close_pairing_mode();
                 self.trust(peer_key, &peer_name);
+            }
+            // A stored device has its own ways in, with its own rights.
+            LinkOrigin::Guest(_) if self.is_paired(&peer_key) => return,
+            LinkOrigin::Guest(id) => {
+                let Some(s) = self.sas.as_mut().filter(|s| s.id == id && s.phase == 1) else { return };
+                (s.phase, s.peer) = (2, Some(peer_key));
+                self.close_pairing_mode();
+                self.close_room();
+                // The same page again: what was left of its last connection is over.
+                let shown = self.sas.take();
+                self.drop_guest(&peer_key);
+                self.sas = shown;
+                self.guests.insert(peer_key, peer_name);
+                let engine = self.ensure_engine(peer_key, channel);
+                let _ = engine.add_link(link).await;
+                return self.publish();
             }
             LinkOrigin::Qr => {
                 self.trust(peer_key, &peer_name);
@@ -184,7 +202,7 @@ impl RuntimeActor {
         }
         // Core clipboard reception follows user opt-in so unsolicited CLIP frames
         // are rejected with protocol §6 ERROR(11) while sync is disabled.
-        let clipboard = self.store.prefs().clipboard;
+        let clipboard = self.store.prefs().clipboard && !self.is_guest(&peer_key);
         let mut cfg = Config::new(self.inbox.clone());
         (cfg.leases, cfg.clipboard, cfg.auto_accept) = (self.leases.clone(), clipboard, None);
         let (engine, mut events) = Engine::start(cfg, *self.ctx.keys.public(), peer_key);
@@ -201,12 +219,15 @@ impl RuntimeActor {
 
     pub(crate) fn rename(&mut self, peer_key: [u8; 32], name: String) {
         let name: String = name.trim().chars().take(MAX_NAME).collect();
-        if name.is_empty() || !self.is_paired(&peer_key) { return; }
+        if name.is_empty() { return; }
+        if let Some(guest) = self.guests.get_mut(&peer_key) { *guest = name; return; }
+        if !self.is_paired(&peer_key) { return; }
         self.save_failed = self.store.rename_peer(&peer_key, name).is_err();
     }
 
     /// Revokes trust, stops the engine and its links, and forgets its prompts.
     pub(crate) fn unpair(&mut self, peer_key: [u8; 32]) {
+        if self.is_guest(&peer_key) { return self.drop_guest(&peer_key); }
         if !self.is_paired(&peer_key) { return; }
         if let Ok(mut paired) = self.ctx.peers.lock() { paired.remove(&peer_key); }
         self.lanes.forget(&peer_key);

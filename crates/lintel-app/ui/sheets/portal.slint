@@ -1,4 +1,5 @@
-// A device without Lintel: it scans, this PC says yes, and files go both ways.
+// A device without Lintel: it opens the site, both compare a number, and files go both ways.
+// Without internet this PC has a page of its own, as the second choice.
 import { Theme } from "../theme.slint";
 import { Tr, AppState, Sheet } from "../model.slint";
 import { ActionButton, Label, QuietButton } from "../widgets.slint";
@@ -27,8 +28,13 @@ export component PortalPanel inherits SheetFrame {
     title: Tr.t("portal.title");
     backdrop-closes: false;
     property <int> way: Theme.rtl ? -1 : 1;
-    property <bool> asked: AppState.portal-request != "";
-    property <bool> up: AppState.portal-address != "";
+    property <bool> local: AppState.portal-local;
+    // Only this PC's own page asks here. Who comes through the site compares a number.
+    property <bool> asked: root.local && AppState.portal-request != "";
+    property <bool> up: root.local ? AppState.portal-address != "" : true;
+    property <bool> on: root.local ? AppState.portal-on : AppState.room-on;
+    property <string> address: root.local ? AppState.portal-address : AppState.room-address;
+    property <string> code: root.local ? AppState.portal-code : AppState.room-code;
 
     if !root.up: Label {
         text: Tr.t("portal.none");
@@ -49,14 +55,14 @@ export component PortalPanel inherits SheetFrame {
             spacing: Theme.space-m;
 
             Label { text: Tr.t("portal.scan"); font-size: Theme.type-sheet-title; font-weight: Theme.bold; }
-            Quiet { text: Tr.t("portal.warn"); }
+            Quiet { text: Tr.t(root.local ? "portal.warn" : "room.note"); }
             Hairline { }
-            Quiet { text: Tr.t("portal.type"); }
+            if root.code != "": Quiet { text: Tr.t("portal.type"); }
             // One under the other: a long address leaves no room beside it.
-            VerticalLayout {
+            if root.code != "": VerticalLayout {
                 spacing: Theme.space-xs;
-                Exact { text: AppState.portal-address; }
-                Exact { text: AppState.portal-code; }
+                Exact { text: root.address; }
+                Exact { text: root.code; }
             }
         }
 
@@ -83,7 +89,7 @@ export component PortalPanel inherits SheetFrame {
         border-radius: Theme.radius-control;
         background: root.asked ? Theme.pick : Theme.well;
         border-width: Theme.edge-width;
-        border-color: root.asked || AppState.portal-on ? Theme.main : Theme.edge-quiet;
+        border-color: root.asked || root.on ? Theme.main : Theme.edge-quiet;
 
         HorizontalLayout {
             padding-left: Theme.space-l;
@@ -93,14 +99,14 @@ export component PortalPanel inherits SheetFrame {
             Icon {
                 layout-order: 1 * root.way;
                 commands: Icons.browser;
-                tint: root.asked || AppState.portal-on ? Theme.main : Theme.text-dim;
+                tint: root.asked || root.on ? Theme.main : Theme.text-dim;
             }
             Label {
                 layout-order: 2 * root.way;
                 horizontal-stretch: 1;
-                text: root.asked ? AppState.portal-request : AppState.portal-state;
-                font-weight: root.asked || AppState.portal-on ? Theme.label : Theme.regular;
-                color: root.asked || AppState.portal-on ? Theme.text : Theme.text-dim;
+                text: root.asked ? AppState.portal-request : root.local ? AppState.portal-state : AppState.room-state;
+                font-weight: root.asked || root.on ? Theme.label : Theme.regular;
+                color: root.asked || root.on ? Theme.text : Theme.text-dim;
             }
             if root.asked: ActionButton {
                 layout-order: 3 * root.way;
@@ -117,9 +123,17 @@ export component PortalPanel inherits SheetFrame {
             }
         }
     }
-    if root.up: Quiet { text: Tr.t("portal.files"); horizontal-alignment: center; }
+    HorizontalLayout {
+        alignment: center;
+        QuietButton {
+            icon: root.local ? Icons.browser : Icons.direct;
+            text: Tr.t(root.local ? "room.site" : "room.local");
+            clicked => { AppState.local-page(!root.local); }
+        }
+    }
+    if root.up && root.local: Quiet { text: Tr.t("portal.files"); horizontal-alignment: center; }
     // For whoever wants to be sure of the page before going past the warning.
-    if root.up: Quiet {
+    if root.up && root.local: Quiet {
         text: Tr.t("portal.print") + " " + AppState.portal-fingerprint;
         color: Theme.unlit;
         font-size: Theme.type-small;
