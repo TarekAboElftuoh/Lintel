@@ -8,7 +8,7 @@ use lintel_app::drop::Run;
 use lintel_app::fibre;
 use lintel_app::fibre::presence::Presence;
 use lintel_app::port::{Command, DeviceId, UiPort};
-use lintel_app::{AppState, MainWindow, Sheet, update};
+use lintel_app::{AppState, MainWindow, Sheet, Theme, update};
 use slint::ComponentHandle;
 
 /// Sheet and selection changes made in the UI, and new snapshots. It stops while
@@ -35,8 +35,14 @@ pub fn observe(
                 if app.get_prefs_rev() != 0 && let Some(poll) = own.upgrade() { poll.stop(); }
                 return;
             }
+            let (theme, still) = (ui.global::<Theme>(), fibre::query_reduced_motion());
+            if theme.get_still() != still {
+                theme.set_still(still);
+                ui.window().request_redraw();
+            }
             let cur_sheet = app.get_sheet();
-            if cur_sheet != last_sheet.get() {
+            // What a closed sheet shows must not change while it is still leaving.
+            if cur_sheet != last_sheet.get() && !app.get_leaving() {
                 if last_sheet.replace(cur_sheet) == Sheet::Settings { update::left(); }
                 run(Command::SheetChanged(cur_sheet));
             }

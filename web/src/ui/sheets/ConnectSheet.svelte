@@ -31,9 +31,7 @@
   let secsLeft = $state(600);
   const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  let shareUrl = $derived(
-    store.roomCode ? `${window.location.origin}${import.meta.env.BASE_URL}#r=${store.roomCode}` : '',
-  );
+  let shareUrl = $derived(store.roomCode ? `${window.location.origin}${import.meta.env.BASE_URL}#r=${store.roomCode}` : '');
   let timeLabel = $derived(secsLeft >= 60 ? `${Math.ceil(secsLeft / 60)}m` : `${secsLeft}s`);
   let statusLine = $derived.by(() => {
     const l = store.lang;
@@ -45,16 +43,11 @@
     return `${tr(l, 'web.step.waiting')} · ${ltr(timeLabel)}`;
   });
 
-  $effect(() => {
-    if (!showOffline && !store.roomCode) onCreateRoom();
-  });
+  $effect(() => { if (!showOffline && !store.roomCode) onCreateRoom(); });
 
   $effect(() => {
     if (showOffline || scanning || !qrCanvas || !shareUrl) return;
-    QrCreator.render(
-      { text: shareUrl, radius: 0, ecLevel: 'M', fill: '#000000', background: '#7fffd4', size: 290 },
-      qrCanvas,
-    );
+    QrCreator.render({ text: shareUrl, radius: 0, ecLevel: 'M', fill: '#000000', background: '#7fffd4', size: 290 }, qrCanvas);
   });
 
   $effect(() => {

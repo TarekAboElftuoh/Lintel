@@ -108,23 +108,25 @@ private fun TrayChip(ui: LintelUiState, item: TrayItem, actions: LintelActions, 
     }
 }
 
-/** One route: what it is, how it is doing, and its share of the bytes moving now. */
+/** One route: what it is, how it is doing, and its share of the bytes moving now. Paused, its name alone. */
 @Composable
-internal fun RouteCell(lang: LintelLang, route: RouteTelemetry, modifier: Modifier = Modifier) {
+internal fun RouteCell(lang: LintelLang, route: RouteTelemetry, paused: Boolean, modifier: Modifier = Modifier) {
     val ink = when {
         route.severed -> LintelColors.Danger
+        paused -> LintelColors.TextDim
         route.active -> LintelColors.Main
         else -> LintelColors.TextDim
     }
     // State is words as well as colour.
     val status = when {
         route.severed -> LintelStrings.get(lang, "route.severed")
+        paused -> ""
         route.active -> LintelFormat.speedInline(route.speedMbps)
         route.spare -> LintelStrings.get(lang, "route.spare")
         else -> ""
     }
     val statusInk = if (route.active && !route.severed) LintelColors.Text else ink
-    val share = if (route.active && !route.severed) (route.sharePermille / 1000f).coerceIn(0f, 1f) else 0f
+    val share = if (route.active && !route.severed && !paused) (route.sharePermille / 1000f).coerceIn(0f, 1f) else 0f
     Column(
         modifier.padding(horizontal = 8.dp).semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally,

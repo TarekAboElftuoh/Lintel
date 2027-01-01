@@ -1,18 +1,11 @@
 import { Theme } from "theme.slint";
-import { Tr, AppState, Sheet, FibreLayout } from "model.slint";
+import { Tr, AppState, FibreLayout } from "model.slint";
 import { TopBar } from "topbar.slint";
 import { WindowControls } from "controls.slint";
 import { Stage } from "stage.slint";
 import { Dock } from "dock.slint";
-import { ConnectSheet } from "sheets/connect.slint";
-import { SasCard } from "sheets/sas.slint";
-import { OfferSheet } from "sheets/offer.slint";
-import { PortalPanel } from "sheets/portal.slint";
-import { HistorySheet } from "sheets/history.slint";
-import { SettingsSheet } from "sheets/settings.slint";
-import { DeviceSheet } from "sheets/device.slint";
 import { Splash } from "brand.slint";
-import { BrowseSheet } from "sheets/browse.slint";
+import { SheetHost } from "sheets/host.slint";
 import { Browse } from "sheets/browse_rows.slint";
 export { MiniTarget } from "mini.slint";
 export { Theme, Tr, AppState, Browse }
@@ -54,14 +47,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if AppState.sheet == Sheet.connect: ConnectSheet { }
-    if AppState.sheet == Sheet.sas: SasCard { }
-    if AppState.sheet == Sheet.offer: OfferSheet { }
-    if AppState.sheet == Sheet.portal: PortalPanel { }
-    if AppState.sheet == Sheet.history: HistorySheet { }
-    if AppState.sheet == Sheet.settings: SettingsSheet { }
-    if AppState.sheet == Sheet.device: DeviceSheet { }
-    if AppState.sheet == Sheet.browse: BrowseSheet { }
+    SheetHost { width: root.width; height: root.height; }
 
     WindowControls { cache-rendering-hint: true; x: root.width - self.width; y: 0px; width: self.preferred-width; height: Theme.bar; }
     if AppState.splash: Splash { width: root.width; height: root.height; }

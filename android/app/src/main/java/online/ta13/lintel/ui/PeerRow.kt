@@ -90,7 +90,7 @@ internal fun PeerRow(
         Box(
             Modifier
                 .weight(1f)
-                .heightIn(min = 44.dp)
+                .heightIn(min = LintelSize.MinTarget)
                 .background(LintelColors.Well, shape)
                 .border(LintelSize.EdgeWidth, LintelColors.Main, shape)
                 .padding(horizontal = LintelSpace.M),

@@ -1,7 +1,7 @@
 //! Debug builds only: `LINTEL_MBPS=1,120,0` gives a `--state=active` window
 //! these speeds, one every four seconds, to look at the pace of the light.
 //! `LINTEL_FRAMES=1` writes how many frames each second had, and how many of
-//! them nobody could see.
+//! them nobody could see. `LINTEL_STILL=1` is Reduce Motion without the setting.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -18,6 +18,11 @@ pub fn bytes_per_sec() -> Option<u64> {
         .as_ref()?;
     let at = start.elapsed().as_secs() as usize / 4;
     steps.get(at).or(steps.last()).map(|mbps| (mbps * 1e6) as u64)
+}
+
+pub fn still() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LINTEL_STILL").is_some())
 }
 
 pub fn count_frame(now: Instant, seen: bool) {

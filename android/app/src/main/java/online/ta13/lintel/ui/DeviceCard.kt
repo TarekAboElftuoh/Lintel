@@ -67,6 +67,7 @@ internal fun DeviceNode(
     textRoom: Dp,
     onClick: () -> Unit,
     onBounds: ((Rect) -> Unit)? = null,
+    namesHeld: Boolean = false,
 ) {
     val here = look?.visible == true
     val to = if (here) 1f else 0f
@@ -116,7 +117,7 @@ internal fun DeviceNode(
             role = Role.Button,
             onClick = onClick,
         )
-    val words = Modifier.graphicsLayer { alpha = told.value }
+    val words = Modifier.graphicsLayer { alpha = if (namesHeld) 0f else told.value }
     val circle = Modifier
         .drawBehind {
             if (ring.value > 0f && ring.value < 1f) {

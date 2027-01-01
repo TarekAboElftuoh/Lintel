@@ -16,7 +16,7 @@ use lintel_app::fibre::presence::Presence;
 use lintel_app::port::{Command, MockPort, State, UiPort};
 use lintel_app::runtime::{LivePort, paths, shell, store};
 use lintel_app::scene::SharedScene;
-use lintel_app::{AppState, MainWindow, Sheet, Tr, bind, drop, fibre, strings, update};
+use lintel_app::{AppState, MainWindow, Sheet, Theme, Tr, bind, drop, fibre, strings, update};
 #[cfg(windows)]
 use lintel_app::{raise, tray};
 use slint::ComponentHandle;
@@ -182,7 +182,7 @@ fn main() -> Result<(), slint::PlatformError> {
     watch::observe(&ui, &port, &run, &refresh, &presence);
 
     refresh();
-    ui.global::<AppState>().set_still(fibre::query_reduced_motion());
+    ui.global::<Theme>().set_still(fibre::query_reduced_motion());
     ui.global::<AppState>().set_splash(cli.state.is_none() && cli.sheet.is_none() && !from.failed && !cli.background);
     if let Some(name) = cli.sheet.as_deref() {
         ui.global::<AppState>().set_sheet(sheet(name));

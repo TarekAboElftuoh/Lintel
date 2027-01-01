@@ -5,9 +5,20 @@ import { AppState, Screen, FibreLayout } from "model.slint";
 import { Label } from "widgets.slint";
 import { DeviceNode } from "node.slint";
 
+// A small figure under the speed.
+component Reading inherits Text {
+    color: Theme.text;
+    font-family: Theme.font-numeric;
+    font-weight: Theme.numeric-weight;
+    font-size: Theme.type-unit;
+    vertical-alignment: center;
+}
+
 // The speed, with its unit and the percent on one line under it.
 component SpeedFigure inherits Rectangle {
     in property <length> digits;
+    // Amber while the user holds the transfer: figure and unit say so together.
+    property <bool> paused: AppState.paused;
     out property <length> ink: figure.preferred-width;
     // Archivo: the digits are .7 of the size, the rest of its line is air.
     height: 0.7 * root.digits + 30px;
@@ -19,7 +30,8 @@ component SpeedFigure inherits Rectangle {
         x: (parent.width - self.width) / 2 - 0.026 * root.digits;
         y: -0.178 * root.digits;
         text: AppState.speed;
-        color: Theme.text;
+        color: root.paused ? Theme.warn : Theme.text;
+        animate color { duration: Theme.fade-ms; }
         font-family: Theme.font-numeric;
         font-weight: Theme.numeric-weight;
         font-size: root.digits;
@@ -31,16 +43,14 @@ component SpeedFigure inherits Rectangle {
         height: 22px;
         alignment: center;
         spacing: 10px;
-        for part in [{ text: "MB/s", ink: Theme.main }, { text: "", ink: Theme.unlit }, { text: AppState.percent, ink: Theme.text }]: Text {
-            text: part.text;
-            color: part.ink;
-            min-width: 3px;
-            if part.text == "": Rectangle { y: (parent.height - 3px) / 2; width: 3px; height: 3px; border-radius: 1.5px; background: part.ink; }
-            font-family: Theme.font-numeric;
-            font-weight: Theme.numeric-weight;
-            font-size: 16px;
-            vertical-alignment: center;
+        cross-axis-alignment: center;
+        Reading {
+            text: "MB/s";
+            color: root.paused ? Theme.warn : Theme.main;
+            animate color { duration: Theme.fade-ms; }
         }
+        Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: Theme.unlit; }
+        Reading { text: AppState.percent; }
     }
 }
 
@@ -123,7 +133,7 @@ export component Stage inherits Rectangle {
         animate down { duration: Theme.fade-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         x: (root.width - self.width) / 2;
         y: root.height - self.height - 6px + self.down;
-        width: min(root.width - 48px, 620px);
+        width: min(root.width - 48px, Theme.column);
         height: headline.height + 4px + sub.height;
         accessible-role: text;
         accessible-label: AppState.headline + ". " + self.second;
@@ -135,9 +145,8 @@ export component Stage inherits Rectangle {
             height: self.preferred-height;
             horizontal-alignment: center;
             text: AppState.headline;
-            font-size: root.live
-                ? clamp(root.window-width * 0.02, Theme.type-headline-live-min, Theme.type-headline-live-max)
-                : clamp(root.window-width * 0.026, Theme.type-headline-min, Theme.type-headline-max);
+            // Two sizes of the scale and none between them.
+            font-size: root.live || root.window-width < 920px ? Theme.type-headline-min : Theme.type-headline-max;
             font-weight: Theme.bold;
             line-height-factor: Theme.line-headline;
         }

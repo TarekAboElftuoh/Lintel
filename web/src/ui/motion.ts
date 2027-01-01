@@ -1,14 +1,18 @@
 import { quintOut } from 'svelte/easing';
 import type { TransitionConfig } from 'svelte/transition';
+import tokens from '@design/tokens.json';
 
 export function reducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-const IN_MS = 190;
-const OUT_MS = 140;
-const IN_PX = 12;
-const OUT_PX = 8;
+const motion = tokens.motion;
+const IN_MS = motion['sheet-ms'];
+const OUT_MS = motion['sheet-exit-ms'];
+const IN_PX = motion['sheet-travel'];
+const OUT_PX = motion['sheet-exit-travel'];
+/** The last of six digits, then the rest before the name. */
+export const LOCK_MS = 5 * motion['lock-step-ms'] + motion['lock-ms'] + motion['lock-hold-ms'];
 
 /**
  * A sheet comes up 12px and leaves over 8px. Interrupted, it turns around from where it is.

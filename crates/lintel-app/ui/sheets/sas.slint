@@ -10,34 +10,79 @@ import { NameField } from "device_row.slint";
 import { SheetFrame, Hairline } from "frame.slint";
 import { ClipboardRow } from "clipboard.slint";
 
+// The code, one Text per digit and never mirrored. It stands still until both
+// sides have matched; then the digits turn mint one after another.
+component Code inherits Rectangle {
+    in property <bool> locked;
+    height: Theme.type-sas * 1.2;
+    accessible-role: text;
+    accessible-label: AppState.sas-code;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 3px;
+        for digit[index] in AppState.sas-digits: Text {
+            accessible-role: none;
+            text: digit;
+            // The gap between the two halves.
+            min-width: digit == " " ? Theme.space-s : 0px;
+            color: root.locked ? Theme.main : Theme.text;
+            animate color {
+                // The gap is no digit: it takes no turn.
+                delay: Theme.lock-step-ms * (index > 3 ? index - 1 : index);
+                duration: Theme.lock-ms;
+                easing: cubic-bezier(0.23, 1, 0.32, 1);
+            }
+            font-family: Theme.font-numeric;
+            font-size: Theme.type-sas;
+            font-weight: Theme.numeric-weight;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component SasCard inherits SheetFrame {
-    title: Tr.t("sas.title");
+    // Inline, like the other copy that has no entry in design/strings.*.json.
+    title: root.phase == 2 ? (Tr.arabic ? "اتوصلوا" : "Connected") : Tr.t("sas.title");
     card-width: 560px;
     backdrop-closes: false;
     // 0 = compare (pre-Match), 1 = waiting, 2 = matched (authenticated),
     // 3 = rejected, 4 = no attempt yet. Only the runtime moves it.
     property <int> phase: AppState.sas-phase;
-    // Populated only after mutual Match; never rendered while phase < 2.
-    property <string> matched-name: AppState.sas-name;
-    closable: root.phase != 0;
+    // Only once the code has locked in, and never outside phase 2.
+    property <bool> named: root.phase == 2 && AppState.sas-rested;
+    property <float> told: 0;
+    animate told { duration: Theme.sheet-exit-ms; easing: ease-out; }
+    closable: root.phase != 0 && (root.phase != 2 || root.named);
     property <int> way: Theme.rtl ? -1 : 1;
 
-    // Pre-Match & waiting: strictly code + transport + timer. No peer name.
-    if root.phase == 0 || root.phase == 1 || root.phase == 4: VerticalLayout {
+    init => {
+        AppState.sas-rested = AppState.sas-phase == 2;
+        if (AppState.sas-rested) {
+            root.told = 1;
+        }
+    }
+    changed phase => {
+        if (root.phase != 2) {
+            AppState.sas-rested = false;
+            root.told = 0;
+        }
+    }
+    Timer {
+        // The last of six digits, then the rest.
+        interval: Theme.lock-step-ms * 5 + Theme.lock-ms + Theme.lock-hold-ms;
+        running: root.phase == 2 && !AppState.sas-rested;
+        triggered => {
+            AppState.sas-rested = true;
+            root.told = 1;
+        }
+    }
+
+    // Pre-Match, waiting and locking in: strictly code + transport + timer. No peer name.
+    if root.phase != 3 && !root.named: VerticalLayout {
         spacing: Theme.space-m;
 
-        // SAS digits are never mirrored in RTL.
-        Text {
-            text: AppState.sas-code;
-            color: Theme.text;
-            font-family: Theme.font-numeric;
-            font-size: Theme.type-sas;
-            font-weight: Theme.numeric-weight;
-            letter-spacing: 3px;
-            horizontal-alignment: center;
-            accessible-role: text;
-            accessible-label: AppState.sas-code;
-        }
+        Code { locked: root.phase == 2; }
 
         VerticalLayout {
             Label {
@@ -75,8 +120,10 @@ export component SasCard inherits SheetFrame {
             }
         }
 
-        if root.phase == 1 || root.phase == 4: Label {
-            text: Tr.t("sas.waiting");
+        // As tall as the answers it replaces, so the code does not move.
+        if root.phase != 0: Label {
+            min-height: Theme.primary-height;
+            text: root.phase == 2 ? "" : Tr.t("sas.waiting");
             color: Theme.main;
             horizontal-alignment: center;
         }
@@ -84,12 +131,13 @@ export component SasCard inherits SheetFrame {
 
     // Post-Match (U3): show authenticated peer name with Rename / Unpair;
     // never auto-send held files (user closes and taps Send).
-    if root.phase == 2: VerticalLayout {
+    if root.named: VerticalLayout {
         spacing: Theme.space-m;
+        opacity: root.told;
 
         Label {
-            text: root.matched-name;
-            font-size: Theme.type-headline-live-min;
+            text: AppState.sas-name;
+            font-size: Theme.type-sheet-title;
             font-weight: Theme.bold;
             color: Theme.ok;
         }

@@ -70,7 +70,10 @@ data class SasSession(
     val mutualMatched: Boolean = false,
     val authenticatedName: String? = null,
     val rejected: Boolean = false,
-)
+) {
+    /** The code waits for this side's answer. */
+    val comparing: Boolean get() = !localMatched && !mutualMatched && !rejected
+}
 
 data class IncomingOffer(
     val peerName: String,

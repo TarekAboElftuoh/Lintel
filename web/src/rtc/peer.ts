@@ -24,10 +24,7 @@ export class RtcPeer {
   private closed = false;
   private disconnectTimer = 0;
   private blobQueue: Promise<void> = Promise.resolve();
-  private readonly stripe = new Stripe(
-    (chunk) => { if (!this.closed) this.cb.onBytes(chunk); },
-    (reason) => this.failPeer(reason),
-  );
+  private readonly stripe = new Stripe((chunk) => { if (!this.closed) this.cb.onBytes(chunk); }, (reason) => this.failPeer(reason));
   private readonly lanes = new Lanes({
     iceServers: async () => (this.offlineOnly ? [] : fetchIceServers(this.turnEnabled)),
     onLane: (dc) => {

@@ -1,5 +1,7 @@
 package online.ta13.lintel.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelFormat
+import online.ta13.lintel.ui.theme.LintelMotion
+import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelType
 
 /** Headline and the line under it, on the centre axis; strands dim around them. */
@@ -31,11 +35,11 @@ import online.ta13.lintel.ui.theme.LintelType
 internal fun StageWords(ui: LintelUiState, modifier: Modifier = Modifier) {
     val sub = stageSubline(ui)
     Column(
-        modifier = modifier.widthIn(max = 460.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.widthIn(max = LintelSize.Column).semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        BasicText(stageHeadline(ui), style = LintelType.headline(live = ui.live).copy(textAlign = TextAlign.Center))
+        BasicText(stageHeadline(ui), style = LintelType.headline().copy(textAlign = TextAlign.Center))
         if (sub.isNotBlank()) {
             val style = LintelType.body(color = LintelColors.TextDim, size = 14.sp)
             BasicText(sub, style = style.copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Heading))
@@ -48,6 +52,9 @@ internal fun StageWords(ui: LintelUiState, modifier: Modifier = Modifier) {
 internal fun SpeedFigure(ui: LintelUiState, size: Float, modifier: Modifier = Modifier) {
     val (value, unit) = LintelFormat.speedParts(if (ui.paused) 0.0 else ui.totalSpeedMbps)
     val percent = "${(ui.progressFraction * 100).toInt()}%"
+    // Paused, the number is amber with its unit. The fibres keep their own way of coming to rest.
+    val figure = animateColorAsState(if (ui.paused) LintelColors.Warn else LintelColors.Text, tween(LintelMotion.FADE_MS), label = "figure")
+    val unitInk = animateColorAsState(if (ui.paused) LintelColors.Warn else LintelColors.Main, tween(LintelMotion.FADE_MS), label = "unit")
     // A display figure: font scale must not push it off the stage.
     val fit = 1f / LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(
@@ -57,9 +64,9 @@ internal fun SpeedFigure(ui: LintelUiState, size: Float, modifier: Modifier = Mo
         LeftToRight {
             // Digits are .7 of their size: the rest of the line is air.
             // Tight tracking leaves its gap behind the last digit: take it back.
-            BasicText(value, Modifier.offset(x = (-0.026f * size * fit * LocalDensity.current.fontScale).dp), style = LintelType.speed((size * fit).sp).copy(lineHeight = (size * fit * 0.86f).sp))
+            BasicText(value, Modifier.offset(x = (-0.026f * size * fit * LocalDensity.current.fontScale).dp), style = LintelType.speed((size * fit).sp).copy(lineHeight = (size * fit * 0.86f).sp), color = { figure.value })
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(unit, style = LintelType.numeric((15f * fit).sp, LintelColors.Main))
+                BasicText(unit, style = LintelType.numeric((15f * fit).sp), color = { unitInk.value })
                 Box(Modifier.size(3.dp).background(LintelColors.Unlit, CircleShape))
                 BasicText(percent, style = LintelType.numeric((15f * fit).sp, LintelColors.Text))
             }

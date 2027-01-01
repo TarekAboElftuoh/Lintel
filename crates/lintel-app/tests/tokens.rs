@@ -45,7 +45,7 @@ fn text_meets_its_floor() {
         ("on-main", "main-hover"),
         ("on-main", "danger"),
     ]);
-    pairs.extend([("text", "aim"), ("text-dim", "aim")]);
+    pairs.extend([("text", "aim"), ("text-dim", "aim"), ("danger", "danger-well")]);
     for (fg, bg) in pairs {
         let ratio = contrast(&tokens, fg, bg);
         assert!(ratio >= floor, "{fg} on {bg}: {ratio:.2}");
@@ -69,12 +69,15 @@ fn control_edges_and_graphics_meet_their_floor() {
 #[test]
 fn theme_matches_tokens() {
     let tokens = tokens();
-    let colors = tokens["color"].as_object().expect("color");
-    for (name, value) in colors {
-        let line = format!("property <color> {name}: {};", value.as_str().expect("hex"));
-        assert!(THEME.contains(&line), "theme.slint lacks `{line}`");
+    let mut count = 0;
+    for (group, prefix) in [("color", ""), ("brand", "brand-")] {
+        for (name, value) in tokens[group].as_object().expect(group) {
+            let line = format!("property <color> {prefix}{name}: {};", value.as_str().expect("hex"));
+            assert!(THEME.contains(&line), "theme.slint lacks `{line}`");
+            count += 1;
+        }
     }
-    assert_eq!(THEME.matches("property <color>").count(), colors.len());
+    assert_eq!(THEME.matches("property <color>").count(), count);
     for (group, prefix) in [("radius", "radius-"), ("space", "space-")] {
         for (name, value) in tokens[group].as_object().expect(group) {
             let line = format!("{prefix}{name}: {value}px;");
@@ -87,7 +90,11 @@ fn theme_matches_tokens() {
 fn sizes_type_and_motion_match_tokens() {
     let tokens = tokens();
     let has = |line: String| assert!(THEME.contains(&line), "theme.slint lacks `{line}`");
+    for name in ["regular", "numeric-weight", "bold", "label"] {
+        has(format!("property <int> {name}: {};", tokens["font"][name]));
+    }
     for name in [
+        "column",
         "target",
         "primary-height",
         "edge-width",
@@ -96,17 +103,17 @@ fn sizes_type_and_motion_match_tokens() {
     ] {
         has(format!(" {name}: {}px;", tokens["size"][name]));
     }
-    has(format!(
-        "dock-stack-below: {}px;",
-        tokens["size"]["dock-stack-below"]
-    ));
     for (name, value) in tokens["type"].as_object().expect("type") {
         has(format!("type-{name}: {value}px;"));
     }
     for (name, value) in tokens["motion"].as_object().expect("motion") {
         match name.as_str() {
             "easing" => {}
-            ms if ms.ends_with("-ms") => has(format!("{name}: {value}ms;")),
+            // A guard runs its full time in any case; all else lands at once
+            // with Reduce Motion.
+            guard if guard.starts_with("arm-") => has(format!("{name}: {value}ms;")),
+            ms if ms.ends_with("-ms") => has(format!("{name}: root.still ? 0ms : {value}ms;")),
+            px if px.ends_with("-travel") => has(format!("{name}: {value}px;")),
             _ => has(format!("{name}: {value};")),
         }
     }
@@ -117,4 +124,31 @@ fn sizes_type_and_motion_match_tokens() {
         );
         assert!(APP.contains(&line), "app.slint lacks `{line}`");
     }
+}
+
+/// Every colour and every type size comes from the theme, so none can drift.
+#[test]
+fn no_look_is_typed_by_hand() {
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut files = 0;
+    for dir in [ui.clone(), ui.join("sheets")] {
+        for entry in std::fs::read_dir(dir).expect("ui folder") {
+            let path = entry.expect("entry").path();
+            if path.extension().is_none_or(|ext| ext != "slint") || path.ends_with("theme.slint") {
+                continue;
+            }
+            files += 1;
+            let text = std::fs::read_to_string(&path).expect("slint file");
+            for (at, line) in text.lines().enumerate() {
+                let hex = line.split('#').skip(1).any(|rest| {
+                    rest.len() >= 3 && rest.bytes().take(3).all(|b| b.is_ascii_hexdigit())
+                });
+                let size = line.split("font-size:").skip(1).any(|rest| {
+                    rest.trim_start().starts_with(|c: char| c.is_ascii_digit())
+                });
+                assert!(!hex && !size, "{}:{}: {line}", path.display(), at + 1);
+            }
+        }
+    }
+    assert!(files > 20, "only {files} files looked at");
 }

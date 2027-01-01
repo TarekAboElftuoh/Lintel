@@ -19,13 +19,13 @@
       <rect x={7 - half} y="0" width={half * 2} height="3" />
     </clipPath>
   </defs>
-  <rect x="0" y="0" width="3" height="14" fill="#a3b6b4" />
-  <rect x="0" y="0" width="3" height={down} fill="#5f7175" />
-  <rect x="11" y="0" width="3" height="14" fill="#a3b6b4" />
-  <rect x="11" y="0" width="3" height={down} fill="#5f7175" />
+  <rect x="0" y="0" width="3" height="14" style="fill: var(--stone-day)" />
+  <rect x="0" y="0" width="3" height={down} style="fill: var(--stone-shade)" />
+  <rect x="11" y="0" width="3" height="14" style="fill: var(--stone-day)" />
+  <rect x="11" y="0" width="3" height={down} style="fill: var(--stone-shade)" />
   {#if down > 0}
-    <rect x="5" y="0" width="4" height={down} fill="#7fffd4" />
+    <rect x="5" y="0" width="4" height={down} style="fill: var(--stone-light)" />
   {/if}
-  <path d="M0 0H14L11 3H3Z" fill="#5f7175" />
-  <path d="M0 0H14L11 3H3Z" fill="#7fffd4" clip-path={`url(#${clipId})`} />
+  <path d="M0 0H14L11 3H3Z" style="fill: var(--stone-shade)" />
+  <path d="M0 0H14L11 3H3Z" style="fill: var(--stone-light)" clip-path={`url(#${clipId})`} />
 </svg>

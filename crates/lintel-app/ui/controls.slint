@@ -15,7 +15,7 @@ component Caption inherits Rectangle {
     width: 46px;
     height: Theme.bar;
     background: !root.hot && !root.danger ? transparent : root.danger ? Theme.danger : Theme.track;
-    animate background { duration: 90ms; }
+    animate background { duration: Theme.still ? 0ms : 90ms; }
     accessible-role: button;
     accessible-label: root.name;
     accessible-action-default => { root.clicked(); }

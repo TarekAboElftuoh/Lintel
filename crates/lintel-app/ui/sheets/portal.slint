@@ -11,7 +11,7 @@ component Exact inherits Text {
     color: Theme.main;
     font-family: Theme.font-numeric;
     font-weight: Theme.numeric-weight;
-    font-size: 20px;
+    font-size: Theme.type-sheet-title;
     horizontal-alignment: Theme.rtl ? right : left;
     wrap: word-wrap;
     accessible-role: text;
@@ -46,16 +46,17 @@ export component PortalPanel inherits SheetFrame {
             horizontal-stretch: 1.25;
             preferred-width: 0px;
             alignment: center;
-            spacing: 14px;
+            spacing: Theme.space-m;
 
-            Label { text: Tr.t("portal.scan"); font-size: 20px; font-weight: Theme.bold; }
+            Label { text: Tr.t("portal.scan"); font-size: Theme.type-sheet-title; font-weight: Theme.bold; }
             Quiet { text: Tr.t("portal.warn"); }
             Hairline { }
             Quiet { text: Tr.t("portal.type"); }
-            HorizontalLayout {
-                spacing: Theme.space-l;
-                Exact { layout-order: 1 * root.way; text: AppState.portal-address; font-size: 17px; vertical-alignment: center; }
-                Exact { layout-order: 2 * root.way; text: AppState.portal-code; vertical-alignment: center; }
+            // One under the other: a long address leaves no room beside it.
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Exact { text: AppState.portal-address; }
+                Exact { text: AppState.portal-code; }
             }
         }
 

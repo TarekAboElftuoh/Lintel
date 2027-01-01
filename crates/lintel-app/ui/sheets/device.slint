@@ -12,7 +12,7 @@ component Lane inherits VerticalLayout {
     in property <string> name;
     in property <bool> up;
     horizontal-stretch: 1;
-    spacing: 4px;
+    spacing: Theme.space-xs;
     accessible-role: text;
     accessible-label: root.name + ". " + (root.up ? Tr.t("lane.up") : Tr.t("lane.down"));
     HorizontalLayout { alignment: center; Icon { size: 22px; commands: root.icon; tint: root.up ? Theme.main : Theme.edge; } }
@@ -25,7 +25,11 @@ component Lane inherits VerticalLayout {
 }
 
 export component DeviceSheet inherits SheetFrame {
-    property <DeviceInfo> device: AppState.selected-row >= 0 ? AppState.devices[AppState.selected-row] : { };
+    // The last one seen stays on the sheet while it leaves.
+    property <DeviceInfo> kept;
+    property <DeviceInfo> device: root.here ? AppState.devices[AppState.selected-row] : root.kept;
+    init => { root.kept = root.device; }
+    changed device => { if (root.here) { root.kept = root.device; } }
     property <int> way: Theme.rtl ? -1 : 1;
     title: root.device.label;
     card-width: 440px;

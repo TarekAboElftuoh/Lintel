@@ -23,7 +23,7 @@ export component DeviceNode inherits Rectangle {
     out property <length> cy: root.to-y;
     // Room of the name, so strands can dim behind it.
     out property <length> ink: root.told > 0 ? words.width : 0px;
-    animate cx, cy { duration: 760ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate cx, cy { duration: Theme.still ? 0ms : 760ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
     property <DeviceInfo> info: root.index >= 0 ? AppState.devices[root.index] : { };
     property <bool> chosen: root.peer || (root.index >= 0 && AppState.selected-id == root.info.id);
@@ -140,7 +140,7 @@ export component DeviceNode inherits Rectangle {
         y: Theme.node + 6px;
         width: min(root.room, max(name.preferred-width, detail.preferred-width));
         height: 40px;
-        opacity: root.told;
+        opacity: AppState.names-held ? 0 : root.told;
         alignment: start;
         name := Label {
             horizontal-alignment: center;

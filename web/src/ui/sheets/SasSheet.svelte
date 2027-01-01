@@ -3,7 +3,7 @@
   import { store } from '../../state/app.svelte';
   import { tr } from '../../i18n/strings';
   import { ltr, own } from '../../i18n/bidi';
-  import { reducedMotion } from '../motion';
+  import { LOCK_MS, reducedMotion } from '../motion';
   import ArmButton from '../ArmButton.svelte';
   import SheetFrame from './SheetFrame.svelte';
 
@@ -38,7 +38,6 @@
   });
 
   /** Both sides matched: the digits turn mint one by one, rest, and only then the name appears. */
-  const LOCK_MS = 740;
   let named = $state(false);
   let matched = $derived(store.sas?.phase === 'matched');
   let clock = $derived(ltr(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`));
@@ -60,7 +59,7 @@
   <SheetFrame
     title={tr(store.lang, matched ? 'sas.done' : 'sas.title')}
     width={520}
-    closable={sas.phase !== 'compare'}
+    closable={sas.phase !== 'compare' && (!matched || named)}
     backdropCloses={false}
   >
     {#if sas.phase === 'compare' || sas.phase === 'waiting' || (matched && !named)}

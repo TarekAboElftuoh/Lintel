@@ -11,7 +11,7 @@ import { Browse, BrowseRow, BrowsePlace, PlaceButton, Row } from "browse_rows.sl
 component FilterBox inherits Rectangle {
     property <int> way: Theme.rtl ? -1 : 1;
     width: 200px;
-    height: 40px;
+    height: Theme.target;
     border-radius: Theme.radius-chip;
     background: Theme.well;
     border-width: input.has-focus ? Theme.focus-width : Theme.edge-width;
@@ -132,6 +132,8 @@ export component BrowseSheet inherits SheetFrame {
                                 layout-order: 2 * root.way;
                                 height: Theme.target;
                                 width: min(name.preferred-width + 16px, 170px);
+                                transform-scale: at.pressed ? Theme.press-scale : 1;
+                                animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                                 accessible-role: button;
                                 accessible-label: crumb;
                                 accessible-action-default => { Browse.crumb(index); }

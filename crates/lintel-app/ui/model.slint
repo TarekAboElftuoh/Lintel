@@ -83,6 +83,10 @@ export global Tr {
 export global AppState {
     in property <Screen> screen: idle;
     in-out property <Sheet> sheet: none;
+    // What `sheet` held before it closed, until it has left the window
+    // (sheets/host.slint). `sheet` itself is always the truth.
+    in-out property <Sheet> last-sheet: none;
+    out property <bool> leaving: root.sheet == Sheet.none && root.last-sheet != Sheet.none;
     in property <string> headline;
     in property <string> subline;
     // "134" and "33%"; the unit is drawn on its own.
@@ -121,6 +125,11 @@ export global AppState {
 
     // Row E sheet data, already formatted for display.
     in property <string> sas-code;
+    // The same, one character each, without direction marks.
+    in property <[string]> sas-digits;
+    // True once the matched code has locked in. Until then no name shows, on the stage either.
+    in-out property <bool> sas-rested;
+    out property <bool> names-held: root.sheet == Sheet.sas && root.sas-phase == 2 && !root.sas-rested;
     in property <string> sas-time;
     in property <string> sas-transport;
     // Identity of the prompt on screen; answers quote it.
@@ -166,9 +175,8 @@ export global AppState {
     in-out property <bool> receive-clipboard: false;
     in-out property <bool> receive-skip: true;
 
-    // Over everything while Lintel starts. `still`: Windows shows no animations.
+    // Over everything while Lintel starts.
     in-out property <bool> splash;
-    in property <bool> still;
     // Where received files go, and whether the user chose it.
     in property <string> folder;
     in property <bool> folder-custom;

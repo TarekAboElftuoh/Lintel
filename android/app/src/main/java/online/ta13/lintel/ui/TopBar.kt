@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
+import online.ta13.lintel.ui.theme.LintelMotion
 import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
@@ -44,7 +45,7 @@ internal fun TopBar(ui: LintelUiState, actions: LintelActions) {
         LeftToRight {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 LintelLogoMark(Modifier.size(22.dp))
-                BasicText(text("app.name"), maxLines = 1, style = LintelType.numeric(17.sp, LintelColors.Text))
+                BasicText(text("app.name"), maxLines = 1, style = LintelType.numeric(20.sp, LintelColors.Text))
             }
         }
         Spacer(Modifier.weight(1f))
@@ -61,7 +62,7 @@ private fun NavIcon(icon: String, name: String, tint: Color = LintelColors.TextD
         Modifier
             .size(LintelSize.MinTarget)
             .semantics { contentDescription = name }
-            .tap(to = 0.88f, onClick = onClick),
+            .tap(to = LintelMotion.PRESS_SCALE_ICON, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { LintelIcon(icon, tint, size = 22.dp) }
 }

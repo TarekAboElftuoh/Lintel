@@ -21,10 +21,11 @@ component Pick inherits Rectangle {
     in property <bool> on;
     callback chosen();
     width: 84px;
-    height: 32px;
-    border-radius: 8px;
+    height: Theme.target;
+    border-radius: Theme.radius-chip;
     background: root.on ? Theme.track : transparent;
-    animate background { duration: Theme.press-ms; }
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate background, transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: radio-button;
     accessible-label: root.text;
     accessible-checked: root.on;
@@ -34,6 +35,7 @@ component Pick inherits Rectangle {
         color: root.on ? Theme.main : touch.has-hover ? Theme.text : Theme.text-dim;
         font-family: Theme.font-ui;
         font-size: Theme.type-small-large;
+        font-weight: root.on ? Theme.label : Theme.regular;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -81,10 +83,11 @@ export component SettingsSheet inherits SheetFrame {
         SheetRow {
             icon: Icons.language;
             label: Tr.t("lang.title");
-            // Each language by its own name, in one fixed order.
+            // Each language by its own name, in one fixed order, never mirrored.
             HorizontalLayout {
-                Pick { layout-order: 1 * root.way; text: "English"; on: !Tr.arabic; chosen => { AppState.language(false); } }
-                Pick { layout-order: 2 * root.way; text: "العربية"; on: Tr.arabic; chosen => { AppState.language(true); } }
+                spacing: Theme.space-xs;
+                Pick { text: "English"; on: !Tr.arabic; chosen => { AppState.language(false); } }
+                Pick { text: "العربية"; on: Tr.arabic; chosen => { AppState.language(true); } }
             }
         }
         UpdateRow { }

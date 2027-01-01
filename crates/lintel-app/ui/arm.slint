@@ -1,4 +1,5 @@
-// The guard in front of anything that destroys: the first tap only arms it.
+// The guard in front of anything that destroys: the first tap only arms it, and
+// a line along its foot runs out over the time there is to confirm.
 import { Theme } from "theme.slint";
 import { Tr } from "model.slint";
 import { ActionButton } from "widgets.slint";
@@ -10,6 +11,10 @@ export component ArmButton inherits ActionButton {
     out property <bool> armed: false;
     // A double-click is one decision, not two.
     property <bool> settled: false;
+    // What is left of that time. With Reduce Motion it goes in three steps.
+    property <float> left: 1;
+    animate left { duration: root.armed ? Theme.arm-ms : 0ms; easing: linear; }
+    property <int> steps: 0;
 
     text: root.armed ? root.sure : root.label;
     // Both labels fit, so nothing moves under the pointer.
@@ -18,7 +23,12 @@ export component ArmButton inherits ActionButton {
     clicked => {
         if (!root.armed) {
             root.settled = false;
+            root.steps = 0;
+            // Set, not bound: nothing reads it before the line is there, and a
+            // binding read for the first time has nothing to run from.
+            root.left = 1;
             root.armed = true;
+            root.left = 0;
         } else if (root.settled) {
             root.armed = false;
             root.confirmed();
@@ -26,4 +36,23 @@ export component ArmButton inherits ActionButton {
     }
     Timer { interval: Theme.arm-settle-ms; running: root.armed && !root.settled; triggered => { root.settled = true; } }
     Timer { interval: Theme.arm-ms; running: root.armed; triggered => { root.armed = false; } }
+    Timer { interval: Theme.arm-ms / 3; running: root.armed && Theme.still; triggered => { root.steps += 1; } }
+
+    // Clipped here and not on the button, whose focus ring lies outside it.
+    if root.armed: Rectangle {
+        x: Theme.edge-width;
+        y: Theme.edge-width;
+        width: root.width - 2 * Theme.edge-width;
+        height: root.height - 2 * Theme.edge-width;
+        border-radius: Theme.radius-control - Theme.edge-width;
+        clip: true;
+        Rectangle {
+            width: parent.width * (Theme.still ? max(0, 1 - root.steps / 3) : root.left);
+            height: 2px;
+            // It runs out towards the start edge.
+            x: Theme.rtl ? parent.width - self.width : 0px;
+            y: parent.height - self.height;
+            background: Theme.danger;
+        }
+    }
 }

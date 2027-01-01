@@ -2,6 +2,7 @@ package online.ta13.lintel.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -29,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -66,7 +70,10 @@ fun InWindowSheetHost(
     modifier: Modifier = Modifier,
 ) {
     val open = ui.sheet != ActiveSheet.None
+    val lockingNow = codeLocksIn((ui.sheet as? ActiveSheet.Sas)?.session)
     BackHandler(enabled = open) {
+        // The code locks in first: there is no way out of it on any platform.
+        if (lockingNow) return@BackHandler
         if (ui.sheet is ActiveSheet.Share) actions.shareDiscard() else actions.closeSheet()
     }
 
@@ -78,7 +85,7 @@ fun InWindowSheetHost(
     AnimatedVisibility(
         visible = open,
         enter = fadeIn(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)),
-        exit = fadeOut(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)),
+        exit = fadeOut(tween(LintelMotion.SHEET_EXIT_MS, easing = LintelMotion.Ease)),
         modifier = modifier.fillMaxSize(),
     ) {
         // Nothing of it, a code least of all, outlives the fade.
@@ -99,75 +106,84 @@ fun InWindowSheetHost(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            val sas = (shown as? ActiveSheet.Sas)?.session
+            val locking = codeLocksIn(sas)
             val title = sheetTitle(ui, shown)
             val shape = RoundedCornerShape(LintelRadius.Sheet)
             val isPicker = shown is ActiveSheet.UnifiedPicker
             val scrollMod = if (isPicker) Modifier.fillMaxHeight(0.86f) else Modifier
-            Column(
-                modifier = Modifier
-                    .animateEnterExit(
-                        enter = slideInVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
-                        exit = slideOutVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { it / 40 },
-                    )
-                    .safeDrawingPadding()
-                    .padding(horizontal = LintelSpace.L, vertical = LintelSpace.Xl)
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .then(scrollMod)
-                    .clip(shape)
-                    .background(LintelColors.Canvas)
-                    .border(LintelSize.EdgeWidth, LintelColors.Hairline, shape)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(LitEdge, size = Size(size.width, 1.dp.toPx()))
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .semantics { paneTitle = title }
-                    .padding(LintelSpace.L),
-                verticalArrangement = Arrangement.spacedBy(LintelSpace.M),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
-                    // Here, above the list: it is reached without scrolling to the end.
-                    if (shown == ActiveSheet.History && ui.history.isNotEmpty()) {
-                        ArmButton(LintelStrings.get(ui.lang, "history.clear"), LintelStrings.get(ui.lang, "sure"), onConfirm = actions::clearHistory)
-                    }
-                    // The cross, not its target, lines up with the edge below it.
-                    Box(Modifier.offset(x = 14.dp)) {
-                        IconButton(
-                            icon = LintelIcons.Close,
-                            contentDesc = LintelStrings.get(ui.lang, "close"),
-                            onClick = {
-                                if (ui.sheet is ActiveSheet.Share) actions.shareDiscard() else actions.closeSheet()
-                            },
+            val (rise, sink) = with(LocalDensity.current) { LintelMotion.SheetTravel.roundToPx() to LintelMotion.SheetExitTravel.roundToPx() }
+            // One sheet after another: the dimming stays, and the new one comes up as the first did.
+            key(shown::class) {
+                val follows = remember { transition.currentState == EnterExitState.Visible }
+                Column(
+                    modifier = Modifier
+                        .animateEnterExit(
+                            enter = slideInVertically(tween(LintelMotion.SHEET_MS, easing = LintelMotion.Ease)) { rise },
+                            exit = slideOutVertically(tween(LintelMotion.SHEET_EXIT_MS, easing = LintelMotion.Ease)) { sink },
                         )
+                        .appears(wanted = follows, LintelMotion.SHEET_MS, LintelMotion.SheetTravel)
+                        .safeDrawingPadding()
+                        .padding(horizontal = LintelSpace.L, vertical = LintelSpace.Xl)
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .then(scrollMod)
+                        .clip(shape)
+                        .background(LintelColors.Canvas)
+                        // Outside the border, which would paint over the line.
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(LitEdge, size = Size(size.width, 1.dp.toPx()))
+                        }
+                        .border(LintelSize.EdgeWidth, LintelColors.Hairline, shape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .semantics { paneTitle = title }
+                        .padding(LintelSpace.L),
+                    verticalArrangement = Arrangement.spacedBy(LintelSpace.M),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = LintelSize.MinTarget),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(text = title, style = LintelType.sheetTitle(), modifier = Modifier.weight(1f))
+                        // Here, above the list: it is reached without scrolling to the end.
+                        if (shown == ActiveSheet.History && ui.history.isNotEmpty()) {
+                            ArmButton(LintelStrings.get(ui.lang, "history.clear"), LintelStrings.get(ui.lang, "sure"), onConfirm = actions::clearHistory)
+                        }
+                        // The cross, not its target, lines up with the edge below it. A code has two answers only.
+                        if (!locking && sas?.comparing != true) Box(Modifier.offset(x = 14.dp)) {
+                            IconButton(
+                                icon = LintelIcons.Close,
+                                contentDesc = LintelStrings.get(ui.lang, "close"),
+                                onClick = {
+                                    if (ui.sheet is ActiveSheet.Share) actions.shareDiscard() else actions.closeSheet()
+                                },
+                            )
+                        }
                     }
-                }
 
-                // The title and the way out stay while what is under them scrolls.
-                val body = if (isPicker) Modifier.weight(1f) else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                Column(body, verticalArrangement = Arrangement.spacedBy(LintelSpace.M)) { when (val sheet = shown) {
-                    ActiveSheet.None -> Unit
-                    is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
-                    is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, ui.receiveSettings, actions)
-                    is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
-                    is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
-                    ActiveSheet.Settings -> SettingsSheetBody(ui, actions)
-                    is ActiveSheet.Device -> DeviceSheetBody(ui, sheet.peerId, actions)
-                    ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
-                    ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
-                    ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
-                    ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
-                    ActiveSheet.PairAsk -> PairAskSheetBody(ui.lang, actions)
-                } }
+                    // The title and the way out stay while what is under them scrolls.
+                    val body = if (isPicker) Modifier.weight(1f) else Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    Column(body, verticalArrangement = Arrangement.spacedBy(LintelSpace.M)) { when (val sheet = shown) {
+                        ActiveSheet.None -> Unit
+                        is ActiveSheet.Connect -> ConnectSheetBody(ui, sheet, actions)
+                        is ActiveSheet.Sas -> SasSheetBody(ui.lang, sheet.session, locking, ui.receiveSettings, actions)
+                        is ActiveSheet.Share -> ShareReviewBody(ui.lang, ui.peers, sheet.review, actions)
+                        is ActiveSheet.Offer -> OfferSheetBody(ui.lang, sheet.offer, actions)
+                        ActiveSheet.Settings -> SettingsSheetBody(ui, actions)
+                        is ActiveSheet.Device -> DeviceSheetBody(ui, sheet.peerId, actions)
+                        ActiveSheet.History -> HistorySheetBody(ui.lang, ui.history, actions)
+                        ActiveSheet.StorageAccess -> StorageAccessSheetBody(ui.lang, actions)
+                        ActiveSheet.UnifiedPicker -> UnifiedPickerSheetBody(ui.lang, ui.hasAllFilesAccess, actions, Modifier.weight(1f))
+                        ActiveSheet.IdentityReset -> IdentityResetSheetBody(ui.lang, actions)
+                        ActiveSheet.PairAsk -> PairAskSheetBody(ui.lang, actions)
+                    } }
+                }
             }
         }
     }
@@ -182,7 +198,7 @@ private suspend fun PointerInputScope.swallowTouches() = awaitPointerEventScope 
 private val LitEdge = Brush.horizontalGradient(
     0.04f to Color.Transparent,
     0.30f to LintelColors.Main.copy(alpha = 0.2f),
-    0.62f to Color(0xFFE0FFF6),
+    0.62f to LintelColors.Glint,
     0.96f to Color.Transparent,
 )
 

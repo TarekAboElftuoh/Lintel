@@ -15,14 +15,21 @@ pub const PEER: &str = "OnePlus 12R";
 /// How many demo devices are connected. In a debug build `LINTEL_DEMO` sets it:
 /// `2`, or `0,1,0` to step through the list, one entry every four seconds.
 fn connected() -> usize {
-    #[cfg(debug_assertions)]
-    if let Ok(steps) = std::env::var("LINTEL_DEMO") {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        let at = START.get_or_init(std::time::Instant::now).elapsed().as_secs() as usize / 4;
-        let steps: Vec<usize> = steps.split(',').filter_map(|n| n.parse().ok()).collect();
-        return steps.get(at).or(steps.last()).copied().unwrap_or(0);
-    }
-    2
+    stepped("LINTEL_DEMO").unwrap_or(2)
+}
+
+/// The entry of a list like `0,1,2` in `name` whose turn it is.
+#[cfg(debug_assertions)]
+fn stepped(name: &str) -> Option<usize> {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let steps: Vec<usize> = std::env::var(name).ok()?.split(',').filter_map(|n| n.parse().ok()).collect();
+    let at = START.get_or_init(std::time::Instant::now).elapsed().as_secs() as usize / 4;
+    steps.get(at).or(steps.last()).copied()
+}
+
+#[cfg(not(debug_assertions))]
+fn stepped(_: &str) -> Option<usize> {
+    None
 }
 
 /// Demo devices and tray, all of them paired and connected.
@@ -55,7 +62,7 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
         ..Default::default()
     }]));
     #[cfg(debug_assertions)]
-    if std::env::var_os("LINTEL_DEMO").is_some() || std::env::var_os("LINTEL_MBPS").is_some() {
+    if ["LINTEL_DEMO", "LINTEL_MBPS", "LINTEL_SAS"].iter().any(|name| std::env::var_os(name).is_some()) {
         if let Some(bps) = crate::fibre::preview::bytes_per_sec() {
             app.set_speed(super::text::figure(bps).into());
         }
@@ -75,7 +82,14 @@ pub fn apply(ui: &MainWindow, arabic: bool) {
         item("فيديو الفرح.mp4", 1_100_000_000),
     ]));
     app.set_send_label(fill("dock.send", arabic, &[("size", &size(4_200_000_000))]).into());
+    // `LINTEL_SAS=0,1,2` steps through the phases: compare, waiting, matched.
+    let phase = stepped("LINTEL_SAS").unwrap_or(0);
+    app.set_sas_phase(phase as i32);
+    let name = if phase == 2 { PEER } else { "" };
+    app.set_sas_name(own(name).into());
+    app.set_sas_raw_name(name.into());
     app.set_sas_code(sas(482_916).into());
+    crate::bind_live::set_digits(&app, "482 916");
     app.set_sas_transport(tr("route.wifi", arabic).into());
     app.set_sas_time(ltr("1:47").into());
     sheets(&app, arabic);

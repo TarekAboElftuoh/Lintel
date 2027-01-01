@@ -11,6 +11,8 @@ component Entry inherits Rectangle {
     height: 56px;
     border-radius: Theme.radius-chip;
     background: touch.has-hover || again.has-hover ? Theme.well : transparent;
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: (root.item.received ? Tr.t("history.received") : Tr.t("history.sent")) + ". " + root.item.title
         + ". " + root.item.detail + ". " + Tr.t("history.show");

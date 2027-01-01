@@ -15,7 +15,7 @@ export component Dock inherits Rectangle {
     height: 132px;
 
     Rectangle {
-        width: min(root.width - 2 * root.inset, Theme.dock-stack-below);
+        width: min(root.width - 2 * root.inset, Theme.column);
         x: (root.width - self.width) / 2;
 
         // Progress: grows from the start edge.

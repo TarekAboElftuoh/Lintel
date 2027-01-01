@@ -143,7 +143,7 @@
   }
   .note { margin: 0; color: var(--text-dim); font-size: 12px; text-align: center; }
   .role-row, .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
-  .qr-plate { background: var(--main); padding: 10px; border-radius: var(--radius-control); line-height: 0; }
+  .qr-plate { background: var(--main); padding: 16px; border-radius: var(--radius-control); line-height: 0; }
   .paste-form { width: 100%; display: flex; gap: 8px; }
   .input {
     flex: 1; min-height: var(--target); padding: 0 10px; border-radius: var(--radius-chip);

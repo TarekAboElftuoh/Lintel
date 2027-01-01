@@ -27,7 +27,7 @@ component MiniRowItem inherits Rectangle {
         Label {
             text: root.label;
             color: root.aimed ? Theme.on-main : Theme.text;
-            font-weight: Theme.semibold;
+            font-weight: Theme.label;
             wrap: no-wrap;
             overflow: elide;
         }
@@ -55,8 +55,8 @@ export component MiniTarget inherits Window {
     default-font-family: Theme.font-ui;
     default-font-size: Theme.type-body;
 
-    animate width { duration: Theme.sheet-ms; easing: cubic-bezier(0.2, 0.9, 0.2, 1.0); }
-    animate height { duration: Theme.sheet-ms; easing: cubic-bezier(0.2, 0.9, 0.2, 1.0); }
+    animate width { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate height { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
     Rectangle {
         width: 100%;

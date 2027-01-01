@@ -1,0 +1,47 @@
+// The one place where sheets come and go. A closed sheet stays for the moment
+// it takes to leave; one that follows another takes its place at once, and the
+// dimming behind them stays. Every way out only sets `AppState.sheet`.
+import { Theme } from "../theme.slint";
+import { AppState, Sheet } from "../model.slint";
+import { ConnectSheet } from "connect.slint";
+import { SasCard } from "sas.slint";
+import { OfferSheet } from "offer.slint";
+import { PortalPanel } from "portal.slint";
+import { HistorySheet } from "history.slint";
+import { SettingsSheet } from "settings.slint";
+import { DeviceSheet } from "device.slint";
+import { BrowseSheet } from "browse.slint";
+
+export component SheetHost inherits Rectangle {
+    property <bool> open: AppState.sheet != Sheet.none;
+    property <Sheet> sheet: AppState.sheet;
+    property <Sheet> drawn: root.open ? AppState.sheet : AppState.last-sheet;
+    changed sheet => {
+        if (root.open) {
+            AppState.last-sheet = root.sheet;
+        } else {
+            // Keys must not reach a button that is on its way out.
+            guard.focus();
+        }
+    }
+    Timer { interval: Theme.sheet-exit-ms; running: AppState.leaving; triggered => { AppState.last-sheet = Sheet.none; } }
+
+    guard := FocusScope { width: 0px; height: 0px; }
+
+    Rectangle {
+        background: Theme.canvas.with-alpha(root.open ? 0.72 : 0);
+        animate background { duration: root.open ? Theme.sheet-ms : Theme.sheet-exit-ms; easing: ease-out; }
+    }
+
+    if root.drawn == Sheet.connect: ConnectSheet { }
+    if root.drawn == Sheet.sas: SasCard { }
+    if root.drawn == Sheet.offer: OfferSheet { }
+    if root.drawn == Sheet.portal: PortalPanel { }
+    if root.drawn == Sheet.history: HistorySheet { }
+    if root.drawn == Sheet.settings: SettingsSheet { }
+    if root.drawn == Sheet.device: DeviceSheet { }
+    if root.drawn == Sheet.browse: BrowseSheet { }
+
+    // Nor may a second click.
+    if AppState.leaving: TouchArea { }
+}

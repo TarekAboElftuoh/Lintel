@@ -1,7 +1,5 @@
 package online.ta13.lintel.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,8 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -71,22 +72,13 @@ fun PrimaryButton(
     icon: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) LintelMotion.PRESS_SCALE else 1f,
-        animationSpec = tween(LintelMotion.PRESS_MS, easing = LintelMotion.Ease),
-        label = "pressScale",
-    )
     val shape = RoundedCornerShape(LintelRadius.Control)
     val bg = if (enabled) LintelColors.Main else LintelColors.Well
     val fg = if (enabled) LintelColors.OnMain else LintelColors.Unlit
     val border = if (enabled) LintelColors.Main else LintelColors.EdgeQuiet
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .gives(pressScale(interaction))
             .heightIn(min = LintelSize.PrimaryHeight)
             .clip(shape)
             .background(bg)
@@ -116,27 +108,22 @@ fun SecondaryButton(
     textColor: Color = LintelColors.Text,
     fillColor: Color = LintelColors.Well,
     icon: String? = null,
+    /** What is left of a limited time, 1 to 0: a line along the bottom that runs out. Read in draw only. */
+    left: (() -> Float)? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) LintelMotion.PRESS_SCALE else 1f,
-        animationSpec = tween(LintelMotion.PRESS_MS, easing = LintelMotion.Ease),
-        label = "pressScale",
-    )
     val shape = RoundedCornerShape(LintelRadius.Control)
     Row(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .gives(pressScale(interaction))
             .widthIn(min = 88.dp)
             .heightIn(min = LintelSize.PrimaryHeight)
             .clip(shape)
             .background(fillColor)
-            .border(LintelSize.EdgeWidth, if (pressed) LintelColors.Main else borderColor, shape)
+            .border(LintelSize.EdgeWidth, if (pressed && borderColor == LintelColors.EdgeQuiet) LintelColors.Main else borderColor, shape)
+            .then(if (left == null) Modifier else Modifier.drawWithContent { drawContent(); drawLeft(left(), borderColor) })
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (icon == null) 10.dp else LintelSpace.M, vertical = LintelSpace.S),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -158,9 +145,17 @@ fun IconButton(icon: String, contentDesc: String, onClick: () -> Unit) {
         modifier = Modifier
             .size(LintelSize.MinTarget)
             .semantics { contentDescription = contentDesc }
-            .tap(to = 0.88f, onClick = onClick),
+            .tap(to = LintelMotion.PRESS_SCALE_ICON, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         LintelIcon(icon, LintelColors.TextDim)
     }
+}
+
+/** Two dp inside the bottom edge. It runs out towards the edge that reading starts from. */
+private fun DrawScope.drawLeft(left: Float, ink: Color) {
+    val thick = 2.dp.toPx()
+    val wide = size.width * left
+    val from = if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f
+    drawRect(ink, Offset(from, size.height - LintelSize.EdgeWidth.toPx() - thick), Size(wide, thick))
 }

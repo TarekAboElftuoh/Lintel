@@ -87,4 +87,8 @@
   }
   :global([dir='rtl']) .arm.armed::after { transform-origin: right; }
   @keyframes drain { to { transform: scaleX(0); } }
+  /* A guard, not a motion: base.css must not cut it short. */
+  @media (prefers-reduced-motion: reduce) {
+    .arm.armed::after { animation-duration: 3000ms !important; animation-timing-function: steps(3, end); }
+  }
 </style>

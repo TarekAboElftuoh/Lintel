@@ -1,21 +1,14 @@
 // The company mark (TA13 Brand Kit, brand-identity.md section 6): a stone
-// doorway whose light falls as a T. Four flat colours that are its own, on a
-// 14-unit grid, so its size is a multiple of 14 px. Never mirrored.
+// doorway whose light falls as a T. Four flat colours that are its own
+// (`brand` in tokens.json), on a 14-unit grid, so its size is a multiple of
+// 14 px. Never mirrored.
 import { Theme } from "theme.slint";
-import { Tr, AppState } from "model.slint";
-
-global Stone {
-    out property <color> obsidian: #030607;
-    out property <color> day: #a3b6b4;
-    out property <color> shade: #5f7175;
-    out property <color> light: #7fffd4;
-    out property <string> lintel: "M0 0H14L11 3H3Z";
-}
+import { AppState } from "model.slint";
 
 component LintelStone inherits Path {
     viewbox-width: 14;
     viewbox-height: 3;
-    commands: Stone.lintel;
+    commands: "M0 0H14L11 3H3Z";
 }
 
 export component Doorway inherits Rectangle {
@@ -33,17 +26,17 @@ export component Doorway inherits Rectangle {
         y: 0px;
         width: 3 * root.u;
         height: parent.height;
-        background: Stone.day;
-        Rectangle { y: 0px; height: parent.height * root.fall; background: Stone.shade; }
+        background: Theme.brand-day;
+        Rectangle { y: 0px; height: parent.height * root.fall; background: Theme.brand-shade; }
     }
     if root.fall > 0: Rectangle {
         x: 5 * root.u;
         y: 0px;
         width: 4 * root.u;
         height: parent.height * root.fall;
-        background: Stone.light;
+        background: Theme.brand-light;
     }
-    LintelStone { x: 0px; y: 0px; width: parent.width; height: 3 * root.u; fill: Stone.shade; }
+    LintelStone { x: 0px; y: 0px; width: parent.width; height: 3 * root.u; fill: Theme.brand-shade; }
     // From the middle of the lintel until it lies flush with the bevel.
     Rectangle {
         clip: true;
@@ -51,7 +44,7 @@ export component Doorway inherits Rectangle {
         height: 3 * root.u;
         x: (parent.width - self.width) / 2;
         y: 0px;
-        LintelStone { x: -parent.x; y: 0px; width: root.width; height: parent.height; fill: Stone.light; }
+        LintelStone { x: -parent.x; y: 0px; width: root.width; height: parent.height; fill: Theme.brand-light; }
     }
 }
 
@@ -60,7 +53,7 @@ export component Doorway inherits Rectangle {
 // Without animations it only stands there for a moment and fades.
 export component Splash inherits Rectangle {
     property <bool> go: false;
-    property <bool> still: AppState.still;
+    property <bool> still: Theme.still;
     property <float> stone: root.go || root.still ? 1 : 0;
     property <float> across: root.go || root.still ? 1 : 0;
     property <float> fall: root.go || root.still ? 1 : 0;
@@ -70,7 +63,7 @@ export component Splash inherits Rectangle {
     animate fall { delay: 980ms; duration: 1300ms; easing: cubic-bezier(0.25, 0.2, 0.4, 1); }
     animate veil { delay: root.still ? 900ms : 2700ms; duration: 500ms; easing: ease-in-out; }
 
-    background: Stone.obsidian;
+    background: Theme.brand-obsidian;
     opacity: root.veil;
 
     Timer { interval: 16ms; running: !root.go; triggered => { root.go = true; } }
@@ -96,6 +89,8 @@ export component Signature inherits Rectangle {
     accessible-label: "Tarek AboElftouh. ta13.online";
     accessible-action-default => { AppState.open-site(); }
     forward-focus: scope;
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
     HorizontalLayout {
         alignment: center;

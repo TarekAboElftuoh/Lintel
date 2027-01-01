@@ -1,6 +1,8 @@
 // Values mirror design/tokens.json; tests/tokens.rs fails if they drift.
 export global Theme {
     in-out property <bool> rtl: true;
+    // Windows shows no animations (src/watch.rs): every change then lands at once.
+    in-out property <bool> still;
 
     out property <color> canvas: #000000;
     out property <color> well: #050a0a;
@@ -20,6 +22,16 @@ export global Theme {
     out property <color> ok: #4ade80;
     out property <color> warn: #fbbf24;
     out property <color> danger: #fb7185;
+    // Under a danger label that is armed.
+    out property <color> danger-well: #1a080c;
+    // The lit point on the top edge of a sheet.
+    out property <color> glint: #e0fff6;
+
+    // The company mark (brand.slint).
+    out property <color> brand-obsidian: #030607;
+    out property <color> brand-day: #a3b6b4;
+    out property <color> brand-shade: #5f7175;
+    out property <color> brand-light: #7fffd4;
 
     out property <length> radius-control: 12px;
     out property <length> radius-chip: 10px;
@@ -38,16 +50,14 @@ export global Theme {
     out property <length> focus-offset: 3px;
     out property <length> node: 44px;
     out property <length> bar: 44px;
-    // The dock is one centred column, never wider than this.
-    out property <length> dock-stack-below: 760px;
+    // The words and the dock are one centred column, never wider than this.
+    out property <length> column: 640px;
 
     out property <string> font-ui: "Cairo";
     out property <string> font-numeric: "Archivo";
     out property <int> regular: 400;
     out property <int> numeric-weight: 500;
-    out property <int> semibold: 600;
     out property <int> bold: 700;
-    // The prototype's 600. femtovg draws small text lighter than a browser.
     out property <int> label: 700;
 
     out property <length> type-speed-min: 64px;
@@ -55,9 +65,9 @@ export global Theme {
     out property <length> type-sas: 40px;
     out property <length> type-headline-max: 24px;
     out property <length> type-headline-min: 20px;
-    out property <length> type-headline-live-max: 22px;
-    out property <length> type-headline-live-min: 18px;
     out property <length> type-sheet-title: 20px;
+    out property <length> type-room-code: 24px;
+    out property <length> type-unit: 15px;
     out property <length> type-body: 14px;
     out property <length> type-small: 12px;
     out property <length> type-body-large: 15px;
@@ -73,13 +83,25 @@ export global Theme {
         return clamp(window * 0.04, 16px, 56px);
     }
 
-    out property <duration> press-ms: 140ms;
+    out property <duration> press-ms: root.still ? 0ms : 140ms;
     out property <float> press-scale: 0.97;
-    out property <duration> sheet-ms: 190ms;
-    out property <duration> fade-ms: 220ms;
-    out property <duration> emerge-ms: 620ms;
-    out property <duration> aim-ms: 180ms;
+    // An icon alone is small, so it has to give more to be seen.
+    out property <float> press-scale-icon: 0.92;
+    // A sheet comes up over one distance and leaves over a shorter one.
+    out property <duration> sheet-ms: root.still ? 0ms : 190ms;
+    out property <length> sheet-travel: 12px;
+    out property <duration> sheet-exit-ms: root.still ? 0ms : 140ms;
+    out property <length> sheet-exit-travel: 8px;
+    // The security code after both sides matched: each digit, the step from
+    // one to the next, and the rest before the name.
+    out property <duration> lock-ms: root.still ? 0ms : 220ms;
+    out property <duration> lock-step-ms: root.still ? 0ms : 40ms;
+    out property <duration> lock-hold-ms: root.still ? 0ms : 320ms;
+    out property <duration> fade-ms: root.still ? 0ms : 220ms;
+    out property <duration> emerge-ms: root.still ? 0ms : 620ms;
+    out property <duration> aim-ms: root.still ? 0ms : 180ms;
     // A destroying control: how long it stays armed, and how soon it counts.
+    // A guard, not a motion: the same with Reduce Motion.
     out property <duration> arm-ms: 3000ms;
     out property <duration> arm-settle-ms: 400ms;
     out property <float> aim-scale: 1.28;

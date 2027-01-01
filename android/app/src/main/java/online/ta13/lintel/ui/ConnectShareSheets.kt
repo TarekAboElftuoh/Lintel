@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,13 +124,15 @@ internal fun ConnectSheetBody(ui: LintelUiState, sheet: ActiveSheet.Connect, act
         Ways.forEachIndexed { index, way ->
             val on = index == chosen
             val shape = RoundedCornerShape(LintelRadius.Control)
+            val touch = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
+                    .gives(pressScale(touch))
                     .fillMaxWidth()
                     .heightIn(min = LintelSize.MinTarget)
                     .clip(shape)
                     .background(if (on) LintelColors.Pick else LintelColors.Canvas)
-                    .selectable(selected = on, role = Role.RadioButton) { chosen = index }
+                    .selectable(selected = on, interactionSource = touch, indication = null, role = Role.RadioButton) { chosen = index }
                     .padding(horizontal = LintelSpace.M),
                 horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),
                 verticalAlignment = Alignment.CenterVertically,

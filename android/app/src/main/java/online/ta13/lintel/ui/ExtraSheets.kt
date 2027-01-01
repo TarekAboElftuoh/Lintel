@@ -3,6 +3,7 @@ package online.ta13.lintel.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,11 +149,12 @@ internal fun SheetRow(
 
 @Composable
 internal fun ToggleRow(label: String, icon: String, checked: Boolean, hint: String = "", onToggle: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
     SheetRow(
         icon = icon,
         label = label,
         hint = hint,
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch) { onToggle() },
+        modifier = Modifier.toggleable(checked, touch, indication = null, role = Role.Switch) { onToggle() },
     ) {
         val at by animateFloatAsState(
             targetValue = if (checked) 1f else 0f,
@@ -161,6 +163,7 @@ internal fun ToggleRow(label: String, icon: String, checked: Boolean, hint: Stri
         )
         Box(
             modifier = Modifier
+                .gives(pressScale(touch))
                 .size(44.dp, 26.dp)
                 .background(if (checked) LintelColors.Main else LintelColors.Track, CircleShape),
         ) {

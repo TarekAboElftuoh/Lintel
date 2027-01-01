@@ -36,10 +36,11 @@ internal fun Modifier.tap(
     val source = remember { MutableInteractionSource() }
     val scale = pressScale(source, to)
     return clickable(source, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
-        .graphicsLayer {
-            scaleX = scale.value
-            scaleY = scale.value
-            // Small marks barely shrink: they dim as well.
-            alpha = 1f - (1f - scale.value) / (1f - to) * 0.35f
-        }
+        .gives(scale)
+}
+
+/** Takes the size of [scale] in the layer alone: nothing is laid out again. */
+internal fun Modifier.gives(scale: State<Float>): Modifier = graphicsLayer {
+    scaleX = scale.value
+    scaleY = scale.value
 }

@@ -65,6 +65,8 @@ internal fun Stage(
     val density = LocalDensity.current
     val peers = stagePeers(ui)
     val looks = nodeLooks(ui, aimedPeer)
+    // No name shows while a matched code locks in, behind the sheet either.
+    val namesHeld = codeLocksIn((ui.sheet as? ActiveSheet.Sas)?.session)
     // No speed before the first byte, nor after the last one.
     val fast = ui.live && ui.phase != TransferPhase.Waiting && ui.phase != TransferPhase.Verifying
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -99,6 +101,7 @@ internal fun Stage(
             DeviceNode(
                 look = looks.getOrNull(slot),
                 slot = slot,
+                namesHeld = namesHeld,
                 fibre = fibre,
                 textRoom = if (looks.size < 2) stageWidth * 0.8f else FibreTargets.step(looks.size, stageWidth.value, 1f).dp - 8.dp,
                 onClick = {

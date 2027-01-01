@@ -1,8 +1,6 @@
 package online.ta13.lintel.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,13 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,29 +21,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import online.ta13.lintel.saf.BrowserEntry
 import online.ta13.lintel.saf.LocalBrowser
 import online.ta13.lintel.ui.theme.LintelColors
-import online.ta13.lintel.ui.theme.LintelFonts
 import online.ta13.lintel.ui.theme.LintelFormat
-import online.ta13.lintel.ui.theme.LintelIcon
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
-import online.ta13.lintel.ui.theme.LintelRadius
-import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.ui.theme.LintelType
-import java.io.File
 
 /**
  * Fast, in-window TA13 AMOLED unified file+folder browser.
@@ -159,65 +145,5 @@ internal fun UnifiedPickerSheetBody(
             },
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-@Composable
-private fun ShortcutChip(label: String, active: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(LintelRadius.Chip)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 38.dp)
-            .clip(shape)
-            .background(if (active) LintelColors.Pick else LintelColors.Well)
-            .border(LintelSize.EdgeWidth, if (active) LintelColors.Main else LintelColors.EdgeQuiet, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = LintelSpace.M, vertical = LintelSpace.S),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(label, style = LintelType.small(color = if (active) LintelColors.Main else LintelColors.Text))
-    }
-}
-
-@Composable
-private fun BrowserRow(entry: BrowserEntry, checked: Boolean, onToggle: () -> Unit, onOpenDir: () -> Unit) {
-    val shape = RoundedCornerShape(LintelRadius.Chip)
-    val checkShape = RoundedCornerShape(8.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = LintelSize.MinTarget)
-            .clip(shape)
-            .background(if (checked) LintelColors.Pick else LintelColors.Canvas)
-            .border(LintelSize.EdgeWidth, if (checked) LintelColors.Main else LintelColors.Hairline, shape)
-            .clickable(role = Role.Button, onClick = onOpenDir)
-            .padding(horizontal = LintelSpace.M, vertical = LintelSpace.S),
-        horizontalArrangement = Arrangement.spacedBy(LintelSpace.M),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(checkShape)
-                .background(if (checked) LintelColors.Main else LintelColors.Well)
-                .border(LintelSize.EdgeWidth, if (checked) LintelColors.Main else LintelColors.Edge, checkShape)
-                .clickable(role = Role.Checkbox, onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) LintelIcon(LintelIcons.Check, LintelColors.OnMain, size = 16.dp)
-        }
-        val icon = if (entry.isDir) LintelIcons.Folder else LintelIcons.item(entry.name)
-        LintelIcon(icon, if (entry.isDir || checked) LintelColors.Main else LintelColors.TextDim)
-        Column(Modifier.weight(1f)) {
-            BasicText(
-                LintelFormat.own(entry.name),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = LintelType.body(weight = LintelFonts.Label, size = 15.sp),
-            )
-            if (!entry.isDir) {
-                BasicText(LintelFormat.bytes(entry.size), style = LintelType.small(weight = FontWeight.Normal))
-            }
-        }
     }
 }

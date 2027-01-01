@@ -1,6 +1,7 @@
 package online.ta13.lintel.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,16 +15,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import online.ta13.lintel.ui.theme.LintelColors
+import online.ta13.lintel.ui.theme.LintelFonts
 import online.ta13.lintel.ui.theme.LintelFormat
 import online.ta13.lintel.ui.theme.LintelIcons
 import online.ta13.lintel.ui.theme.LintelLang
+import online.ta13.lintel.ui.theme.LintelRadius
+import online.ta13.lintel.ui.theme.LintelSize
 import online.ta13.lintel.ui.theme.LintelSpace
 import online.ta13.lintel.ui.theme.LintelStrings
 import online.ta13.lintel.ui.theme.LintelType
@@ -78,18 +84,20 @@ internal fun SettingsSheetBody(ui: LintelUiState, actions: LintelActions) {
 
 @Composable
 private fun Pick(name: String, on: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(LintelRadius.Chip)
+    val touch = remember { MutableInteractionSource() }
     Box(
         Modifier
+            .gives(pressScale(touch))
             .clip(shape)
             .background(if (on) LintelColors.Track else LintelColors.Canvas)
-            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 40.dp)
+            .selectable(selected = on, interactionSource = touch, indication = null, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = LintelSize.MinTarget)
             .widthIn(min = 72.dp)
             .padding(horizontal = LintelSpace.S),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(name, style = LintelType.body(color = if (on) LintelColors.Main else LintelColors.TextDim, size = 14.sp))
+        BasicText(name, style = LintelType.body(color = if (on) LintelColors.Main else LintelColors.TextDim, weight = if (on) LintelFonts.Label else FontWeight.Normal, size = 14.sp))
     }
 }
 

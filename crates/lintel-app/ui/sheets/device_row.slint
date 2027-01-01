@@ -13,7 +13,7 @@ export component NameField inherits Rectangle {
     callback cancelled();
     public function take-focus() { input.focus(); input.select-all(); }
 
-    min-height: 40px;
+    min-height: Theme.target;
     border-radius: Theme.radius-chip;
     background: Theme.well;
     border-width: Theme.edge-width;

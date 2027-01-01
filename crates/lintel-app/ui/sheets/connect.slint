@@ -16,6 +16,8 @@ component Way inherits Rectangle {
     border-radius: Theme.radius-control;
     background: root.selected ? Theme.pick : touch.has-hover ? Theme.well : transparent;
     min-height: Theme.target;
+    transform-scale: touch.pressed ? Theme.press-scale : 1;
+    animate transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
     accessible-role: button;
     accessible-label: Tr.t(root.key);
@@ -104,7 +106,7 @@ export component ConnectSheet inherits SheetFrame {
             // As tall as the tallest way: the list beside it must not move between clicks.
             min-height: 384px;
             alignment: center;
-            spacing: 14px;
+            spacing: Theme.space-m;
 
             if root.mode == 1 || (root.own && !AppState.no-wifi): HorizontalLayout {
                 alignment: center;

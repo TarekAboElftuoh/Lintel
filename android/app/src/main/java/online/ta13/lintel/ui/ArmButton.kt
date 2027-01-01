@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
@@ -15,7 +17,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import online.ta13.lintel.ui.theme.LintelColors
 import online.ta13.lintel.ui.theme.LintelMotion
 
@@ -45,14 +49,31 @@ internal class ArmGuard(private val clock: () -> Long = SystemClock::uptimeMilli
     }
 }
 
+/** The share of the armed time that is left, [nanos] after the first tap. */
+internal fun armLeft(nanos: Long): Float = (1f - nanos / (LintelMotion.ARM_MS * 1_000_000f)).coerceIn(0f, 1f)
+
 /** The guard in front of anything that destroys: the first tap only arms it. */
 @Composable
 internal fun ArmButton(label: String, sure: String, modifier: Modifier = Modifier, onConfirm: () -> Unit) {
     val guard = remember { ArmGuard() }
     var armed by remember { mutableStateOf(false) }
+    val left = remember { mutableFloatStateOf(1f) }
+    val still = rememberStill()
     if (armed) {
         LaunchedEffect(Unit) {
-            delay(LintelMotion.ARM_MS)
+            // Time itself, not motion: counted in frames, so it is as true with animations off.
+            launch {
+                left.floatValue = 1f
+                val from = withFrameNanos { it }
+                while (true) {
+                    val now = armLeft(withFrameNanos { it } - from)
+                    // With animations off it goes in three steps, as on Windows and Web.
+                    left.floatValue = if (still) ceil(now * 3f) / 3f else now
+                }
+            }.also { line ->
+                delay(LintelMotion.ARM_MS)
+                line.cancel()
+            }
             guard.disarm()
             armed = false
         }
@@ -66,10 +87,12 @@ internal fun ArmButton(label: String, sure: String, modifier: Modifier = Modifie
             label = if (armed) sure else label,
             modifier = Modifier.matchParentSize().semantics { liveRegion = LiveRegionMode.Polite },
             borderColor = if (armed) LintelColors.Danger else LintelColors.EdgeQuiet,
-            textColor = if (armed) LintelColors.OnMain else LintelColors.Text,
-            fillColor = if (armed) LintelColors.Danger else LintelColors.Well,
+            textColor = if (armed) LintelColors.Danger else LintelColors.Text,
+            fillColor = if (armed) LintelColors.DangerWell else LintelColors.Well,
+            left = if (armed) left::floatValue else null,
         ) {
             val confirmed = guard.tap()
+            if (!armed) left.floatValue = 1f
             armed = !confirmed
             if (confirmed) onConfirm()
         }

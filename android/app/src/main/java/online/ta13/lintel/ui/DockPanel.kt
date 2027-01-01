@@ -142,12 +142,18 @@ private fun LiveDock(ui: LintelUiState, actions: LintelActions) {
     // Only routes that are there, or were lost in this transfer.
     ui.routes.filter { it.active || it.spare || it.severed }.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = line) {
-            pair.forEach { RouteCell(ui.lang, it, Modifier.weight(1f)) }
+            pair.forEach { RouteCell(ui.lang, it, ui.paused, Modifier.weight(1f)) }
         }
     }
     Row(horizontalArrangement = line) {
         val pauseKey = if (ui.paused) "dock.resume" else "dock.pause"
-        SecondaryButton(LintelStrings.get(ui.lang, pauseKey), Modifier.widthIn(min = PairWidth), onClick = actions::togglePause)
+        SecondaryButton(
+            label = LintelStrings.get(ui.lang, pauseKey),
+            modifier = Modifier.widthIn(min = PairWidth),
+            borderColor = if (ui.paused) LintelColors.Warn else LintelColors.EdgeQuiet,
+            textColor = if (ui.paused) LintelColors.Warn else LintelColors.Text,
+            onClick = actions::togglePause,
+        )
         ArmButton(
             LintelStrings.get(ui.lang, "dock.cancel"),
             LintelStrings.get(ui.lang, "dock.cancel.sure"),

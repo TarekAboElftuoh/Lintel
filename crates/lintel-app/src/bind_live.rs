@@ -22,6 +22,13 @@ fn changed<T: Clone + PartialEq + 'static>(shown: &ModelRc<T>, items: Vec<T>) ->
     (!shown.iter().eq(items.iter().cloned())).then(|| rows(items))
 }
 
+/// The code, one character each. Left alone while it is the same: new rows would
+/// cut short the light that runs across it after Match.
+pub(crate) fn set_digits(app: &AppState<'_>, code: &str) {
+    let digits = code.chars().map(SharedString::from).collect();
+    if let Some(rows) = changed(&app.get_sas_digits(), digits) { app.set_sas_digits(rows); }
+}
+
 fn mmss(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
@@ -122,10 +129,12 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
         app.set_sas_raw_name(sas.matched_name.as_str().into());
         app.set_sas_peer(sas.peer_id.as_str().into());
         app.set_sas_code(ltr(&sas.code).into());
+        set_digits(&app, &sas.code);
         app.set_sas_transport(tr(sas.channel.key(), arabic).into());
         app.set_sas_time(ltr(&mmss(sas.remaining_secs)).into());
     } else {
         app.set_sas_phase(4);
+        set_digits(&app, "");
         for clear in [
             AppState::set_sas_attempt, AppState::set_sas_name, AppState::set_sas_peer,
             AppState::set_sas_code, AppState::set_sas_transport, AppState::set_sas_time,
@@ -159,7 +168,6 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     app.set_folder_custom(live.prefs.custom_folder);
     app.set_cable(live.cable);
     app.set_no_wifi(live.no_wifi);
-    app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
 
     bind_portal::apply(&app, &live.portal, arabic);
 
@@ -170,7 +178,11 @@ pub fn apply_live(ui: &MainWindow, _model: &UiModel, live: &LiveView, arabic: bo
     } else {
         Image::default()
     };
-    app.set_qr_image(qr_img);
+    // A sheet on its way out keeps the code it had.
+    if !app.get_leaving() || live.qr_payload.is_some() {
+        app.set_qr_image(qr_img);
+        app.set_qr_time(ltr(&mmss(live.qr_remaining_secs)).into());
+    }
 
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let history = live.history.iter().map(|h| history_row(h, now, arabic)).collect();

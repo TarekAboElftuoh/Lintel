@@ -18,17 +18,25 @@ export component SheetFrame inherits Rectangle {
     // Set where the content scrolls by itself: the height it would like.
     in property <length> body-height;
     property <bool> shown: false;
+    // True once it has come all the way up, so an exit knows how far to go.
+    property <bool> settled: false;
+    property <bool> leaving: AppState.sheet == Sheet.none;
+    property <bool> up: root.shown && !root.leaving;
+    // How far below its place the card is. Apart from `y`, so that a card that
+    // grows or a window that is resized does not drag behind.
+    property <length> lift: root.up ? 0px : root.settled ? Theme.sheet-exit-travel : Theme.sheet-travel;
+    property <float> solid: root.up ? 1 : 0;
+    animate lift, solid { duration: root.leaving ? Theme.sheet-exit-ms : Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    // Opened again while it was leaving.
+    changed leaving => { if (!root.leaving) { keys.focus(); } }
+    Timer { interval: Theme.sheet-ms; running: root.up && !root.settled; triggered => { root.settled = true; } }
     // Not in `init`: a value set there is the first one, and nothing animates.
     Timer { interval: 1ms; running: !root.shown; triggered => { root.shown = true; } }
 
-    // Dims the stage and swallows its clicks.
-    Rectangle {
-        background: Theme.canvas.with-alpha(root.shown ? 0.72 : 0);
-        animate background { duration: Theme.sheet-ms; easing: ease-out; }
-        TouchArea { clicked => { if (root.closable && root.backdrop-closes) { AppState.sheet = Sheet.none; } } }
-    }
+    // Swallows the clicks for the stage, which the host dims.
+    TouchArea { clicked => { if (root.closable && root.backdrop-closes) { AppState.sheet = Sheet.none; } } }
 
-    FocusScope {
+    keys := FocusScope {
         init => { self.focus(); }
         key-pressed(event) => {
             if (event.text == Key.Escape && root.closable) {
@@ -42,9 +50,8 @@ export component SheetFrame inherits Rectangle {
             width: min(parent.width - 32px, root.card-width);
             // Never under the bar: the window's buttons are drawn and hit there.
             height: min(parent.height - Theme.bar - 24px, self.preferred-height);
-            y: max(Theme.bar + 8px, (parent.height - self.height) / 2) + (root.shown ? 0px : 12px);
-            opacity: root.shown ? 1 : 0;
-            animate opacity, y { duration: Theme.sheet-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            y: max(Theme.bar + 8px, (parent.height - self.height) / 2) + root.lift;
+            opacity: root.solid;
             border-radius: Theme.radius-sheet;
             background: Theme.canvas;
             border-width: Theme.edge-width;
@@ -107,7 +114,7 @@ export component SheetFrame inherits Rectangle {
                 y: 0px;
                 height: 1px;
                 background: @linear-gradient(90deg, transparent 4%, Theme.main.with-alpha(0.2) 30%,
-                    #e0fff6 62%, transparent 96%);
+                    Theme.glint 62%, transparent 96%);
             }
         }
     }
@@ -180,7 +187,8 @@ export component ToggleRow inherits SheetRow {
         height: 26px;
         border-radius: 13px;
         background: root.checked ? Theme.main : Theme.track;
-        animate background { duration: Theme.press-ms; }
+        transform-scale: flip-touch.pressed ? Theme.press-scale : 1;
+        animate background, transform-scale { duration: Theme.press-ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
         Rectangle {
             // On is towards the end edge.
@@ -194,7 +202,7 @@ export component ToggleRow inherits SheetRow {
         }
         if scope.has-focus: FocusRing { }
         // The switch is smaller than a finger; its target is not.
-        TouchArea { y: -9px; height: Theme.target; mouse-cursor: pointer; clicked => { root.flip(); } }
+        flip-touch := TouchArea { y: -9px; height: Theme.target; mouse-cursor: pointer; clicked => { root.flip(); } }
         scope := FocusScope {
             width: 0px;
             key-pressed(event) => {

@@ -29,10 +29,10 @@ use std::time::{Duration, Instant};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 
-use crate::{AppState, MainWindow};
+use crate::{AppState, MainWindow, Theme};
 use crate::scene::SharedScene;
 
-/// Re-check OS reduced-motion setting periodically without per-frame overhead.
+/// Re-check the power source periodically without per-frame overhead.
 const SETTINGS_POLL: Duration = Duration::from_secs(2);
 
 /// Installs the window's only rendering notifier. `scene` is read each frame.
@@ -97,7 +97,6 @@ pub fn install(
                     return;
                 }
                 if last_settings.elapsed() >= SETTINGS_POLL {
-                    light.set_reduced_motion(query_reduced_motion());
                     battery = quality::on_battery();
                     last_settings = Instant::now();
                 }
@@ -105,6 +104,8 @@ pub fn install(
                     clock.read(started, display.rate(win), clock::compositor_beat());
                     quality.on(clock.mhz(), battery);
                 }
+                // The same answer as the sheets and buttons have (src/watch.rs).
+                light.set_reduced_motion(ui.global::<Theme>().get_still());
                 let logical_h = phys.height as f32 / scale;
 
                 // Read here, not pushed by callbacks: the light then always meets
@@ -155,6 +156,8 @@ pub fn install(
 
 #[cfg(windows)]
 pub fn query_reduced_motion() -> bool {
+    #[cfg(debug_assertions)]
+    if preview::still() { return true; }
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };

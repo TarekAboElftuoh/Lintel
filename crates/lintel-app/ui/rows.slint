@@ -160,7 +160,7 @@ component RouteCell inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: 43px;
         background: Theme.main;
-        animate width { duration: 320ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate width { duration: Theme.still ? 0ms : 320ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     }
 }
 
@@ -182,6 +182,7 @@ export component LiveControls inherits HorizontalLayout {
         min-width: stop.min-width;
         layout-order: 1 * root.way;
         text: AppState.paused ? Tr.t("dock.resume") : Tr.t("dock.pause");
+        held: AppState.paused;
         clicked => { AppState.pause(); }
     }
     stop := ArmButton {
