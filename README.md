@@ -37,15 +37,19 @@ Includes `CopyWatch` (`AccessibilityService`) so copying text or images anywhere
 1. **Enable USB Debugging on your Android phone:**
    - Open **Settings → About phone** and tap **Build number** 7 times to unlock **Developer options**.
    - Open **Settings → System → Developer options** and turn on **USB debugging**.
-2. **Download ADB (Platform-Tools) on your PC** (if not already installed):
-   - Download official Google [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and extract it.
-3. **Connect your phone to your PC with a USB cable** and accept the *"Allow USB debugging"* prompt on your phone.
-4. **Download `Lintel-vX.Y.Z-android-arm64-full.apk`** from [GitHub Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest) and run:
-   ```powershell
-   adb devices
-   adb install -r Lintel-vX.Y.Z-android-arm64-full.apk
-   ```
-5. **Enable automatic copy inside Lintel:**
+2. **Download `Lintel-vX.Y.Z-android-arm64-full.apk`** from [GitHub Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest) onto your PC and connect your phone via USB cable (accept *"Allow USB debugging"* on your phone).
+3. **Install using either method:**
+   - **Option A — Easiest (Browser, no downloads): [Tango ADB](https://app.tangoapp.dev)**
+     1. Open [app.tangoapp.dev](https://app.tangoapp.dev) in **Chrome** or **Edge**.
+     2. Click **Add → USB** (select your phone) and click **Connect**. *(If `adb` is already running on your PC, stop it first with `adb kill-server` so the browser can access the USB connection.)*
+     3. Open **Install APK** and select `Lintel-vX.Y.Z-android-arm64-full.apk`.
+   - **Option B — Command Line (ADB Platform-Tools):**
+     Download [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and run:
+     ```powershell
+     adb devices
+     adb install -r Lintel-vX.Y.Z-android-arm64-full.apk
+     ```
+4. **Enable automatic copy inside Lintel:**
    - Open **Lintel → Settings → Clipboard sync** and turn on **Lintel automatic copy** in Android Accessibility settings.
    - *(If Android shows "Restricted setting", open **App info → ⋮ → Allow restricted settings**, then enable it in Accessibility.)*
 
@@ -55,7 +59,7 @@ Includes `CopyWatch` (`AccessibilityService`) so copying text or images anywhere
 
 - **النسخة الرسمية (`Lintel-vX.Y.Z-android-arm64.apk`):** دي النسخة الموجودة على [ta13.online/Lintel](https://ta13.online/Lintel/) وبتتثبت من المتصفح مباشرة بدون حظر Google Play Protect. النسخ من **الكمبيوتر ← الموبايل** أوتوماتيك بالكامل، ومن **الموبايل ← الكمبيوتر** بضغطة من زرار **ابعت للكمبيوتر** أو شريط الإشعارات.
 - **النسخة الكاملة (`Lintel-vX.Y.Z-android-arm64-full.apk`):** بتضيف النسخ التلقائي الكامل في الخلفية من الموبايل للكمبيوتر، و**لازم تتثبت عن طريق ADB** من الكمبيوتر عشان Play Protect بتحظر تثبيت أي APK فيه صلاحية Accessibility من المتصفح:
-  1. فعّل **USB debugging** من خيارات المطور على الموبايل ووصله بالكمبيوتر.
+  1. فعّل **USB debugging** من خيارات المطور على الموبايل ووصله بالكمبيوتر بالـ USB.
   2. حمّل ملف `Lintel-vX.Y.Z-android-arm64-full.apk` من [Releases](https://github.com/TarekAboElftuoh/Lintel/releases/latest).
-  3. شغّل الأمر: `adb install -r Lintel-vX.Y.Z-android-arm64-full.apk`.
+  3. **أسهل طريقة بدون تنزيل برامج:** افتح [Tango ADB](https://app.tangoapp.dev) في **Chrome أو Edge** ← اضغط **Connect** ← **Install APK** واختار الملف *(لو عندك `adb` شغال على الكمبيوتر اقفله الأول بـ `adb kill-server`)* — أو بالأمر: `adb install -r Lintel-vX.Y.Z-android-arm64-full.apk`.
   4. افتح Lintel وفعّل **نسخ Lintel التلقائي** من إعدادات الـ Clipboard.
