@@ -1,4 +1,5 @@
 /** Two-tier multi-GB disk sink: Tier 1 Directory / File System Access API, Tier 2 OPFS streaming. */
+import { keepMs, sweepTemp, triggerDownload } from './download';
 
 interface WritableLike {
   write(data: Uint8Array): Promise<void>;
@@ -12,6 +13,7 @@ export interface ReceiveSink {
   abort(): Promise<void>;
 }
 
+let swept = false;
 let chosenDir: FileSystemDirectoryHandle | null = null;
 const FSA_THRESHOLD = 16 * 1024 * 1024;
 
@@ -113,6 +115,7 @@ export async function openReceiveSink(filename: string, _size: number, preopened
     let tempName = '';
     try {
       root = await navigator.storage.getDirectory();
+      if (!swept) { swept = true; void sweepTemp(root); }
       tempName = `lintel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.part`;
       const fileHandle = await root.getFileHandle(tempName, { create: true });
       const writable = await (fileHandle as unknown as { createWritable?: () => Promise<WritableLike> }).createWritable?.();
@@ -124,8 +127,8 @@ export async function openReceiveSink(filename: string, _size: number, preopened
           async commit() {
             await writable.close();
             const file = await fileHandle.getFile();
-            triggerDownload(file, safeName);
-            window.setTimeout(() => { opfsRoot.removeEntry(name).catch(() => {}); }, 30_000);
+            await triggerDownload(file, safeName);
+            window.setTimeout(() => { opfsRoot.removeEntry(name).catch(() => {}); }, keepMs(file.size));
           },
           async abort() {
             await writable.abort().catch(() => {});
@@ -149,25 +152,13 @@ export async function openReceiveSink(filename: string, _size: number, preopened
       parts.push(copy);
     },
     async commit() {
-      triggerDownload(new Blob(parts), safeName);
+      await triggerDownload(new Blob(parts), safeName);
       parts.length = 0;
     },
     async abort() {
       parts.length = 0;
     },
   };
-}
-
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
 async function openOpfsWorkerSink(
@@ -219,8 +210,9 @@ async function openOpfsWorkerSink(
       await call({ op: 'commit' });
       worker.terminate();
       const fh = await root.getFileHandle(tempName);
-      triggerDownload(await fh.getFile(), safeName);
-      window.setTimeout(() => { root.removeEntry(tempName).catch(() => {}); }, 30_000);
+      const file = await fh.getFile();
+      await triggerDownload(file, safeName);
+      window.setTimeout(() => { root.removeEntry(tempName).catch(() => {}); }, keepMs(file.size));
     },
     async abort() {
       await call({ op: 'abort' }).catch(() => {});

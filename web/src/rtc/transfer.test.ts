@@ -8,6 +8,7 @@ import { CAPS, CHANNEL_WEBRTC } from '../proto/frame';
 import { blake3Hash, fileRootFromLeaves } from '../proto/blake3';
 import { store } from '../state/app.svelte';
 import { openReceiveSink, prepareSaveSink } from '../storage/sink';
+import { sweepTemp } from '../storage/download';
 import { TransferEngine } from './transfer';
 import type { LintelLink } from './link';
 
@@ -102,6 +103,33 @@ describe('TransferEngine & Sink regression tests', () => {
     const pre = await prepareSaveSink('big-movie.mp4', 50 * 1024 * 1024);
     expect(pickerSpy).toHaveBeenCalledTimes(1);
     expect(pre).toBeNull();
+  });
+
+  it('hands over at most nine downloads a second, and a commit waits for its own', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(5000);
+      const at: number[] = [];
+      (globalThis as unknown as { document: { createElement: unknown } }).document.createElement = () => ({ click: () => at.push(performance.now()), remove: vi.fn() });
+      (globalThis.window as unknown as { setTimeout: unknown }).setTimeout = globalThis.setTimeout.bind(globalThis);
+      let saved = 0;
+      for (let i = 0; i < 25; i++) void openReceiveSink(`f${i}`, 1).then((s) => s.commit()).then(() => { saved += 1; });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(saved).toBe(at.length);
+      expect(at.length).toBeLessThanOrEqual(9);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saved).toBe(25);
+      for (let i = 10; i < 25; i++) expect(at[i]! - at[i - 10]!).toBeGreaterThan(1000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('clears only temporary copies older than a day', async () => {
+    const gone: string[] = [];
+    const now = 200_000_000;
+    const names = [`lintel-${now - 90_000_000}-abc123.part`, `lintel-${now - 1000}-abc123.part`, 'photo.jpg'];
+    const root = { async *keys() { yield* names; }, removeEntry: async (n: string) => { gone.push(n); } };
+    await sweepTemp(root as unknown as FileSystemDirectoryHandle, now);
+    expect(gone).toEqual([names[0]]);
   });
 
   it('unblocks pending sendFiles cleanly on peer close', async () => {

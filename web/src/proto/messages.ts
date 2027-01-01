@@ -3,6 +3,16 @@ import { FrameType, type RawFrame } from './frame';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/** At most `max` bytes of UTF-8, never half a character: native closes the link over one. */
+function utf8Cut(text: string, max: number): Uint8Array {
+  const bytes = enc.encode(text);
+  let end = Math.min(max, bytes.length);
+  while (end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return bytes.slice(0, end);
+}
+/** Without what native refuses in a name or title: control characters and direction marks. */
+const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+
 export const ACK_STATUS = {
   STORED: 1,
   VERIFIED: 2,
@@ -18,7 +28,7 @@ export const DONE_SCOPE = { LEAF: 1, FILE: 2, TRANSFER: 3, MANIFEST: 4 } as cons
 export const CLIP_KIND = { TEXT: 1, PNG: 2 } as const;
 
 export function encodeHello(sessionId: Uint8Array, channelType: number, groupId: Uint8Array, caps: number, name: string): RawFrame {
-  const nameBytes = enc.encode(name).slice(0, 64);
+  const nameBytes = utf8Cut(plain(name), 64);
   const body = new Uint8Array(16 + 1 + 16 + 4 + 1 + nameBytes.length);
   const v = new DataView(body.buffer);
   body.set(sessionId, 0);
@@ -45,7 +55,7 @@ export function decodeHello(body: Uint8Array): { sessionId: Uint8Array; channelT
 }
 
 export function encodeOffer(transfer: number, entries: number, bytes: bigint, title: string): RawFrame {
-  const titleBytes = enc.encode(title).slice(0, 255);
+  const titleBytes = utf8Cut(plain(title), 255);
   const body = new Uint8Array(4 + 8 + 2 + titleBytes.length);
   const v = new DataView(body.buffer);
   v.setUint32(0, entries >>> 0, false);

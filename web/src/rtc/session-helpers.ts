@@ -6,6 +6,8 @@ import { CAPS, CHANNEL_WEBRTC, FrameType } from '../proto/frame';
 import { decodeHello, encodeHello } from '../proto/messages';
 import type { RemotePeerMeta } from './signal';
 import type { LintelLink } from './link';
+import { StrictSession } from './v2/session';
+import { ctEqual } from '../proto/blake3';
 
 export function stableClientId(): string {
   try {
@@ -92,6 +94,12 @@ export async function executePeerHandshake(link: LintelLink, hooks: HandshakeHoo
     await link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, hooks.groupId, CAPS.PICTURE | CAPS.CADENCE | CAPS.LANES, store.deviceName));
     const hello = (await link.recvFrames()).find((f) => f.kind === FrameType.Hello);
     const lanes = hello ? (decodeHello(hello.body).caps & CAPS.LANES) !== 0 : false;
+    if (!lanes) {
+      const h = hello && decodeHello(hello.body);
+      if (!h || h.channelType !== CHANNEL_WEBRTC || !ctEqual(h.sessionId, link.sessionId) || h.groupId.every((b) => b === 0)) throw new Error('HELLO expected');
+      link.strict = new StrictSession(link);
+      link.strict.start();
+    }
     const nearbyMeta = store.nearby.find((n) => n.id === peerId);
     const rawName = hello ? sanitizeDeviceName(decodeHello(hello.body).name) : '';
     const peerName = rawName || nearbyMeta?.name || 'Peer';

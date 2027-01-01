@@ -16,6 +16,7 @@ import { concatBytes, ctEqual } from '../proto/blake3';
 import { type KeyPair, NoiseXX, type TransportPair } from '../proto/noise';
 import { random32, SAS_MATCH_MSG, sasCode, sasCommit, verifySasCommit } from '../proto/sas';
 import type { RtcPeer } from './peer';
+import type { StrictSession } from './v2/session';
 
 /** Keeps what arrived as it arrived: each byte is copied once, however much is waiting. */
 class ByteReader {
@@ -76,10 +77,16 @@ export class LintelLink {
   public sessionId: Uint8Array = new Uint8Array(16);
   private localSasResolve: ((ok: boolean) => void) | null = null;
 
+  /** Set when the other side is native Lintel: it speaks docs/protocol.md to the letter. */
+  strict: StrictSession | null = null;
+
   constructor(
     public readonly peer: RtcPeer,
     private readonly localStatic: KeyPair,
   ) {}
+
+  get localKey(): Uint8Array { return this.localStatic.pub; }
+  get peerKey(): Uint8Array { return this.transport!.remoteStatic; }
 
   feedBytes(chunk: Uint8Array): void {
     this.reader.push(chunk);

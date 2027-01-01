@@ -11,6 +11,7 @@ import { buildPeerQuery, EarlyIceQueue, executePeerHandshake, sanitizeDeviceName
 import { RtcPeer } from './peer';
 import { LintelLink } from './link';
 import { TransferEngine } from './transfer';
+import type { StrictSession } from './v2/session';
 
 const ROOM_TTL_MS = 600_000;
 const CONNECT_TIMEOUT_MS = 12_000;
@@ -49,7 +50,8 @@ export class WebSessionController {
     store.deviceName = clean; store.saveSettings();
     this.radar?.send({ type: 'rename', name: clean }); this.room?.send({ type: 'rename', name: clean });
     for (const [peerId, link] of this.links) {
-      if (store.peers.some((p) => p.id === peerId && p.paired)) {
+      // To native a second HELLO is a violation: the new name counts from the next connection.
+      if (!link.strict && store.peers.some((p) => p.id === peerId && p.paired)) {
         void link.sendFrame(encodeHello(link.sessionId, CHANNEL_WEBRTC, this.groupId, CAPS.PICTURE | CAPS.CADENCE, clean)).catch(() => {});
       }
     }
@@ -166,7 +168,7 @@ export class WebSessionController {
 
   private startLink(peerId: string, initiator: boolean, via: SignalSocket | null, offlineOnly: boolean, epoch: number): LintelLink {
     const prev = this.links.get(peerId);
-    if (prev) { this.links.delete(peerId); prev.fail('replaced'); prev.peer.close(); }
+    if (prev) { this.links.delete(peerId); prev.fail('replaced'); prev.peer.close(); prev.strict?.onPeerClosed(); }
     const peer = new RtcPeer(peerId, initiator, store.turnFallback, {
       onSignalSdp: (sdp) => via?.send({ type: 'sdp', to: peerId, epoch, sdp }),
       onSignalIce: (candidate) => via?.send({ type: 'ice', to: peerId, epoch, candidate }),
@@ -192,14 +194,16 @@ export class WebSessionController {
         if (this.links.get(peerId) !== link) return;
         this.clearConnectTimeout();
         store.connectError = tr(store.lang, 'web.ice.failed');
-        store.connectStep = 'idle'; store.roomRole = 'idle'; store.phase = 'idle';
+        store.connectStep = 'idle'; store.roomRole = 'idle';
+        // A transfer that was cut must end as failed (onClose follows), not vanish.
+        if (store.phase !== 'active' && store.phase !== 'waiting') store.phase = 'idle';
         if (store.sheet !== 'sas' || store.sas?.peerId === peerId) store.sheet = 'connect';
       },
       onClose: () => {
         if (this.links.get(peerId) !== link) return;
         this.clearConnectTimeout();
         link.fail('closed'); this.links.delete(peerId);
-        this.engine.onPeerClosed();
+        this.engineOf(link).onPeerClosed();
         store.peers = store.peers.filter((p) => p.id !== peerId);
       },
     }, offlineOnly);
@@ -209,8 +213,15 @@ export class WebSessionController {
     return link;
   }
 
+  private engineOf(link: LintelLink | null): TransferEngine | StrictSession { return link?.strict ?? this.engine; }
+  private get selectedLink(): LintelLink | null { return store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null; }
   private readLoop(link: LintelLink): void {
-    void (async () => { try { while (true) for (const f of await link.recvFrames()) await this.engine.handleFrame(link, f); } catch { /* closed */ } })();
+    void (async () => {
+      try { while (true) for (const f of await link.recvFrames()) await this.engineOf(link).handleFrame(link, f); } catch {
+        // A native peer that broke the rules, or that we no longer understand: say so instead of hanging.
+        if (link.strict && this.links.get(link.peer.peerId) === link) this.unpairPeer(link.peer.peerId);
+      }
+    })();
   }
   answerSas(match: boolean): void {
     const id = store.sas?.peerId; if (!id) return;
@@ -219,19 +230,19 @@ export class WebSessionController {
   }
   async answerOffer(accept: boolean, conflict: ConflictPolicy): Promise<void> {
     const link = store.offer ? this.links.get(store.offer.peerId) : null;
-    if (link) await this.engine.answerOffer(link, accept, conflict, true).catch(() => { store.phase = 'failed'; });
+    if (link) await this.engineOf(link).answerOffer(link, accept, conflict, true).catch(() => { store.phase = 'failed'; });
   }
   async sendTray(): Promise<void> {
     const peer = store.selectedPeer; const link = peer ? this.links.get(peer.id) : null;
-    if (peer && link && store.tray.length > 0) await this.engine.sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath }))).catch(() => { store.phase = 'failed'; });
+    if (peer && link && store.tray.length > 0) await this.engineOf(link).sendFiles(link, peer.name, store.tray.map((t) => ({ file: t.file, relPath: t.relPath }))).catch(() => { store.phase = 'failed'; });
   }
-  async sendText(text: string): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendText(l, text).catch(() => {}); }
-  async sendImage(pngBytes: Uint8Array): Promise<void> { const p = store.selectedPeer; const l = p ? this.links.get(p.id) : null; if (p && l) await this.engine.sendImage(l, pngBytes, p.name); }
-  async sendClipboard(): Promise<void> { const l = store.selectedPeer ? this.links.get(store.selectedPeer.id) : null; if (l) await this.engine.sendClipboard(l).catch(() => {}); }
-  togglePause(): void { this.engine.setPaused(store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null, !store.paused); }
-  async cancelTransfer(): Promise<void> { await this.engine.cancel(store.selectedPeer ? this.links.get(store.selectedPeer.id) ?? null : null); }
+  async sendText(text: string): Promise<void> { const l = this.selectedLink; if (l) await this.engineOf(l).sendText(l, text).catch(() => {}); }
+  async sendImage(pngBytes: Uint8Array): Promise<void> { const p = store.selectedPeer; const l = p ? this.links.get(p.id) : null; if (p && l) await this.engineOf(l).sendImage(l, pngBytes, p.name); }
+  async sendClipboard(): Promise<void> { const l = this.selectedLink; if (l) await this.engineOf(l).sendClipboard(l).catch(() => {}); }
+  togglePause(): void { const l = this.selectedLink; this.engineOf(l).setPaused(l, !store.paused); }
+  async cancelTransfer(): Promise<void> { const l = this.selectedLink; await this.engineOf(l).cancel(l); }
   resetDone(): void { store.phase = 'idle'; store.progress = 0; store.speedBps = 0; }
   renamePeer(peerId: string, name: string): void { store.peers = store.peers.map((p) => (p.id === peerId ? { ...p, name } : p)); }
-  unpairPeer(peerId: string): void { this.links.get(peerId)?.peer.close(); this.links.delete(peerId); store.peers = store.peers.filter((p) => p.id !== peerId); }
+  unpairPeer(peerId: string): void { const l = this.links.get(peerId); l?.peer.close(); this.links.delete(peerId); l?.strict?.onPeerClosed(); store.peers = store.peers.filter((p) => p.id !== peerId); }
   destroy(): void { this.clearConnectTimeout(); this.earlyIce.clear(); window.removeEventListener('hashchange', this.onHash); this.radar?.close(); this.room?.close(); for (const l of this.links.values()) l.peer.close(); this.links.clear(); }
 }

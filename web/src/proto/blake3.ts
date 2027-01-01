@@ -2,9 +2,11 @@
 import { createBLAKE3 } from 'hash-wasm';
 
 const ROOT_DOMAIN = new TextEncoder().encode('Lintel-FileRoot-v2');
+/** One for the page: each new one takes its own WebAssembly memory, and a big file has thousands of leaves. Use it without awaiting between `init` and `digest`. */
+const hasher = createBLAKE3();
 
 export async function blake3Hash(data: Uint8Array): Promise<Uint8Array> {
-  const h = await createBLAKE3();
+  const h = await hasher;
   h.init();
   h.update(data);
   return h.digest('binary');
@@ -19,7 +21,7 @@ export async function blake3Keyed(key: Uint8Array, data: Uint8Array): Promise<Ui
 }
 
 export async function fileRootFromLeaves(leaves: Uint8Array[]): Promise<Uint8Array> {
-  const h = await createBLAKE3();
+  const h = await hasher;
   h.init();
   h.update(ROOT_DOMAIN);
   for (const leaf of leaves) h.update(leaf);
